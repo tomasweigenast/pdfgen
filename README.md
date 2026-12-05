@@ -6,7 +6,7 @@ pdfgen lays out HTML and CSS for paged media and writes PDF files. It targets pr
 
 Inspired by [WeasyPrint](https://github.com/Kozea/WeasyPrint).
 
-> **Status:** early development. Simple documents already render end to end; tables, flexbox, grid, multi-column and SVG are not implemented yet.
+> **Status:** early development. Simple documents, tables (page breaks inside tables are still being tested), flexbox and grid render end to end; multi-column, footnotes and SVG are not implemented yet.
 
 ## Goals
 
