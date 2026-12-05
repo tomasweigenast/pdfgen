@@ -1597,7 +1597,7 @@ func (g *gridFragment) run() BlockResult {
 			if inner, ok := skip[p.y]; ok {
 				childSkip = inner[index]
 			}
-			parent := gridAnonymousBlock(box, g.containing)
+			parent := gridAnonymousBlock(g.containing, g.containing)
 			parent.Base().PositionX, parent.Base().PositionY = 0, 0
 			parent.Base().Width = units.F(width)
 			parent.Base().Height = units.F(0)
@@ -1773,7 +1773,7 @@ func (g *gridFragment) run() BlockResult {
 			c = styledCopy(c, map[props.PropID]props.Value{props.PropHeight: props.Px(size)})
 		}
 
-		parent := gridAnonymousBlock(box, g.containing)
+		parent := gridAnonymousBlock(g.containing, g.containing)
 		parent.Base().PositionX = c.Base().PositionX
 		parent.Base().PositionY = c.Base().PositionY
 		parent.Base().Width = units.F(width)
