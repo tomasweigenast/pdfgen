@@ -426,11 +426,35 @@ func TestTableRowHeight1(t *testing.T) {
 	expectFloat(t, "row group y", rowGroup.Base().PositionY, 103)
 	expectFloat(t, "row group height", rowGroup.Base().Height.V, 420)
 	rows := boxes.ChildrenOf(rowGroup)
+	if len(rows) != 4 {
+		t.Fatalf("row group has %d rows, want 4", len(rows))
+	}
+	expectFloat(t, "row group height", rowGroup.Base().Height.V, 420)
 	wantRowHeights := []float64{80, 30, 0, 10}
 	wantRowY := []float64{103, 283, 413, 513}
 	for i, row := range rows {
 		expectFloat(t, "row height", row.Base().Height.V, wantRowHeights[i])
 		expectFloat(t, "row y", row.Base().PositionY, wantRowY[i])
+	}
+
+	wantCellHeight := [][]float64{{420, 60, 40, 20, 20, 20}, {0, 10}, {}, {0}}
+	wantBorderHeight := [][]float64{{420, 80, 80, 80, 80, 80}, {30, 30}, {}, {10}}
+	wantPaddingTop := [][]float64{{0, 20, 0, 0, 30, 60}, {15, 5}, {}, {10}}
+	wantPaddingBottom := [][]float64{{0, 0, 40, 60, 30, 0}, {15, 15}, {}, {0}}
+	wantCellY := [][]float64{{103, 103, 103, 103, 103, 103}, {283, 283}, {}, {513}}
+	for i, row := range rows {
+		cells := boxes.ChildrenOf(row)
+		if len(cells) != len(wantCellHeight[i]) {
+			t.Fatalf("row %d has %d cells, want %d", i, len(cells), len(wantCellHeight[i]))
+		}
+		for j, cell := range cells {
+			b := cell.Base()
+			expectFloat(t, "cell height", b.Height.V, wantCellHeight[i][j])
+			expectFloat(t, "cell border height", b.BorderHeight(), wantBorderHeight[i][j])
+			expectFloat(t, "cell padding top", b.PaddingTop, wantPaddingTop[i][j])
+			expectFloat(t, "cell padding bottom", b.PaddingBottom, wantPaddingBottom[i][j])
+			expectFloat(t, "cell y", b.PositionY, wantCellY[i][j])
+		}
 	}
 }
 
