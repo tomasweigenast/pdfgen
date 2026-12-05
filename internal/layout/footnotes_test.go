@@ -732,3 +732,25 @@ func TestFootnotesReportedThenRemovedInGridInColumns(t *testing.T) {
 	wantFloat(t, "footnote area height", area.Base().Height.V, 24)
 	wantFloat(t, "footnote area y", area.Base().PositionY, 212)
 }
+
+// When the footnote area is higher than its height before the columns even
+// without footnotes, reporting footnotes stops when there are none left.
+func TestColumnFootnotesReportedUntilNoneLeft(t *testing.T) {
+	pages := renderPages(t, `
+      <style>
+        @page { size: 397px 246px; margin: 5px; @footnote { border-top: 1px solid } }
+        body { margin: 0; font: 10px/1.2 testfont }
+      </style>
+      dolor amet ccc bb ipsum a a amet lorem dolor
+      <div style="columns: 3; height: 120px"><table style="border-collapse: collapse; border: 1px solid">
+          <thead><th>h</th></thead>
+          <td>sit ccc amet ipsum dolor a ipsum dolor amet lorem amet ipsum</td>
+          <tr>ipsum a bb amet sitlorem lorem ipsum</tr>
+          <td>dolor lorem sit dolor ccc ipsum sit a dolor bb a a</td>
+          <tr>bb amet lorem dolor bb ccc bb bbamet sit amet a ccclorem bb dolor</tr>
+          <td>a ccc a bb sit bb bb ipsum ccc sit ipsum</td>
+          <tr>dolor bb sit dolor lorem<td></td><td>amet sit a lorem dolor</td></tr>
+        </table>amet lorem dolor sit ccc lorem bb ipsum ccc<span style="float: footnote"></span></div>`)
+	_, area := pageFootnoteArea(t, pages[len(pages)-1])
+	children(t, area, 1)
+}

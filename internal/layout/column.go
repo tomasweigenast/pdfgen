@@ -482,13 +482,15 @@ func (ctx *Context) footnoteAreaHeight() float64 {
 }
 
 // reportColumnFootnotes moves the footnotes of the current page that do not
-// fit in height to the next page, keeping their order.
+// fit in height to the next page, keeping their order. The empty footnote
+// area can be higher than height, which may have been measured before the
+// area got its height: then every footnote goes.
 func (ctx *Context) reportColumnFootnotes(height float64) {
 	if len(ctx.CurrentPageFootnotes) == 0 {
 		return
 	}
 	reported := 0
-	for ctx.FootnoteArea.MarginHeight() > height {
+	for len(ctx.CurrentPageFootnotes) != 0 && ctx.FootnoteArea.MarginHeight() > height {
 		ctx.reportFootnote(ctx.CurrentPageFootnotes[len(ctx.CurrentPageFootnotes)-1])
 		reported++
 	}
