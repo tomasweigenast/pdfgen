@@ -173,7 +173,7 @@ func tableWidthsOf(ctx *Context, wrapper boxes.Box) tableWidths {
 
 	if gridWidth == 0 || gridHeight == 0 {
 		// A table without cells is as wide as its own width or padding.
-		return emptyTableWidths(wrapper, table)
+		return emptyTableWidths(ctx, wrapper, table)
 	}
 
 	// The column groups and columns that the grid has, by index.
@@ -388,10 +388,12 @@ func tableWidthsOf(ctx *Context, wrapper boxes.Box) tableWidths {
 }
 
 // emptyTableWidths returns the widths of a table without cells, which are
-// the width or the padding of the table itself.
-func emptyTableWidths(wrapper boxes.Box, table *boxes.TableBox) tableWidths {
-	width := adjustIntrinsicWidth(table, false, 0, true, true)
-	outer := intrinsicMarginWidth(table, intrinsicMarginWidth(wrapper, width, true, true), true, true)
+// the width or the padding of the table itself. The rows of the table are
+// dropped, so that the table is measured and laid out without them.
+func emptyTableWidths(ctx *Context, wrapper boxes.Box, table *boxes.TableBox) tableWidths {
+	table.Children = nil
+	width := blockContentWidth(ctx, table, false, true)
+	outer := intrinsicMarginWidth(wrapper, blockContentWidth(ctx, table, true, true), true, true)
 	return tableWidths{min: width, max: width, outerMin: outer, outerMax: outer}
 }
 

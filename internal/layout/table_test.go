@@ -1542,6 +1542,39 @@ func TestLayoutTableAutoFloatedEmptyMinWidthTable(t *testing.T) {
 	expectFloat(t, "table wrapper margin width", wrapper.Base().MarginWidth(), 600)
 }
 
+func TestLayoutTableAutoFloatedEmptyFixedWidthTableCountsMargins(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <div style="float: left">
+        <table style="width: 100px; margin: 10px"></table>
+      </div>
+    `)
+	div := tagged(t, pages[0], "div")
+	wrapper, table := wrapperAndTable(t, pages[0])
+	expectFloat(t, "div width", div.Base().Width.V, 120)
+	expectFloat(t, "table wrapper margin width", wrapper.Base().MarginWidth(), 120)
+	expectFloat(t, "table width", table.Base().Width.V, 100)
+}
+
+func TestLayoutTableAutoEmptyTableKeepsBorderSpacingHeight(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <table style="border-spacing: 10px"><tr></tr></table>
+    `)
+	_, table := wrapperAndTable(t, pages[0])
+	expectFloat(t, "table width", table.Base().Width.V, 0)
+	expectFloat(t, "table height", table.Base().Height.V, 10)
+}
+
+func TestLayoutTableAutoEmptyTableIgnoresRowHeights(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <table style="border-spacing: 10px"><tr style="height: 30px"></tr></table>
+    `)
+	_, table := wrapperAndTable(t, pages[0])
+	expectFloat(t, "table height", table.Base().Height.V, 10)
+}
+
 func TestLayoutTableAutoFloatedMaxWidthTableWithWideCell(t *testing.T) {
 	testutil.AssertNoLogs(t)
 	pages := boxtest.RenderPages(t, `
