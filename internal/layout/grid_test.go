@@ -1079,6 +1079,22 @@ func TestGridCloneKeepsTopDecorationOnContinuation(t *testing.T) {
 	wantFloat(t, "article padding top", article.Base().PaddingTop, 7)
 }
 
+func TestGridSpannedNamedLineCountsTrackSizesAsLines(t *testing.T) {
+	noLogs(t)
+	_, article := gridPage(t, `
+      <article style="display: grid; grid-template-columns: [a] 10px [b] 10px [c];
+                      grid-auto-columns: 10px">
+        <div style="grid-row: 1; grid-column: auto / span c">x</div>
+        <div style="grid-row: 1">y</div>
+      </article>
+    `)
+	children := expectChildren(t, article, 2)
+	wantFloat(t, "spanning item x", posX(children[0]), 10)
+	wantFloat(t, "spanning item width", boxWidth(children[0]), 30)
+	wantFloat(t, "next item x", posX(children[1]), 40)
+	wantFloat(t, "next item width", boxWidth(children[1]), 10)
+}
+
 func TestGridMargin(t *testing.T) {
 	noLogs(t)
 	_, article := gridPage(t, `

@@ -415,6 +415,20 @@ func (t *gridTracks) addItem(item props.GridItem) {
 	}
 }
 
+// interleaved returns the lines and the tracks of the axis as one list, with
+// the names of the lines at the even indexes and an empty entry for each
+// track. Named lines found in this list count the tracks as lines too.
+func (t *gridTracks) interleaved() [][]string {
+	out := make([][]string, 0, len(t.lines)+len(t.sizes))
+	for i, names := range t.lines {
+		out = append(out, names)
+		if i < len(t.sizes) {
+			out = append(out, nil)
+		}
+	}
+	return out
+}
+
 // finish gives the axis the last line when the template ends with a track.
 func (t *gridTracks) finish() {
 	if len(t.lines) == len(t.sizes) {
@@ -1237,7 +1251,7 @@ func gridLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) Bloc
 			continue
 		}
 		secondStart, secondEnd := gridLinesOf(child.Base().Style, !firstRow)
-		c, s, ok := secondPlacement(coord, size, firstRow, secondStart, secondEnd, secondTracks.lines, placed, dense)
+		c, s, ok := secondPlacement(coord, size, firstRow, secondStart, secondEnd, secondTracks.interleaved(), placed, dense)
 		if !ok {
 			continue
 		}
