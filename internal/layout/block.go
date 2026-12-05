@@ -437,9 +437,8 @@ func blockLevelLayoutSwitch(ctx *Context, box, containing boxes.Box, opts blockO
 // floats beside it (CSS 2.1 §9.4.1).
 func blockBoxLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) BlockResult {
 	b := box.Base()
-	if !b.Style.ColumnWidth().IsAuto() || b.Style.ColumnCount().Keyword != "auto" {
-		ctx.unsupported("multi-column layout")
-		return BlockResult{}
+	if isMultiColumn(b) {
+		return multiColumnBoxLayout(ctx, box, containing, opts)
 	}
 	if b.IsTableWrapper && !tableWrapperWidth(ctx, box, containingBlockOf(containing)) {
 		return BlockResult{}
