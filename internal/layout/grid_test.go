@@ -1252,3 +1252,35 @@ func TestGridInColumns(t *testing.T) {
 func TestGridInColumnsWithBreak(t *testing.T) {
 	t.Skip("not supported: multi-column layout")
 }
+
+func TestGridJustifyContentCenter(t *testing.T) {
+	_, article := gridPage(t, `
+      <style>
+        article { display: grid; width: 100px; grid-template-columns: 20px 30px;
+                  justify-content: center }
+        div { height: 10px }
+      </style>
+      <article><div></div><div></div></article>
+    `)
+	children := expectChildren(t, article, 2)
+	wantFloat(t, "first column x", posX(children[0])-posX(article), 25)
+	wantFloat(t, "first column width", boxWidth(children[0]), 20)
+	wantFloat(t, "second column x", posX(children[1])-posX(article), 45)
+	wantFloat(t, "second column width", boxWidth(children[1]), 30)
+}
+
+func TestGridAlignContentCenter(t *testing.T) {
+	_, article := gridPage(t, `
+      <style>
+        article { display: grid; height: 100px; grid-template-rows: 20px 30px;
+                  align-content: center }
+        div { width: 10px }
+      </style>
+      <article><div></div><div></div></article>
+    `)
+	children := expectChildren(t, article, 2)
+	wantFloat(t, "first row y", posY(children[0])-posY(article), 25)
+	wantFloat(t, "first row height", boxHeight(children[0]), 20)
+	wantFloat(t, "second row y", posY(children[1])-posY(article), 45)
+	wantFloat(t, "second row height", boxHeight(children[1]), 30)
+}
