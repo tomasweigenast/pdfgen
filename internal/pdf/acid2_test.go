@@ -12,7 +12,9 @@ import (
 
 // renderAcid2Document lays out a test resource with the engine's own user agent
 // stylesheet and a page size that keeps the images small and avoids rounding
-// differences in the rasterizer.
+// differences in the rasterizer. The document asks for generic font families,
+// whose metrics depend on the fonts of the system and change the height of
+// its lines by fractions of a pixel, so every text uses the test font.
 func renderAcid2Document(t *testing.T, filename string) *pdf.Document {
 	t.Helper()
 	source, err := os.ReadFile(testutil.ResourcePath(t, filename))
@@ -21,7 +23,10 @@ func renderAcid2Document(t *testing.T, filename string) *pdf.Document {
 	}
 	doc := boxtest.FakeHTML(t, string(source),
 		boxtest.WithDefaultUA(),
-		boxtest.WithStylesheet("@page { size: 500px 800px }"))
+		boxtest.WithStylesheet(`
+			@font-face { src: url(testfont.otf); font-family: testfont }
+			@page { size: 500px 800px }
+			* { font-family: testfont !important }`))
 	return pdf.NewDocument(doc.RenderPages(t), doc.HTML.Metadata())
 }
 
@@ -36,7 +41,6 @@ func rasterizeAcid2(t *testing.T, doc *pdf.Document) (width, height int, pixels 
 }
 
 func TestAcid2MatchesItsReference(t *testing.T) {
-	t.Skip("not supported: the HTML parser puts a document with a public doctype identifier and no system identifier in quirks mode, so a table does not close the open paragraph before it")
 	testutil.RequireGhostscript(t)
 	testutil.CaptureLogs(t)
 
