@@ -827,6 +827,7 @@ func TestGridColumnStartBlockified(t *testing.T) {
 }
 
 func TestGridUndefinedFreeSpaceNestedRows(t *testing.T) {
+	noLogs(t)
 	_, divC := gridPage(t, `
       <style>
         body {
