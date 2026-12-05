@@ -33,7 +33,7 @@ type tableWidths struct {
 	columnCells [][]*boxes.TableCellBox
 }
 
-// tableCellCells returns the cells of a table by row, with the grid of the
+// tableGridOf returns the cells of a table by row, with the grid of the
 // table: a cell is in the row and the column where it starts. Slots covered
 // by spanning cells are nil.
 func tableGridOf(t *boxes.TableBox) (grid [][]*boxes.TableCellBox, width int) {
@@ -652,7 +652,7 @@ func autoTableLayout(ctx *Context, wrapper boxes.Box, cb containingBlock) bool {
 	return true
 }
 
-// sumOf returns the sum of a list of widths.
+// tableSum returns the sum of a list of widths.
 func tableSum(values []float64) float64 {
 	var sum float64
 	for _, v := range values {
@@ -661,7 +661,7 @@ func tableSum(values []float64) float64 {
 	return sum
 }
 
-// maxOf returns the largest of a list of widths, or zero for an empty list.
+// tableMax returns the largest of a list of widths, or zero for an empty list.
 func tableMax(values []float64) float64 {
 	var largest float64
 	for _, v := range values {

@@ -1091,9 +1091,8 @@ func applyBreak(side *string, value props.Keyword) {
 	}
 }
 
-// gridPlacements is used above; gridAreaRows builds the rows of the template
-// areas, with an empty name for a cell that belongs to no area. A grid
-// without areas has a single cell.
+// gridAreaRows builds the rows of the template areas, with an empty name for
+// a cell that belongs to no area. A grid without areas has a single cell.
 func gridAreaRows(areas props.GridAreas) [][]string {
 	if areas.None {
 		return [][]string{{""}}
@@ -1506,7 +1505,8 @@ type gridFragment struct {
 	pageIsEmpty                     bool
 }
 
-// valueAt returns the value at index i, or zero outside the values.
+// wrapValueAt returns the value at index i, where a negative index counts from
+// the end, or zero outside the values.
 func wrapValueAt(values []float64, i int) float64 {
 	j, ok := wrapIndex(i, len(values))
 	if !ok {
