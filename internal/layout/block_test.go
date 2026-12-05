@@ -422,6 +422,33 @@ func TestPageBreaksPushDivThatDoesNotFit(t *testing.T) {
 	}
 }
 
+func TestPageBreakKeepsTheMarginOfAChildBeforeAFlexContainer(t *testing.T) {
+	noLogs(t)
+	pages := paginate(t, `
+      <style>
+        @page{ size: 6px }
+      </style>
+      <body>
+        <div style="height: 2px"></div>
+        <section>
+          <div style="height: 3px; margin-bottom: 2px"></div>
+          <div style="display: flex">
+            <span style="font: 2px testfont">a</span>
+          </div>
+        </section>
+      </body>
+    `)
+	if len(pages) != 2 {
+		t.Fatalf("got %d pages, want 2", len(pages))
+	}
+	_, body := pageBody(t, pages[0])
+	section := expectChildren(t, body, 2)[1]
+	expectChildren(t, section, 1)
+	_, body = pageBody(t, pages[1])
+	section = expectChildren(t, body, 1)[0]
+	expectChildren(t, section, 1)
+}
+
 func TestMinMaxRTL(t *testing.T) {
 	noLogs(t)
 	page := onlyPage(t, paginate(t, `

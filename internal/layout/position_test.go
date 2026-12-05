@@ -587,3 +587,93 @@ func TestFixedBoxesRepeatOnEveryPage(t *testing.T) {
 		t.Errorf("article at %v, want (0, 0)", got)
 	}
 }
+
+func TestRelativeFlexItemMovesFromItsPosition(t *testing.T) {
+	noLogs(t)
+	page := onlyPage(t, paginate(t, `
+      <style>
+        @page { size: 100px 100px }
+        article { display: flex }
+        .box { width: 20px; height: 20px }
+        .relative { position: relative; top: 10px; left: 10px }
+      </style>
+      <article>
+        <div class="box"></div>
+        <div class="box relative"></div>
+      </article>
+    `))
+	_, body := pageBody(t, page)
+	article := expectChildren(t, body, 1)[0]
+	div2 := expectChildren(t, article, 2)[1]
+	if got := xy(div2); got != [2]float64{30, 10} {
+		t.Errorf("relative item at %v, want (30, 10)", got)
+	}
+}
+
+func TestRelativeGridItemMovesFromItsPosition(t *testing.T) {
+	noLogs(t)
+	page := onlyPage(t, paginate(t, `
+      <style>
+        @page { size: 100px 100px }
+        article { display: grid; grid-template-columns: 20px 20px }
+        .box { width: 20px; height: 20px }
+        .relative { position: relative; top: 10px; left: 10px }
+      </style>
+      <article>
+        <div class="box"></div>
+        <div class="box relative"></div>
+      </article>
+    `))
+	_, body := pageBody(t, page)
+	article := expectChildren(t, body, 1)[0]
+	div2 := expectChildren(t, article, 2)[1]
+	if got := xy(div2); got != [2]float64{30, 10} {
+		t.Errorf("relative item at %v, want (30, 10)", got)
+	}
+}
+
+func TestAbsoluteFlexItemKeepsItsOrder(t *testing.T) {
+	t.Skip("not supported: out-of-flow and in-flow flex items are not kept in order")
+	noLogs(t)
+	page := onlyPage(t, paginate(t, `
+      <style>
+        @page { size: 100px 100px }
+        article { display: flex; position: relative }
+        .box { width: 20px; height: 20px }
+        .absolute { position: absolute; top: 10px; left: 10px }
+      </style>
+      <article>
+        <div class="box"></div>
+        <div class="box absolute"></div>
+      </article>
+    `))
+	_, body := pageBody(t, page)
+	article := expectChildren(t, body, 1)[0]
+	div2 := expectChildren(t, article, 2)[1]
+	if got := xy(div2); got != [2]float64{10, 10} {
+		t.Errorf("absolute item at %v, want (10, 10)", got)
+	}
+}
+
+func TestAbsoluteGridItemIsPositioned(t *testing.T) {
+	t.Skip("not supported: absolutely positioned grid items are not replaced by placeholders")
+	noLogs(t)
+	page := onlyPage(t, paginate(t, `
+      <style>
+        @page { size: 100px 100px }
+        article { display: grid; grid-template-columns: 20px 20px; position: relative }
+        .box { width: 20px; height: 20px }
+        .absolute { position: absolute; top: 10px; left: 10px }
+      </style>
+      <article>
+        <div class="box"></div>
+        <div class="box absolute"></div>
+      </article>
+    `))
+	_, body := pageBody(t, page)
+	article := expectChildren(t, body, 1)[0]
+	div1 := expectChildren(t, article, 2)[0]
+	if got := xy(div1); got != [2]float64{10, 10} {
+		t.Errorf("first item at %v, want (10, 10)", got)
+	}
+}
