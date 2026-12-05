@@ -202,10 +202,22 @@ func inlineBlockBaseline(box boxes.Box) float64 {
 // first or, with last, the last line of a box in normal flow, or nil when
 // it has none.
 func findInFlowBaseline(box boxes.Box, last bool) *float64 {
+	return findBaseline(box, last, false)
+}
+
+// findBaseline is findInFlowBaseline, which also takes the baseline of table
+// rows when rows is set: a table cell is aligned on the baseline of the rows
+// inside it (CSS 2.1 §17.5.3).
+func findBaseline(box boxes.Box, last, rows bool) *float64 {
 	switch box.Kind() {
 	case boxes.KindLine:
 		baseline := box.Base().PositionY + baselineOf(box)
 		return &baseline
+	case boxes.KindTableRow:
+		if b := box.Base(); rows && b.Baseline != nil {
+			baseline := b.PositionY + *b.Baseline
+			return &baseline
+		}
 	case boxes.KindTableCaption:
 		return nil
 	}
@@ -218,7 +230,7 @@ func findInFlowBaseline(box boxes.Box, last bool) *float64 {
 		if !child.IsInNormalFlow() {
 			continue
 		}
-		if baseline := findInFlowBaseline(child, last); baseline != nil {
+		if baseline := findBaseline(child, last, rows); baseline != nil {
 			return baseline
 		}
 	}
