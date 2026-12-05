@@ -27,6 +27,11 @@ func maxContentWidth(ctx *Context, box boxes.Box, outer bool) float64 {
 func intrinsicContentWidth(ctx *Context, box boxes.Box, outer, minimum bool) float64 {
 	if !box.Base().IsTableWrapper && box.Kind() != boxes.KindTableCell {
 		switch box := box.(type) {
+		case boxes.FlexContainer:
+			if minimum {
+				return flexMinContentWidth(ctx, box, outer)
+			}
+			return flexMaxContentWidth(ctx, box, outer)
 		case boxes.BlockContainer:
 			return blockContentWidth(ctx, box, outer, minimum)
 		case *boxes.InlineBox, *boxes.LineBox:

@@ -620,7 +620,6 @@ func TestRunningElementWithAbsoluteChildOverflowingTheMargin(t *testing.T) {
 }
 
 func TestRunningFlexContainer(t *testing.T) {
-	t.Skip("not supported: flex layout")
 	renderPages(t, `
       <style>
         footer {

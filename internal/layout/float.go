@@ -75,8 +75,16 @@ func floatLayout(ctx *Context, box, containing boxes.Box, positioned *positioned
 		}
 		box, resume = result.Box, result.ResumeAt
 	case boxes.FlexContainer:
-		ctx.unsupported("flex containers")
-		return fragmentResult{}
+		result := flexLayout(ctx, box, containing, blockOptions{
+			BottomSpace: bottomSpace,
+			SkipStack:   skip,
+			PageIsEmpty: true,
+			Positioned:  positioned,
+		})
+		if result.Box == nil {
+			return fragmentResult{}
+		}
+		box, resume = result.Box, result.ResumeAt
 	case boxes.GridContainer:
 		ctx.unsupported("grid containers")
 		return fragmentResult{}

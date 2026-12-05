@@ -193,3 +193,11 @@ func namedValuesFor[T any](
 }
 
 var _ boxes.PageContext = (*Context)(nil)
+
+// CreateFlexBFC starts the formatting context of a flex container. Floats
+// inside its items are not added to the exclusions of the container, so
+// that the items do not move one another (CSS Flexbox 1 §4).
+func (ctx *Context) CreateFlexBFC(root boxes.Box) {
+	ctx.CreateBFC(root, nil)
+	ctx.bfcStack[len(ctx.bfcStack)-1].SuppressFloats = true
+}

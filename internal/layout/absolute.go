@@ -194,8 +194,13 @@ func absoluteBlock(ctx *Context, box, containing boxes.Box, fixed *[]*boxes.Abso
 		})
 		newBox, resume = result.Box, result.ResumeAt
 	case box.Kind() == boxes.KindFlex || box.Kind() == boxes.KindInlineFlex:
-		ctx.unsupported("flex containers")
-		return nil, nil
+		result := flexLayout(ctx, box, containing, blockOptions{
+			BottomSpace: bottomSpace,
+			SkipStack:   skip,
+			PageIsEmpty: true,
+			Positioned:  positioned,
+		})
+		newBox, resume = result.Box, result.ResumeAt
 	case box.Kind() == boxes.KindGrid || box.Kind() == boxes.KindInlineGrid:
 		ctx.unsupported("grid containers")
 		return nil, nil

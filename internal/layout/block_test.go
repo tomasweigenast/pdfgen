@@ -1018,11 +1018,9 @@ func TestBlockInBlockWithBottomPadding(t *testing.T) {
 
 func TestUnsupportedLayoutModesAreFatalErrors(t *testing.T) {
 	tests := []struct{ name, markup string }{
-		{"flex container", `<div style="display: flex"></div>`},
 		{"grid container", `<div style="display: grid"></div>`},
 		{"table", `<table><tr><td>a</td></tr></table>`},
 		{"columns", `<div style="column-count: 2">a</div>`},
-		{"floated flex container", `<div style="float: left; display: flex"></div>`},
 		{"absolute grid container", `<div style="position: absolute; display: grid"></div>`},
 	}
 	for _, tt := range tests {

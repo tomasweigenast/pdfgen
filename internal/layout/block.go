@@ -423,7 +423,7 @@ func blockLevelLayoutSwitch(ctx *Context, box, containing boxes.Box, opts blockO
 	case boxes.KindTable, boxes.KindInlineTable:
 		return tableLayout(ctx, box, opts)
 	case boxes.KindFlex:
-		ctx.unsupported("flex containers")
+		return flexLayout(ctx, box, containing, opts)
 	case boxes.KindGrid:
 		ctx.unsupported("grid containers")
 	default:
