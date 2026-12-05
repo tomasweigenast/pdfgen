@@ -520,7 +520,6 @@ func TestRunningElementsByKeyword(t *testing.T) {
 }
 
 func TestRunningElementsKeepTheirDisplay(t *testing.T) {
-	t.Skip("not supported: table layout")
 	page := onlyPage(t, renderPages(t, `
       <style>
         @page {
