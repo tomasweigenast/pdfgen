@@ -1239,58 +1239,72 @@ func TestGridGapExplicitGridColumn(t *testing.T) {
 }
 
 func TestGridBreak(t *testing.T) {
+	noLogs(t)
 	t.Skip("pending: grid fragmentation")
 }
 
 func TestGridBreakOrderNegative(t *testing.T) {
+	noLogs(t)
 	t.Skip("pending: grid fragmentation")
 }
 
 func TestGridBreakOrderPositive(t *testing.T) {
+	noLogs(t)
 	t.Skip("pending: grid fragmentation")
 }
 
 func TestGridBreakBorder(t *testing.T) {
+	noLogs(t)
 	t.Skip("pending: grid fragmentation")
 }
 
 func TestGridBreakMultiple(t *testing.T) {
+	noLogs(t)
 	t.Skip("pending: grid fragmentation")
 }
 
 func TestGridBreakSpan(t *testing.T) {
+	noLogs(t)
 	t.Skip("pending: grid fragmentation")
 }
 
 func TestGridBreakItemAvoid(t *testing.T) {
+	noLogs(t)
 	t.Skip("pending: grid fragmentation")
 }
 
 func TestGridBreakItemAvoidAuto(t *testing.T) {
+	noLogs(t)
 	t.Skip("pending: grid fragmentation")
 }
 
 func TestGridBreakContainer(t *testing.T) {
+	noLogs(t)
 	t.Skip("pending: grid fragmentation")
 }
 
 func TestGridBottomPage(t *testing.T) {
+	noLogs(t)
 	t.Skip("pending: grid fragmentation")
 }
 
 func TestGridInGrid(t *testing.T) {
+	noLogs(t)
 	t.Skip("pending: grid fragmentation")
 }
 
 func TestGridInFlexAfterFullHeight(t *testing.T) {
+	noLogs(t)
 	t.Skip("pending: grid fragmentation")
 }
 
 func TestGridInColumns(t *testing.T) {
+	noLogs(t)
 	t.Skip("not supported: multi-column layout")
 }
 
 func TestGridInColumnsWithBreak(t *testing.T) {
+	noLogs(t)
 	t.Skip("not supported: multi-column layout")
 }
 

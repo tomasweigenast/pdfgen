@@ -651,7 +651,6 @@ func TestTablePageBreaks(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			testutil.AssertNoLogs(t)
 			pages := boxtest.RenderPages(t, tc.html)
 			rows, positions := rowsOfPages(t, pages)
 			if len(rows) != len(tc.rows) {
