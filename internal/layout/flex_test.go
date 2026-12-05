@@ -2275,7 +2275,6 @@ func TestFlexInlineFlex(t *testing.T) {
 func TestFlexInlineGrid(t *testing.T) {
 	// Inline grid container inside a flex container.
 	noLogs(t)
-	t.Skip("not supported: grid layout")
 	page := onlyPage(t, paginate(t, `
       <style>
         @page { size: 10px }

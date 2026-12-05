@@ -201,8 +201,13 @@ func absoluteBlock(ctx *Context, box, containing boxes.Box, fixed *[]*boxes.Abso
 		})
 		newBox, resume = result.Box, result.ResumeAt
 	case box.Kind() == boxes.KindGrid || box.Kind() == boxes.KindInlineGrid:
-		ctx.unsupported("grid containers")
-		return nil, nil
+		result := gridLayout(ctx, box, containing, blockOptions{
+			BottomSpace: bottomSpace,
+			SkipStack:   skip,
+			PageIsEmpty: true,
+			Positioned:  positioned,
+		})
+		newBox, resume = result.Box, result.ResumeAt
 	default:
 		ctx.fail(fmt.Errorf("layout of absolutely positioned %s boxes is not handled", box.Kind()))
 		return nil, nil

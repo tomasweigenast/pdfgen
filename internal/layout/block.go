@@ -425,7 +425,7 @@ func blockLevelLayoutSwitch(ctx *Context, box, containing boxes.Box, opts blockO
 	case boxes.KindFlex:
 		return flexLayout(ctx, box, containing, opts)
 	case boxes.KindGrid:
-		ctx.unsupported("grid containers")
+		return gridLayout(ctx, box, containing, opts)
 	default:
 		ctx.fail(fmt.Errorf("layout of %s boxes is not handled", box.Kind()))
 	}

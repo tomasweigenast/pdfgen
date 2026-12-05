@@ -97,8 +97,25 @@ func splitInlineLevel(ctx *Context, box, containing boxes.Box, o inlineOptions) 
 			LastLetter:  atomicBoundary,
 		}
 	case *boxes.InlineGridBox:
-		ctx.unsupported(fmt.Sprintf("%s boxes", box.Kind()))
-		return InlineResult{Box: box, FirstLetter: atomicBoundary, LastLetter: atomicBoundary}
+		// CSS 2.1 §10.3.9 and §10.6.6: auto margins of inline boxes are zero.
+		gb := b.Base()
+		gb.PositionX, gb.PositionY = o.PositionX, 0
+		for _, margin := range []*units.MaybeFloat{&gb.MarginTop, &gb.MarginRight, &gb.MarginBottom, &gb.MarginLeft} {
+			if margin.Auto {
+				*margin = units.F(0)
+			}
+		}
+		result := gridLayout(ctx, b, containing, blockOptions{
+			BottomSpace: math.Inf(-1),
+			SkipStack:   o.SkipStack,
+			Positioned:  o.Positioned,
+		})
+		return InlineResult{
+			Box:         result.Box,
+			ResumeAt:    result.ResumeAt,
+			FirstLetter: atomicBoundary,
+			LastLetter:  atomicBoundary,
+		}
 	}
 	ctx.fail(fmt.Errorf("layout of %s boxes in a line is not supported", box.Kind()))
 	return InlineResult{}

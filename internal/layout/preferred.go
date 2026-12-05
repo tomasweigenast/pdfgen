@@ -38,6 +38,8 @@ func intrinsicContentWidth(ctx *Context, box boxes.Box, outer, minimum bool) flo
 				return flexMinContentWidth(ctx, box, outer)
 			}
 			return flexMaxContentWidth(ctx, box, outer)
+		case boxes.GridContainer:
+			return blockContentWidth(ctx, box, outer, minimum)
 		case boxes.BlockContainer:
 			return blockContentWidth(ctx, box, outer, minimum)
 		case *boxes.InlineBox, *boxes.LineBox:
