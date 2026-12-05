@@ -86,8 +86,8 @@ func TestDeepCopyOfATableSharesColumnGroups(t *testing.T) {
 func TestGridAdvancementsAreSharedByCopies(t *testing.T) {
 	grid := boxes.NewGridBox("div", plainStyle(), nil, nil)
 	c := grid.Copy().(*boxes.GridBox)
-	c.Advancements[[2]int{1, 2}] = 4
-	if grid.Advancements[[2]int{1, 2}] != 4 {
+	c.Advancements.Set([2]int{1, 2}, 4)
+	if h, _ := grid.Advancements.Get([2]int{1, 2}); h != 4 {
 		t.Error("copies do not share the advancements")
 	}
 }

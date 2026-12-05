@@ -137,7 +137,7 @@ func NewInlineFlexBox(tag string, style *computed.Style, el *html.Element, child
 func newGridContainer(kind Kind, tag string, style *computed.Style, el *html.Element, children []Box) GridContainerBox {
 	return GridContainerBox{
 		ParentFields: newParent(kind, tag, style, el, children),
-		Advancements: map[[2]int]float64{},
+		Advancements: NewGridAdvancements(),
 	}
 }
 

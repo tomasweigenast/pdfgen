@@ -686,11 +686,12 @@ func distributeExtraSpace(ctx *Context, useMax bool, kind affectedKind, contrib 
 
 // resolveTracks sizes the tracks of one axis of the grid box (CSS Grid 1
 // §12.3 to §12.7). children are the grid items, placed holds their
-// placements, and implicitStart is the index of the first track. orthogonal
-// holds the base sizes of the other axis, which the items of a row span.
+// placements, and implicitStart is the offset between their coordinates and
+// the indexes of fns. orthogonal holds the base sizes of the other axis, which
+// the items of a row span, and is indexed by the raw coordinates of the items.
 func resolveTracks(ctx *Context, box boxes.Box, fns []trackSizing, boxSize units.MaybeFloat,
 	placed *gridPlacements, children []boxes.Box, implicitStart int, horizontal bool, gap float64,
-	orthogonal []float64, orthogonalStart int) []trackBounds {
+	orthogonal []float64) []trackBounds {
 	style := box.Base().Style
 	percentBox := units.F(0)
 	if !boxSize.Auto {
@@ -720,7 +721,7 @@ func resolveTracks(ctx *Context, box boxes.Box, fns []trackSizing, boxSize units
 		if size != 1 {
 			return
 		}
-		if t := coord - implicitStart; t >= 0 && t < len(fns) {
+		if t, ok := wrapIndex(coord-implicitStart, len(fns)); ok {
 			childrenOf[t] = append(childrenOf[t], index)
 		}
 	})
@@ -733,7 +734,7 @@ func resolveTracks(ctx *Context, box boxes.Box, fns []trackSizing, boxSize units
 			height := 0.0
 			for _, index := range indexes {
 				p := *placed.slots[index]
-				width := sumOf(sliceOf(orthogonal, p.x-orthogonalStart, p.x-orthogonalStart+p.width))
+				width := sumOf(negativeSlice(orthogonal, p.x, p.x+p.width))
 				item := children[index].DeepCopy()
 				item.Base().PositionX, item.Base().PositionY = 0, 0
 				parent := gridAnonymousBlock(box, box)
@@ -791,9 +792,9 @@ func resolveTracks(ctx *Context, box boxes.Box, fns []trackSizing, boxSize units
 			}
 			parent := gridAnonymousBlock(box, box)
 			if !horizontal {
-				parent.Base().Width = units.F(sumOf(sliceOf(orthogonal, p.x-orthogonalStart, p.x-orthogonalStart+p.width)))
+				parent.Base().Width = units.F(sumOf(negativeSlice(orthogonal, p.x, p.x+p.width)))
 			}
-			if t := coord - implicitStart; t >= 0 && t < len(fns) {
+			if t, ok := wrapIndex(coord-implicitStart, len(fns)); ok {
 				entries[t] = append(entries[t], spanEntry{box: children[index], parent: parent})
 			}
 		})
@@ -957,11 +958,25 @@ func sumBases(sizes []trackBounds) float64 {
 	return total
 }
 
-// sliceOf returns the values from index from up to to, clamped to the values.
-func sliceOf(values []float64, from, to int) []float64 {
-	from = max(0, min(from, len(values)))
-	to = max(from, min(to, len(values)))
+// negativeSlice returns the values from index from up to to. A negative bound
+// counts from the end, bounds are clamped to the values, and an empty slice is
+// returned when to is before from.
+func negativeSlice(values []float64, from, to int) []float64 {
+	n := len(values)
+	from, to = wrapBound(from, n), wrapBound(to, n)
+	if to < from {
+		to = from
+	}
 	return values[from:to]
+}
+
+// wrapBound clamps a slice bound to [0, n], counting negative bounds from the end.
+func wrapBound(i, n int) int {
+	if i < 0 {
+		i += n
+		return max(i, 0)
+	}
+	return min(i, n)
 }
 
 func absInt(n int) int {
@@ -1396,13 +1411,13 @@ func gridLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) Bloc
 
 	// Step 3: the sizes of the tracks (CSS Grid 1 §12.3 to §12.7).
 	columnBounds := resolveTracks(ctx, box, trackSizings(columns.sizes), b.Width, placed, children,
-		implicitX1, true, columnGap, nil, 0)
+		implicitSecond1, true, columnGap, nil)
 	colSizes := make([]float64, len(columnBounds))
 	for i, bounds := range columnBounds {
 		colSizes[i] = bounds.base
 	}
 	rowBounds := resolveTracks(ctx, box, trackSizings(rows.sizes), b.Height, placed, children,
-		implicitY1, false, rowGap, colSizes, implicitX1)
+		implicitY1, false, rowGap, colSizes)
 	rowSizes := make([]float64, len(rowBounds))
 	for i, bounds := range rowBounds {
 		rowSizes[i] = bounds.base
@@ -1434,8 +1449,6 @@ func gridLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) Bloc
 		rowsPositions:    rowsPositions,
 		columnGap:        columnGap,
 		rowGap:           rowGap,
-		colOffset:        implicitX1,
-		rowOffset:        implicitY1,
 		implicitY1:       implicitY1,
 		breaks:           breaks,
 		positioned:       positioned,
@@ -1473,7 +1486,6 @@ type gridFragment struct {
 	colSizes, rowSizes              []float64
 	columnsPositions, rowsPositions []float64
 	columnGap, rowGap               float64
-	colOffset, rowOffset            int
 	implicitY1                      int
 	breaks                          map[int]*gridRowBreak
 	positioned                      *positionedBoxes
@@ -1481,17 +1493,27 @@ type gridFragment struct {
 }
 
 // valueAt returns the value at index i, or zero outside the values.
-func valueAt(values []float64, i int) float64 {
-	if i < 0 || i >= len(values) {
+func wrapValueAt(values []float64, i int) float64 {
+	j, ok := wrapIndex(i, len(values))
+	if !ok {
 		return 0
 	}
-	return values[i]
+	return values[j]
+}
+
+// wrapIndex resolves i in a list of n items, where a negative index counts from
+// the end. ok is false when the result is out of range.
+func wrapIndex(i, n int) (int, bool) {
+	if i < 0 {
+		i += n
+	}
+	return i, i >= 0 && i < n
 }
 
 // stacked returns the size of the tracks from index from to to, with the
 // gaps between them (CSS Grid 1 §12.1).
 func stacked(sizes []float64, from, to int, gap float64) float64 {
-	slice := sliceOf(sizes, from, to)
+	slice := negativeSlice(sizes, from, to)
 	return sumOf(slice) + float64(len(slice)-1)*gap
 }
 
@@ -1541,20 +1563,20 @@ func (g *gridFragment) run() BlockResult {
 			}
 			first = false
 		}
-		skipHeight = stacked(rowSizes, 0-g.rowOffset, lastSkipRow-g.rowOffset, g.rowGap)
+		skipHeight = stacked(rowSizes, 0, lastSkipRow, g.rowGap)
 		for j, child := range g.children {
 			if !g.placed.has(j) {
 				continue
 			}
 			p := *g.placed.slots[j]
-			advancement, found := g.grid.Advancements[[2]int{p.x, p.y}]
+			advancement, found := g.grid.Advancements.Get([2]int{p.x, p.y})
 			if !found {
 				continue
 			}
 			span := spanOf(gridLineOf(child.Base().Style.GridRowStart()))
-			spanHeight := stacked(rowSizes, p.y-g.rowOffset, p.y-g.rowOffset+span, g.rowGap)
+			spanHeight := stacked(rowSizes, p.y, p.y+span, g.rowGap)
 			index := slicesIndex(g.placed.order, j)
-			width := sumOf(sliceOf(g.colSizes, p.x-g.colOffset, p.x-g.colOffset+p.width))
+			width := sumOf(negativeSlice(g.colSizes, p.x, p.x+p.width))
 			c := child.DeepCopy()
 			c.Base().PositionX, c.Base().PositionY = 0, 0
 			var childSkip ResumeAt
@@ -1574,30 +1596,25 @@ func (g *gridFragment) run() BlockResult {
 				extraSkipHeight = max(extraSkipHeight, advancement-advance)
 			}
 		}
-		// The advancement of the last row, in the order its items were laid out.
+		// The last row advances by the first advancement recorded for it, in
+		// the order the previous page recorded them.
 		advanced := false
-		for j := range g.children {
-			if !g.placed.has(j) {
+		for _, key := range g.grid.Advancements.Keys() {
+			if key[1] != lastSkipRow {
 				continue
 			}
-			p := *g.placed.slots[j]
-			if p.y != lastSkipRow {
-				continue
-			}
-			if advancement, found := g.grid.Advancements[[2]int{p.x, p.y}]; found {
-				skipHeight += advancement
-				advanced = true
-				break
-			}
+			advancement, _ := g.grid.Advancements.Get(key)
+			skipHeight += advancement
+			advanced = true
+			break
 		}
 		if advanced {
 			skipHeight -= extraSkipHeight
 		} else {
 			extraSkipHeight = 0
-			skipHeight -= extraSkipHeight
 		}
 	}
-	totalHeight := stacked(rowSizes, lastSkipRow-g.rowOffset, len(rowSizes), g.rowGap)
+	totalHeight := stacked(rowSizes, lastSkipRow, len(rowSizes), g.rowGap)
 
 	// The items that are drawn on this page.
 	var thisPage []int
@@ -1623,7 +1640,7 @@ func (g *gridFragment) run() BlockResult {
 	}
 
 	// The bottoms of the rows, where the fragment breaks.
-	rowLines := append(slicesFromRow(g.rowsPositions, firstSkipRow+1-g.rowOffset),
+	rowLines := append(slicesFromRow(g.rowsPositions, firstSkipRow+1),
 		b.ContentBoxY()+totalHeight)
 	var resumeAt ResumeAt
 	resumeRow := 0
@@ -1659,11 +1676,11 @@ func (g *gridFragment) run() BlockResult {
 		addPageChildren(math.MaxInt)
 	}
 	if b.Height.Auto {
-		end := len(rowSizes) + g.rowOffset
+		end := len(rowSizes)
 		if hasResumeRow {
 			end = resumeRow
 		}
-		b.Height = units.F(stacked(rowSizes, 0-g.rowOffset, end-g.rowOffset, g.rowGap) - skipHeight)
+		b.Height = units.F(stacked(rowSizes, 0, end, g.rowGap) - skipHeight)
 	}
 
 	// Lay out the items of the page.
@@ -1690,13 +1707,13 @@ func (g *gridFragment) run() BlockResult {
 
 		c := child.DeepCopy()
 		cb := c.Base()
-		cb.PositionX = valueAt(g.columnsPositions, x-g.colOffset)
-		cb.PositionY = valueAt(g.rowsPositions, y-g.rowOffset) - skipHeight
+		cb.PositionX = wrapValueAt(g.columnsPositions, x)
+		cb.PositionY = wrapValueAt(g.rowsPositions, y) - skipHeight
 		resolvePercentages(c, containingBlockOf(box))
-		width := sumOf(sliceOf(g.colSizes, x-g.colOffset, x-g.colOffset+w)) + float64(w-1)*g.columnGap
-		height := sumOf(sliceOf(rowSizes, y-g.rowOffset, y-g.rowOffset+h)) + float64(h-1)*g.rowGap
+		width := sumOf(negativeSlice(g.colSizes, x, x+w)) + float64(w-1)*g.columnGap
+		height := sumOf(negativeSlice(rowSizes, y, y+h)) + float64(h-1)*g.rowGap
 		if hasSkip {
-			if advancement, found := g.grid.Advancements[[2]int{x, y}]; found {
+			if advancement, found := g.grid.Advancements.Get([2]int{x, y}); found {
 				cb.PositionY += advancement - extraSkipHeight
 				height -= advancement - extraSkipHeight
 			}
@@ -1827,15 +1844,16 @@ func (g *gridFragment) run() BlockResult {
 		return BlockResult{NextPage: nextPage}
 	}
 
-	oldAdvancements := maps.Clone(g.grid.Advancements)
+	oldAdvancements := g.grid.Advancements.Clone()
 	if g.grid.Advancements == nil {
-		g.grid.Advancements = map[[2]int]float64{}
+		g.grid.Advancements = boxes.NewGridAdvancements()
 	}
 	advancements := g.grid.Advancements
-	clear(advancements)
+	advancements.Clear()
 	newBox := g.container.CopyWithChildren(newChildren)
 	nb := newBox.Base()
 	if isInlineGrid(box) {
+		logging.Warnf("Inline grids are not supported")
 		// The baseline is the first one of the first row, or 0 without one.
 		value := 0.0
 		if baseline != nil {
@@ -1882,18 +1900,20 @@ func (g *gridFragment) run() BlockResult {
 				cbase.MarginBottom.V-cbase.BorderBottomWidth-cbase.PaddingBottom))
 			key := [2]int{rc.x, y}
 			if broken {
-				advancements[key] = cbase.MarginHeight()
-				if old, ok := oldAdvancements[key]; ok {
-					advancements[key] += old - extraSkipHeight
+				height := cbase.MarginHeight()
+				if old, ok := oldAdvancements.Get(key); ok {
+					height += old - extraSkipHeight
 				}
+				advancements.Set(key, height)
 			} else {
 				extraAdvancement = max(extraAdvancement, cbase.Height.V-childContentHeight)
 			}
 		}
 	}
 	if extraAdvancement != 0 {
-		for key := range advancements {
-			advancements[key] -= extraAdvancement
+		for _, key := range advancements.Keys() {
+			height, _ := advancements.Get(key)
+			advancements.Set(key, height-extraAdvancement)
 		}
 	}
 
@@ -1909,7 +1929,7 @@ func (g *gridFragment) run() BlockResult {
 
 // slicesFromRow returns the values from the index from on, clamped.
 func slicesFromRow(values []float64, from int) []float64 {
-	return sliceOf(values, from, len(values))
+	return negativeSlice(values, from, len(values))
 }
 
 // maxKeyOf and minKeyOf return the largest and the smallest row of a set of

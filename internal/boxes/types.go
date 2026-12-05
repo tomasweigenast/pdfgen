@@ -343,8 +343,8 @@ type InlineFlexBox struct {
 type GridContainerBox struct {
 	ParentFields
 	// Advancements is the height already laid out of the items split
-	// between pages, by position of the item in the grid.
-	Advancements map[[2]int]float64
+	// between pages, by position of the item in the grid. Copies share it.
+	Advancements *GridAdvancements
 }
 
 // GridBase returns the grid container fields.
