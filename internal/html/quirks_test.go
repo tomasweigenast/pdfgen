@@ -15,6 +15,8 @@ func TestDoctypeSelectsTheCompatibilityMode(t *testing.T) {
 		{"other name", `<!DOCTYPE svg>`, true},
 		{"no name", `<!DOCTYPE>`, true},
 		{"strict 4.01 without system id", `<!DOCTYPE HTML PUBLIC "` + w3c + `HTML 4.01//EN">`, false},
+		{"non-ASCII capital in a quirks prefix", "<!DOCTYPE html PUBLIC \"-//\u0130ETF//DTD HTML//EN\">", false},
+		{"non-ASCII long s in a system id", "<!DOCTYPE html SYSTEM \"http://www.ibm.com/data/dtd/v11/ibmxhtml1-tran\u017fitional.dtd\">", false},
 		{"strict 4.01 with system id", `<!DOCTYPE HTML PUBLIC "` + w3c + `HTML 4.01//EN" "http://www.w3.org/TR/html4/strict.dtd">`, false},
 		{"xhtml strict", `<!DOCTYPE html PUBLIC "` + w3c + `XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd">`, false},
 		{"4.01 transitional without system id", `<!DOCTYPE HTML PUBLIC "` + w3c + `HTML 4.01 Transitional//EN">`, true},

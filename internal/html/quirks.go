@@ -27,7 +27,7 @@ func normalizeDoctype(s string) string {
 		case nethtml.DoctypeToken:
 			raw := string(z.Raw())
 			const keyword = "<!doctype"
-			if len(raw) < len(keyword) || !strings.EqualFold(raw[:len(keyword)], keyword) {
+			if len(raw) < len(keyword) || asciiLower(raw[:len(keyword)]) != keyword {
 				return s
 			}
 			replacement := "<!DOCTYPE html>"
@@ -51,7 +51,7 @@ func doctypeIsQuirks(s string) bool {
 	if end < 0 {
 		end = len(s)
 	}
-	if !strings.EqualFold(s[:end], "html") {
+	if asciiLower(s[:end]) != "html" {
 		return true
 	}
 	s = strings.TrimLeft(s[end:], doctypeSpace)
@@ -61,7 +61,7 @@ func doctypeIsQuirks(s string) bool {
 	if len(s) < len("public") {
 		return true
 	}
-	keyword := strings.ToLower(s[:len("public")])
+	keyword := asciiLower(s[:len("public")])
 	s = strings.TrimLeft(s[len("public"):], doctypeSpace)
 	var public, system string
 	var hasPublic, hasSystem, ok bool
@@ -86,13 +86,13 @@ func doctypeIsQuirks(s string) bool {
 	default:
 		return true
 	}
-	if hasSystem && strings.EqualFold(system, "http://www.ibm.com/data/dtd/v11/ibmxhtml1-transitional.dtd") {
+	if hasSystem && asciiLower(system) == "http://www.ibm.com/data/dtd/v11/ibmxhtml1-transitional.dtd" {
 		return true
 	}
 	if !hasPublic {
 		return false
 	}
-	lower := strings.ToLower(public)
+	lower := asciiLower(public)
 	switch lower {
 	case "-//w3o//dtd w3 html strict 3.0//en//", "-/w3c/dtd html 4.0 transitional/en", "html":
 		return true
@@ -192,4 +192,16 @@ var quirksPublicIDs = []string{
 	"-//w3o//dtd w3 html 3.0//",
 	"-//webtechs//dtd mozilla html 2.0//",
 	"-//webtechs//dtd mozilla html//",
+}
+
+// asciiLower lowercases only the ASCII letters of s: the HTML standard
+// compares doctype keywords and identifiers ASCII case-insensitively.
+func asciiLower(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if 'A' <= c && c <= 'Z' {
+			b[i] = c + 'a' - 'A'
+		}
+	}
+	return string(b)
 }
