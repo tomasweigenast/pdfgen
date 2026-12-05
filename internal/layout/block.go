@@ -441,7 +441,7 @@ func blockBoxLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) 
 		ctx.unsupported("multi-column layout")
 		return BlockResult{}
 	}
-	if b.IsTableWrapper && !tableWrapperWidth(ctx, box, containing) {
+	if b.IsTableWrapper && !tableWrapperWidth(ctx, box, containingBlockOf(containing)) {
 		return BlockResult{}
 	}
 	blockLevelWidth(b, containingBlockOf(containing), containing.Base().Style.Direction())

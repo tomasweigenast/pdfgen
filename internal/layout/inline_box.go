@@ -154,11 +154,19 @@ func atomicBox(
 		replaced.Baseline = &baseline
 		return replaced
 	case *boxes.InlineBlockBox:
-		if b.IsTableWrapper {
-			ctx.unsupported("inline tables")
+		if !b.IsTableWrapper {
+			return inlineBlockBoxLayout(ctx, b, containing, positionX, skip, positioned)
+		}
+		// The width of an inline table is the one of its columns; the
+		// inline-block width rules must not change it.
+		if !tableWrapperWidth(ctx, b, containingBlockOf(containing)) {
 			return box
 		}
-		return inlineBlockBoxLayout(ctx, b, containing, positionX, skip, positioned)
+		width, minWidth, maxWidth := b.Width, b.MinWidth, b.MaxWidth
+		result := inlineBlockBoxLayout(ctx, b, containing, positionX, skip, positioned)
+		rb := result.Base()
+		rb.Width, rb.MinWidth, rb.MaxWidth = width, minWidth, maxWidth
+		return result
 	}
 	ctx.fail(fmt.Errorf("layout of %s as an atomic inline-level box is not supported", box.Kind()))
 	return box

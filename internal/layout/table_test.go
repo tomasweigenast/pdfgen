@@ -39,7 +39,6 @@ func tableWrapperOf(t testing.TB, page *boxes.PageBox) (wrapper, table boxes.Box
 }
 
 func TestLayoutTableFixed1(t *testing.T) {
-	t.Skip("pending: T3 automatic table layout (the table width is auto)")
 	testutil.AssertNoLogs(t)
 	pages := boxtest.RenderPages(t, `
       <table style="table-layout: fixed; border-spacing: 10px; margin: 5px">
@@ -156,7 +155,6 @@ func TestLayoutTableFixed4(t *testing.T) {
 func TestLayoutTableFixed5(t *testing.T) {
 	// With border-collapse: the borders replace the spacing, and the
 	// margins of the cells and columns do not apply.
-	t.Skip("pending: T3 automatic table layout (the table width is auto)")
 	testutil.AssertNoLogs(t)
 	pages := boxtest.RenderPages(t, `
       <style>
@@ -390,7 +388,6 @@ func TestTableColumnWidth3(t *testing.T) {
 }
 
 func TestTableRowHeight1(t *testing.T) {
-	t.Skip("pending: T3 automatic table layout (a nested table has no fixed layout)")
 	testutil.AssertNoLogs(t)
 	pages := boxtest.RenderPages(t, `
       <table style="width: 1000px; border-spacing: 0 100px;
@@ -687,4 +684,1186 @@ func TestTablePageBreaksInCell(t *testing.T) {
 	if n1, n2 := len(boxes.ChildrenOf(rows[0])), len(boxes.ChildrenOf(rows[1])); n1 != 2 || n2 != 2 {
 		t.Errorf("second page rows have %d and %d cells, want 2 and 2", n1, n2)
 	}
+}
+
+// bodyOf returns the body box of a page.
+func bodyOf(t testing.TB, page *boxes.PageBox) boxes.Box {
+	t.Helper()
+	return onlyChild(t, onlyChild(t, page))
+}
+
+// tableIn returns the table wrapper that is the only child of box, and the
+// table it wraps.
+func tableIn(t testing.TB, box boxes.Box) (wrapper, table boxes.Box) {
+	t.Helper()
+	wrapper = onlyChild(t, box)
+	return wrapper, onlyChild(t, wrapper)
+}
+
+// cellsOfRow returns the cells of the only row of a table.
+func cellsOfRow(t testing.TB, table boxes.Box) []boxes.Box {
+	t.Helper()
+	return boxes.ChildrenOf(onlyChild(t, onlyChild(t, table)))
+}
+
+// rowsOf returns the rows of the only row group of a table.
+func rowsOf(t testing.TB, table boxes.Box) []boxes.Box {
+	t.Helper()
+	return boxes.ChildrenOf(onlyChild(t, table))
+}
+
+func TestLayoutTableAuto1(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <body style="width: 100px">
+      <table style="border-spacing: 10px; margin: auto">
+        <tr>
+          <td><img src=pattern.png></td>
+          <td><img src=pattern.png></td>
+        </tr>
+      </table>
+    `)
+	wrapper, table := tableIn(t, bodyOf(t, pages[0]))
+	cells := cellsOfRow(t, table)
+	expectFloat(t, "table wrapper x", wrapper.Base().PositionX, 0)
+	expectFloat(t, "table wrapper width", wrapper.Base().Width.V, 38)
+	expectFloat(t, "table wrapper margin left", wrapper.Base().MarginLeft.V, 31)
+	expectFloat(t, "table wrapper margin right", wrapper.Base().MarginRight.V, 31)
+	expectFloat(t, "table x", table.Base().PositionX, 31)
+	expectFloat(t, "first cell x", cells[0].Base().PositionX, 41)
+	expectFloat(t, "first cell width", cells[0].Base().Width.V, 4)
+	expectFloat(t, "second cell x", cells[1].Base().PositionX, 55)
+	expectFloat(t, "second cell width", cells[1].Base().Width.V, 4)
+	expectFloat(t, "table width", table.Base().Width.V, 38)
+}
+
+func TestLayoutTableAuto2(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <body style="width: 50px">
+      <table style="border-spacing: 1px; margin: 10%">
+        <tr>
+          <td style="border: 3px solid black"><img src=pattern.png></td>
+          <td style="border: 3px solid black">
+            <img src=pattern.png><img src=pattern.png>
+          </td>
+        </tr>
+      </table>
+    `)
+	wrapper, table := tableIn(t, bodyOf(t, pages[0]))
+	cells := cellsOfRow(t, table)
+	expectFloat(t, "table wrapper x", wrapper.Base().PositionX, 0)
+	expectFloat(t, "table x", table.Base().PositionX, 5)
+	expectFloat(t, "first cell x", cells[0].Base().PositionX, 6)
+	expectFloat(t, "first cell width", cells[0].Base().Width.V, 4)
+	expectFloat(t, "second cell x", cells[1].Base().PositionX, 17)
+	expectFloat(t, "second cell width", cells[1].Base().Width.V, 8)
+	expectFloat(t, "table width", table.Base().Width.V, 27)
+}
+
+func TestLayoutTableAuto3(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <table style="border-spacing: 1px; margin: 5px; font-size: 0">
+        <tr>
+          <td></td>
+          <td><img src=pattern.png><img src=pattern.png></td>
+        </tr>
+        <tr>
+          <td>
+            <img src=pattern.png>
+            <img src=pattern.png>
+            <img src=pattern.png>
+          </td>
+          <td><img src=pattern.png></td>
+        </tr>
+      </table>
+    `)
+	wrapper, table := tableIn(t, bodyOf(t, pages[0]))
+	rows := rowsOf(t, table)
+	td11, td12 := boxes.ChildrenOf(rows[0])[0], boxes.ChildrenOf(rows[0])[1]
+	td21, td22 := boxes.ChildrenOf(rows[1])[0], boxes.ChildrenOf(rows[1])[1]
+	expectFloat(t, "table wrapper x", wrapper.Base().PositionX, 0)
+	expectFloat(t, "table x", table.Base().PositionX, 5)
+	expectFloat(t, "first column x", td11.Base().PositionX, 6)
+	expectFloat(t, "first column x in second row", td21.Base().PositionX, 6)
+	expectFloat(t, "first column width", td11.Base().Width.V, 12)
+	expectFloat(t, "first column width in second row", td21.Base().Width.V, 12)
+	expectFloat(t, "second column x", td12.Base().PositionX, 19)
+	expectFloat(t, "second column x in second row", td22.Base().PositionX, 19)
+	expectFloat(t, "second column width", td12.Base().Width.V, 8)
+	expectFloat(t, "second column width in second row", td22.Base().Width.V, 8)
+	expectFloat(t, "table width", table.Base().Width.V, 23)
+}
+
+func TestLayoutTableAuto4(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <table style="border-spacing: 1px; margin: 5px">
+        <tr>
+          <td style="border: 1px solid black"><img src=pattern.png></td>
+          <td style="border: 2px solid black; padding: 1px">
+            <img src=pattern.png>
+          </td>
+        </tr>
+        <tr>
+          <td style="border: 5px solid black"><img src=pattern.png></td>
+          <td><img src=pattern.png></td>
+        </tr>
+      </table>
+    `)
+	wrapper, table := tableIn(t, bodyOf(t, pages[0]))
+	rows := rowsOf(t, table)
+	td11, td12 := boxes.ChildrenOf(rows[0])[0], boxes.ChildrenOf(rows[0])[1]
+	td21, td22 := boxes.ChildrenOf(rows[1])[0], boxes.ChildrenOf(rows[1])[1]
+	expectFloat(t, "table wrapper x", wrapper.Base().PositionX, 0)
+	expectFloat(t, "table x", table.Base().PositionX, 5)
+	expectFloat(t, "first column x", td11.Base().PositionX, 6)
+	expectFloat(t, "first column x in second row", td21.Base().PositionX, 6)
+	expectFloat(t, "first column width", td11.Base().Width.V, 12)
+	expectFloat(t, "first column width in second row", td21.Base().Width.V, 4)
+	expectFloat(t, "second column x", td12.Base().PositionX, 21)
+	expectFloat(t, "second column x in second row", td22.Base().PositionX, 21)
+	expectFloat(t, "second column width", td12.Base().Width.V, 4)
+	expectFloat(t, "second column width in second row", td22.Base().Width.V, 10)
+	expectFloat(t, "table width", table.Base().Width.V, 27)
+}
+
+func TestLayoutTableAuto5(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <table style="width: 1000px; font-family: testfont">
+        <tr>
+          <td style="width: 40px">aa aa aa aa</td>
+          <td style="width: 40px">aaaaaaaaaaa</td>
+          <td>This will take the rest of the width</td>
+        </tr>
+      </table>
+    `)
+	_, table := tableIn(t, bodyOf(t, pages[0]))
+	cells := cellsOfRow(t, table)
+	expectFloat(t, "table width", table.Base().Width.V, 1000)
+	expectFloat(t, "first cell width", cells[0].Base().Width.V, 40)
+	expectFloat(t, "second cell width", cells[1].Base().Width.V, 11*16)
+	expectFloat(t, "third cell width", cells[2].Base().Width.V, 1000-40-11*16)
+}
+
+func TestLayoutTableAuto6(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	// The preferred minimum width is 2 * 4 + 3 * 1 = 11.
+	pages := boxtest.RenderPages(t, `
+      <style>
+        @page { size: 100px 1000px; }
+      </style>
+      <table style="border-spacing: 1px; margin-right: 79px; font-size: 0">
+        <tr>
+          <td><img src=pattern.png></td>
+          <td>
+            <img src=pattern.png> <img src=pattern.png>
+            <img src=pattern.png> <img src=pattern.png>
+            <img src=pattern.png> <img src=pattern.png>
+            <img src=pattern.png> <img src=pattern.png>
+            <img src=pattern.png>
+          </td>
+        </tr>
+        <tr>
+          <td></td>
+        </tr>
+      </table>
+    `)
+	wrapper, table := tableIn(t, bodyOf(t, pages[0]))
+	rows := rowsOf(t, table)
+	td11, td12 := boxes.ChildrenOf(rows[0])[0], boxes.ChildrenOf(rows[0])[1]
+	td21 := boxes.ChildrenOf(rows[1])[0]
+	expectFloat(t, "table wrapper x", wrapper.Base().PositionX, 0)
+	expectFloat(t, "table x", table.Base().PositionX, 0)
+	expectFloat(t, "first column x", td11.Base().PositionX, 1)
+	expectFloat(t, "first column x in second row", td21.Base().PositionX, 1)
+	expectFloat(t, "first column width", td11.Base().Width.V, 4)
+	expectFloat(t, "first column width in second row", td21.Base().Width.V, 4)
+	expectFloat(t, "second column x", td12.Base().PositionX, 6)
+	expectFloat(t, "second column width", td12.Base().Width.V, 14)
+	expectFloat(t, "table width", table.Base().Width.V, 21)
+}
+
+func TestLayoutTableAuto7(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <table style="border-spacing: 10px; margin: 5px">
+        <colgroup>
+          <col style="width: 20px" />
+        </colgroup>
+        <tr>
+          <td></td>
+          <td style="width: 40px">a</td>
+        </tr>
+      </table>
+    `)
+	wrapper, table := tableIn(t, bodyOf(t, pages[0]))
+	cells := cellsOfRow(t, table)
+	expectFloat(t, "table wrapper x", wrapper.Base().PositionX, 0)
+	expectFloat(t, "table x", table.Base().PositionX, 5)
+	expectFloat(t, "first cell x", cells[0].Base().PositionX, 15)
+	expectFloat(t, "first cell width", cells[0].Base().Width.V, 20)
+	expectFloat(t, "second cell x", cells[1].Base().PositionX, 45)
+	expectFloat(t, "second cell width", cells[1].Base().Width.V, 40)
+	expectFloat(t, "table width", table.Base().Width.V, 90)
+}
+
+func TestLayoutTableAuto8(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <table style="border-spacing: 10px; width: 120px; margin: 5px;
+                    font-size: 0">
+        <tr>
+          <td style="width: 20px"><img src=pattern.png></td>
+          <td><img src=pattern.png style="width: 40px"></td>
+        </tr>
+      </table>
+    `)
+	wrapper, table := tableIn(t, bodyOf(t, pages[0]))
+	cells := cellsOfRow(t, table)
+	expectFloat(t, "table wrapper x", wrapper.Base().PositionX, 0)
+	expectFloat(t, "table x", table.Base().PositionX, 5)
+	expectFloat(t, "first cell x", cells[0].Base().PositionX, 15)
+	expectFloat(t, "first cell width", cells[0].Base().Width.V, 20)
+	expectFloat(t, "second cell x", cells[1].Base().PositionX, 45)
+	expectFloat(t, "second cell width", cells[1].Base().Width.V, 70)
+	expectFloat(t, "table width", table.Base().Width.V, 120)
+}
+
+func TestLayoutTableAuto9(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <table style="border-spacing: 10px; width: 120px; margin: 5px">
+        <tr>
+          <td style="width: 60px"></td>
+          <td></td>
+        </tr>
+        <tr>
+          <td style="width: 50px"></td>
+          <td style="width: 30px"></td>
+        </tr>
+      </table>
+    `)
+	wrapper, table := tableIn(t, bodyOf(t, pages[0]))
+	rows := rowsOf(t, table)
+	td1, td2 := boxes.ChildrenOf(rows[0])[0], boxes.ChildrenOf(rows[0])[1]
+	td3, td4 := boxes.ChildrenOf(rows[1])[0], boxes.ChildrenOf(rows[1])[1]
+	expectFloat(t, "table wrapper x", wrapper.Base().PositionX, 0)
+	expectFloat(t, "table x", table.Base().PositionX, 5)
+	expectFloat(t, "first cell x", td1.Base().PositionX, 15)
+	expectFloat(t, "third cell x", td3.Base().PositionX, 15)
+	expectFloat(t, "first cell width", td1.Base().Width.V, 60)
+	expectFloat(t, "second cell width", td2.Base().Width.V, 30)
+	expectFloat(t, "second cell x", td2.Base().PositionX, 85)
+	expectFloat(t, "fourth cell x", td4.Base().PositionX, 85)
+	expectFloat(t, "third cell width", td3.Base().Width.V, 60)
+	expectFloat(t, "fourth cell width", td4.Base().Width.V, 30)
+	expectFloat(t, "table width", table.Base().Width.V, 120)
+}
+
+func TestLayoutTableAuto10(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <table style="border-spacing: 0; width: 14px; margin: 10px">
+        <colgroup>
+          <col />
+          <col style="width: 6px" />
+        </colgroup>
+        <tr>
+          <td><img src=pattern.png><img src=pattern.png></td>
+          <td style="width: 8px"></td>
+        </tr>
+      </table>
+    `)
+	wrapper, table := tableIn(t, bodyOf(t, pages[0]))
+	cells := cellsOfRow(t, table)
+	expectFloat(t, "table wrapper x", wrapper.Base().PositionX, 0)
+	expectFloat(t, "table x", table.Base().PositionX, 10)
+	expectFloat(t, "first cell x", cells[0].Base().PositionX, 10)
+	expectFloat(t, "first cell width", cells[0].Base().Width.V, 6)
+	expectFloat(t, "second cell x", cells[1].Base().PositionX, 16)
+	expectFloat(t, "second cell width", cells[1].Base().Width.V, 8)
+	expectFloat(t, "table width", table.Base().Width.V, 14)
+}
+
+func TestLayoutTableAuto11(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <table style="border-spacing: 0">
+        <tr>
+          <td style="width: 10px"></td>
+          <td colspan="3"></td>
+        </tr>
+        <tr>
+          <td colspan="2" style="width: 22px"></td>
+          <td style="width: 8px"></td>
+          <td style="width: 8px"></td>
+        </tr>
+        <tr>
+          <td></td>
+          <td></td>
+          <td colspan="2"></td>
+        </tr>
+      </table>
+    `)
+	wrapper, table := tableIn(t, bodyOf(t, pages[0]))
+	rows := rowsOf(t, table)
+	r1, r2, r3 := boxes.ChildrenOf(rows[0]), boxes.ChildrenOf(rows[1]), boxes.ChildrenOf(rows[2])
+	expectFloat(t, "table wrapper x", wrapper.Base().PositionX, 0)
+	expectFloat(t, "table x", table.Base().PositionX, 0)
+	expectFloat(t, "cell 1.1 width", r1[0].Base().Width.V, 10)
+	expectFloat(t, "cell 1.2 width", r1[1].Base().Width.V, 28)
+	expectFloat(t, "cell 2.1 width", r2[0].Base().Width.V, 22)
+	expectFloat(t, "cell 2.2 width", r2[1].Base().Width.V, 8)
+	expectFloat(t, "cell 2.3 width", r2[2].Base().Width.V, 8)
+	expectFloat(t, "cell 3.1 width", r3[0].Base().Width.V, 10)
+	expectFloat(t, "cell 3.2 width", r3[1].Base().Width.V, 12)
+	expectFloat(t, "cell 3.3 width", r3[2].Base().Width.V, 16)
+	expectFloat(t, "table width", table.Base().Width.V, 38)
+}
+
+func TestLayoutTableAuto12(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <table style="border-spacing: 10px">
+        <tr>
+          <td style="width: 10px"></td>
+          <td colspan="3"></td>
+        </tr>
+        <tr>
+          <td colspan="2" style="width: 32px"></td>
+          <td style="width: 8px"></td>
+          <td style="width: 8px"></td>
+        </tr>
+        <tr>
+          <td></td>
+          <td></td>
+          <td colspan="2"></td>
+        </tr>
+      </table>
+    `)
+	wrapper, table := tableIn(t, bodyOf(t, pages[0]))
+	rows := rowsOf(t, table)
+	r1, r2, r3 := boxes.ChildrenOf(rows[0]), boxes.ChildrenOf(rows[1]), boxes.ChildrenOf(rows[2])
+	expectFloat(t, "table wrapper x", wrapper.Base().PositionX, 0)
+	expectFloat(t, "table x", table.Base().PositionX, 0)
+	expectFloat(t, "cell 1.1 width", r1[0].Base().Width.V, 10)
+	expectFloat(t, "cell 1.2 width", r1[1].Base().Width.V, 48)
+	expectFloat(t, "cell 2.1 width", r2[0].Base().Width.V, 32)
+	expectFloat(t, "cell 2.2 width", r2[1].Base().Width.V, 8)
+	expectFloat(t, "cell 2.3 width", r2[2].Base().Width.V, 8)
+	expectFloat(t, "cell 3.1 width", r3[0].Base().Width.V, 10)
+	expectFloat(t, "cell 3.2 width", r3[1].Base().Width.V, 12)
+	expectFloat(t, "cell 3.3 width", r3[2].Base().Width.V, 26)
+	expectFloat(t, "table width", table.Base().Width.V, 88)
+}
+
+func TestLayoutTableAuto13(t *testing.T) {
+	// Regression test.
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <table style="width: 30px">
+        <tr>
+          <td colspan=2></td>
+          <td></td>
+        </tr>
+      </table>
+    `)
+	_, table := tableIn(t, bodyOf(t, pages[0]))
+	cells := cellsOfRow(t, table)
+	expectFloat(t, "first cell width", cells[0].Base().Width.V, 20)
+	expectFloat(t, "second cell width", cells[1].Base().Width.V, 10)
+	expectFloat(t, "table width", table.Base().Width.V, 30)
+}
+
+func TestLayoutTableAuto14(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <table style="width: 20px">
+        <col />
+        <col />
+        <tr>
+          <td></td>
+        </tr>
+      </table>
+    `)
+	_, table := tableIn(t, bodyOf(t, pages[0]))
+	cells := cellsOfRow(t, table)
+	expectFloat(t, "cell width", cells[0].Base().Width.V, 20)
+	expectFloat(t, "table width", table.Base().Width.V, 20)
+}
+
+func TestLayoutTableAuto15(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <table style="width: 20px">
+        <col />
+        <col />
+      </table>
+    `)
+	_, table := tableIn(t, bodyOf(t, pages[0]))
+	groups := table.(*boxes.TableBox).ColumnGroups
+	if len(groups) != 1 || len(groups[0].Children) != 2 {
+		t.Fatalf("column groups = %d, want one group with two columns", len(groups))
+	}
+	first := groups[0].Children[0].(*boxes.TableColumnBox)
+	second := groups[0].Children[1].(*boxes.TableColumnBox)
+	expectFloat(t, "first column width", first.Width.V, 0)
+	expectFloat(t, "second column width", second.Width.V, 0)
+}
+
+// findBox returns the first box, in document order, that match accepts.
+func findBox(root boxes.Box, match func(boxes.Box) bool) boxes.Box {
+	if placeholder, ok := root.(*boxes.AbsolutePlaceholder); ok {
+		return findBox(placeholder.Box, match)
+	}
+	if match(root) {
+		return root
+	}
+	for _, child := range boxes.ChildrenOf(root) {
+		if found := findBox(child, match); found != nil {
+			return found
+		}
+	}
+	return nil
+}
+
+// wrapperAndTable returns the first table wrapper of a page and the table it
+// wraps, failing the test when there is none.
+func wrapperAndTable(t testing.TB, page *boxes.PageBox) (wrapper, table boxes.Box) {
+	t.Helper()
+	wrapper = findBox(page, func(b boxes.Box) bool { return b.Base().IsTableWrapper })
+	if wrapper == nil {
+		t.Fatal("no table wrapper in page")
+	}
+	wrapped := boxes.GetWrappedTable(wrapper)
+	if wrapped == nil {
+		t.Fatal("table wrapper without a table")
+	}
+	return wrapper, wrapped
+}
+
+// tagged returns the first box generated by the element with the tag.
+func tagged(t testing.TB, page *boxes.PageBox, tag string) boxes.Box {
+	t.Helper()
+	box := findBox(page, func(b boxes.Box) bool { return b.Base().ElementTag == tag })
+	if box == nil {
+		t.Fatalf("no %s box in page", tag)
+	}
+	return box
+}
+
+func TestLayoutTableAuto16(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <table style="width: 30px; position: absolute">
+        <tr>
+          <td colspan=2></td>
+          <td></td>
+        </tr>
+      </table>
+    `)
+	_, table := wrapperAndTable(t, pages[0])
+	cells := cellsOfRow(t, table)
+	expectFloat(t, "first cell width", cells[0].Base().Width.V, 20)
+	expectFloat(t, "second cell width", cells[1].Base().Width.V, 10)
+	expectFloat(t, "table width", table.Base().Width.V, 30)
+}
+
+func TestLayoutTableAuto17(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <style>
+        /* Do not apply: */
+        colgroup, col, tbody, tr, td { margin: 1000px }
+      </style>
+      <table style="border-collapse: collapse; border: 10px solid;
+                    /* ignored with collapsed borders: */
+                    border-spacing: 10000px; padding: 1000px">
+        <colgroup>
+          <col style="width: 30px" />
+        </colgroup>
+        <tbody>
+          <tr>
+            <td style="padding: 2px"></td>
+            <td style="width: 34px; padding: 10px; border: 2px solid"></td>
+          </tr>
+        </tbody>
+      </table>
+    `)
+	wrapper, table := wrapperAndTable(t, pages[0])
+	cells := cellsOfRow(t, table)
+	td1, td2 := cells[0], cells[1]
+	expectFloat(t, "table wrapper x", wrapper.Base().PositionX, 0)
+	expectFloat(t, "table x", table.Base().PositionX, 0)
+	// Half of the collapsed 10px border.
+	expectFloat(t, "table left border", table.Base().BorderLeftWidth, 5)
+	expectFloat(t, "first cell x", td1.Base().PositionX, 5)
+	expectFloat(t, "first cell margin width", td1.Base().MarginWidth(), 30)
+	expectFloat(t, "first cell width", td1.Base().Width.V, 20)
+	expectFloat(t, "second cell x", td2.Base().PositionX, 35)
+	expectFloat(t, "second cell width", td2.Base().Width.V, 34)
+	expectFloat(t, "second cell margin width", td2.Base().MarginWidth(), 60)
+	expectFloat(t, "table width", table.Base().Width.V, 90)
+	expectFloat(t, "table margin width", table.Base().MarginWidth(), 100)
+}
+
+func TestLayoutTableAuto18(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <table style="width: 200px">
+        <colgroup>
+          <col style="width: 70%" />
+          <col style="width: 30%" />
+        </colgroup>
+        <tbody>
+          <tr>
+            <td>a</td>
+            <td>abc</td>
+          </tr>
+        </tbody>
+      </table>
+    `)
+	_, table := wrapperAndTable(t, pages[0])
+	cells := cellsOfRow(t, table)
+	expectFloat(t, "first cell width", cells[0].Base().Width.V, 140)
+	expectFloat(t, "second cell width", cells[1].Base().Width.V, 60)
+	expectFloat(t, "table width", table.Base().Width.V, 200)
+}
+
+func TestLayoutTableAuto19(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <table style="width: 200px">
+        <colgroup style="width: 100px">
+          <col />
+          <col />
+        </colgroup>
+        <col style="width: 100px" />
+        <tbody>
+          <tr>
+            <td>a</td>
+            <td>a</td>
+            <td>abc</td>
+          </tr>
+        </tbody>
+      </table>
+    `)
+	_, table := wrapperAndTable(t, pages[0])
+	cells := cellsOfRow(t, table)
+	expectFloat(t, "first cell width", cells[0].Base().Width.V, 100)
+	expectFloat(t, "second cell width", cells[1].Base().Width.V, 100)
+	expectFloat(t, "third cell width", cells[2].Base().Width.V, 100)
+	expectFloat(t, "table width", table.Base().Width.V, 300)
+}
+
+func TestLayoutTableAuto20(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <table style="width: 200px">
+        <colgroup>
+          <col style="width: 50px" />
+          <col style="width: 30px" />
+          <col />
+        </colgroup>
+        <tbody>
+          <tr>
+            <td>a</td>
+            <td>a</td>
+            <td>abc</td>
+          </tr>
+        </tbody>
+      </table>
+    `)
+	_, table := wrapperAndTable(t, pages[0])
+	cells := cellsOfRow(t, table)
+	expectFloat(t, "first cell width", cells[0].Base().Width.V, 50)
+	expectFloat(t, "second cell width", cells[1].Base().Width.V, 30)
+	expectFloat(t, "third cell width", cells[2].Base().Width.V, 120)
+	expectFloat(t, "table width", table.Base().Width.V, 200)
+}
+
+func TestLayoutTableAuto21(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <table style="width: 500px">
+        <colgroup style="width: 100px">
+          <col />
+          <col />
+        </colgroup>
+        <colgroup style="width: 30%">
+          <col />
+          <col />
+        </colgroup>
+        <tbody>
+          <tr>
+            <td>a</td>
+            <td>a</td>
+            <td>abc</td>
+            <td>abc</td>
+          </tr>
+        </tbody>
+      </table>
+    `)
+	_, table := wrapperAndTable(t, pages[0])
+	cells := cellsOfRow(t, table)
+	expectFloat(t, "first cell width", cells[0].Base().Width.V, 100)
+	expectFloat(t, "second cell width", cells[1].Base().Width.V, 100)
+	expectFloat(t, "third cell width", cells[2].Base().Width.V, 150)
+	expectFloat(t, "fourth cell width", cells[3].Base().Width.V, 150)
+	expectFloat(t, "table width", table.Base().Width.V, 500)
+}
+
+func TestLayoutTableAuto22(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <table>
+        <colgroup style="width: 10%">
+          <col />
+          <col />
+        </colgroup>
+        <colgroup style="width: 200px">
+          <col />
+          <col />
+        </colgroup>
+        <tbody>
+          <tr>
+            <td>a a</td>
+            <td>a b</td>
+            <td>a c</td>
+            <td>a d</td>
+          </tr>
+        </tbody>
+      </table>
+    `)
+	_, table := wrapperAndTable(t, pages[0])
+	cells := cellsOfRow(t, table)
+	expectFloat(t, "first cell width", cells[0].Base().Width.V, 50)
+	expectFloat(t, "second cell width", cells[1].Base().Width.V, 50)
+	expectFloat(t, "third cell width", cells[2].Base().Width.V, 200)
+	expectFloat(t, "fourth cell width", cells[3].Base().Width.V, 200)
+	expectFloat(t, "table width", table.Base().Width.V, 500)
+}
+
+func TestLayoutTableAuto23(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <table style="width: 200px">
+        <colgroup style="width: 20%">
+          <col />
+          <col />
+        </colgroup>
+        <tbody>
+          <tr>
+            <td>a</td>
+            <td>a</td>
+          </tr>
+        </tbody>
+      </table>
+    `)
+	_, table := wrapperAndTable(t, pages[0])
+	cells := cellsOfRow(t, table)
+	expectFloat(t, "first cell width", cells[0].Base().Width.V, 100)
+	expectFloat(t, "second cell width", cells[1].Base().Width.V, 100)
+	expectFloat(t, "table width", table.Base().Width.V, 200)
+}
+
+func TestLayoutTableAuto24(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <table style="width: 200px">
+        <colgroup>
+          <col style="width: 70%" />
+          <col />
+        </colgroup>
+        <tbody>
+          <tr>
+            <td>a</td>
+            <td style="width: 60px">abc</td>
+          </tr>
+        </tbody>
+      </table>
+    `)
+	_, table := wrapperAndTable(t, pages[0])
+	cells := cellsOfRow(t, table)
+	expectFloat(t, "first cell width", cells[0].Base().Width.V, 140)
+	expectFloat(t, "second cell width", cells[1].Base().Width.V, 60)
+	expectFloat(t, "table width", table.Base().Width.V, 200)
+}
+
+func TestLayoutTableAuto25(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <div style="width: 400px">
+        <table style="width: 50%">
+          <colgroup>
+            <col style="width: 70%" />
+            <col />
+          </colgroup>
+          <tbody>
+            <tr>
+              <td>a</td>
+              <td style="width: 30%">abc</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    `)
+	_, table := wrapperAndTable(t, pages[0])
+	cells := cellsOfRow(t, table)
+	expectFloat(t, "first cell width", cells[0].Base().Width.V, 140)
+	expectFloat(t, "second cell width", cells[1].Base().Width.V, 60)
+	expectFloat(t, "table width", table.Base().Width.V, 200)
+}
+
+func TestLayoutTableAutoCellWiderThanMaxWidthRenders(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	boxtest.RenderPages(t, `
+      <table style="max-width: 300px">
+        <td style="width: 400px"></td>
+      </table>
+    `)
+}
+
+func TestLayoutTableAutoCellWiderThanWidthRenders(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	boxtest.RenderPages(t, `
+      <table style="width: 300px">
+        <td style="width: 400px"></td>
+      </table>
+    `)
+}
+
+func TestLayoutTableAutoCellWiderThanWidthAndMaxWidthRenders(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	boxtest.RenderPages(t, `
+      <table style="width: 300px; max-width: 350px">
+        <td style="width: 400px"></td>
+      </table>
+    `)
+}
+
+func TestLayoutTableAutoPaddedCellWiderThanWidthAndMaxWidthRenders(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	boxtest.RenderPages(t, `
+      <table style="width: 300px; max-width: 350px">
+        <td style="padding: 50px">
+          <div style="width: 300px"></div>
+        </td>
+      </table>
+    `)
+}
+
+func TestLayoutTableAutoCellWiderThanMaxWidthWithMarginRenders(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	boxtest.RenderPages(t, `
+      <table style="max-width: 300px; margin: 100px">
+        <td style="width: 400px"></td>
+      </table>
+    `)
+}
+
+func TestLayoutTableAutoSpacingNarrowerThanColumnRenders(t *testing.T) {
+	// Column widths are smaller than the table width, which is smaller than
+	// the column widths plus the spacing.
+	testutil.AssertNoLogs(t)
+	boxtest.RenderPages(t, `
+      <table style="width: 300px; border-spacing: 2px">
+        <td style="width: 299px"></td>
+      </table>
+    `)
+}
+
+func TestLayoutTableAutoWideCellInWideTableMargin(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <table style="width: 400px; margin: 100px">
+        <td style="width: 500px"></td>
+      </table>
+    `)
+	wrapper, _ := wrapperAndTable(t, pages[0])
+	expectFloat(t, "table wrapper margin width", wrapper.Base().MarginWidth(), 600)
+}
+
+func TestLayoutTableAutoFloatedMinWidthTable(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <div style="float: left">
+        <table style="min-width: 400px; margin: 100px">
+          <td></td>
+        </table>
+      </div>
+    `)
+	div := tagged(t, pages[0], "div")
+	wrapper, _ := wrapperAndTable(t, pages[0])
+	expectFloat(t, "div margin width", div.Base().MarginWidth(), 600)
+	expectFloat(t, "table wrapper margin width", wrapper.Base().MarginWidth(), 600)
+}
+
+func TestLayoutTableAutoFloatedEmptyMinWidthTable(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <div style="float: left">
+        <table style="min-width: 400px; margin: 100px"></table>
+      </div>
+    `)
+	div := tagged(t, pages[0], "div")
+	wrapper, _ := wrapperAndTable(t, pages[0])
+	expectFloat(t, "div margin width", div.Base().MarginWidth(), 600)
+	expectFloat(t, "table wrapper margin width", wrapper.Base().MarginWidth(), 600)
+}
+
+func TestLayoutTableAutoFloatedMaxWidthTableWithWideCell(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <div style="float: left">
+        <table style="max-width: 300px; margin: 100px">
+          <td style="width: 400px"></td>
+        </table>
+      </div>
+    `)
+	div := tagged(t, pages[0], "div")
+	wrapper, _ := wrapperAndTable(t, pages[0])
+	expectFloat(t, "div margin width", div.Base().MarginWidth(), 600)
+	expectFloat(t, "table wrapper margin width", wrapper.Base().MarginWidth(), 600)
+}
+
+func TestLayoutTableAutoCellWithoutRowRenders(t *testing.T) {
+	// Regression test for #152.
+	testutil.AssertNoLogs(t)
+	boxtest.RenderPages(t, `
+      <table>
+        <td style="width: 50%">
+      </table>
+    `)
+}
+
+func TestLayoutTableAutoNestedTableWithMinWidthRenders(t *testing.T) {
+	// Regression test for #305.
+	testutil.AssertNoLogs(t)
+	boxtest.RenderPages(t, `
+      <table>
+        <tr>
+          <td>
+            <table>
+              <tr>
+                <th>Test</th>
+              </tr>
+              <tr>
+                <td style="min-width: 100%;"></td>
+                <td style="width: 48px;"></td>
+              </tr>
+            </table>
+          </td>
+        </tr>
+      </table>
+    `)
+}
+
+func TestLayoutTableAutoNestedTableWithPercentageCellRenders(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	boxtest.RenderPages(t, `
+      <table>
+        <tr>
+          <td>
+            <table>
+              <tr>
+                <td style="width: 100%;"></td>
+                <td style="width: 48px;">
+                  <img src="icon.png">
+                </td>
+              </tr>
+            </table>
+          </td>
+        </tr>
+      </table>
+    `)
+}
+
+func TestLayoutTableAutoNestedInlineTableWithPercentageCellRenders(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	boxtest.RenderPages(t, `
+      <table>
+        <tr>
+          <td>
+            <table style="display: inline-table">
+              <tr>
+                <td style="width: 100%;"></td>
+                <td></td>
+              </tr>
+            </table>
+          </td>
+        </tr>
+      </table>
+    `)
+}
+
+func TestLayoutTableAutoWhiteSpaceNowrapShrinkToFit(t *testing.T) {
+	// Regression test for #368: white-space is used for the shrink-to-fit
+	// algorithm.
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <table style="width: 0">
+        <td style="font-family: testfont; white-space: nowrap">a a</td>
+      </table>
+    `)
+	_, table := wrapperAndTable(t, pages[0])
+	expectFloat(t, "table width", table.Base().Width.V, 16*3)
+}
+
+func TestLayoutTableAutoPercentageCellInAutoWidthTable(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <div style="width: 100px">
+        <table>
+          <tbody>
+            <tr>
+              <td>a a a a a a a a</td>
+              <td style="width: 30%">a a a a a a a a</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    `)
+	_, table := wrapperAndTable(t, pages[0])
+	cells := cellsOfRow(t, table)
+	expectFloat(t, "first cell width", cells[0].Base().Width.V, 70)
+	expectFloat(t, "second cell width", cells[1].Base().Width.V, 30)
+	expectFloat(t, "table width", table.Base().Width.V, 100)
+}
+
+func TestLayoutTableAutoPixelCellWinsOverPercentageCell(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <table style="font-family: testfont">
+        <tbody>
+            <tr>
+              <td style="width: 70px">aaa</td>
+              <td style="width: 25%">aaa</td>
+            </tr>
+        </tbody>
+      </table>
+    `)
+	_, table := wrapperAndTable(t, pages[0])
+	cells := cellsOfRow(t, table)
+	// The percentage column is set to its max-content width, and the pixel
+	// constraint of the other column is ignored.
+	expectFloat(t, "pixel cell width", cells[0].Base().Width.V, 16*3*3)
+	expectFloat(t, "percentage cell width", cells[1].Base().Width.V, 16*3)
+	expectFloat(t, "table width", table.Base().Width.V, 16*3*4)
+}
+
+func TestLayoutTableAutoColspanPercentageCell(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <div style="width: 100px">
+        <table>
+          <tbody>
+            <tr>
+              <td>a a a a a a a a</td>
+              <td style="width: 30%" colspan=2>a a a a a a a a</td>
+              <td>a a a a a a a a</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    `)
+	_, table := wrapperAndTable(t, pages[0])
+	cells := cellsOfRow(t, table)
+	expectFloat(t, "first cell width", cells[0].Base().Width.V, 35)
+	expectFloat(t, "second cell width", cells[1].Base().Width.V, 30)
+	expectFloat(t, "third cell width", cells[2].Base().Width.V, 35)
+	expectFloat(t, "table width", table.Base().Width.V, 100)
+}
+
+func TestLayoutTableAutoPercentagesOnNormalAndColspanCells(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <div style="width: 100px">
+        <table>
+          <tbody>
+            <tr>
+              <td>a a a a a a a a</td>
+              <td style="width: 30%" colspan=2>a a a a a a a a</td>
+              <td>a a a a a a a a</td>
+              <td style="width: 40%">a a a a a a a a</td>
+              <td>a a a a a a a a</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    `)
+	_, table := wrapperAndTable(t, pages[0])
+	cells := cellsOfRow(t, table)
+	expectFloat(t, "first cell width", cells[0].Base().Width.V, 10)
+	expectFloat(t, "colspan cell width", cells[1].Base().Width.V, 30)
+	expectFloat(t, "third cell width", cells[2].Base().Width.V, 10)
+	expectFloat(t, "fourth cell width", cells[3].Base().Width.V, 40)
+	expectFloat(t, "fifth cell width", cells[4].Base().Width.V, 10)
+	expectFloat(t, "table width", table.Base().Width.V, 100)
+}
+
+func TestLayoutTableAutoPercentagesOnMultipleRows(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <div style="width: 1000px">
+        <table>
+          <tbody>
+            <tr>
+              <td>a a a a a a a a</td>
+              <td style="width: 30%">a a a a a a a a</td>
+              <td>a a a a a a a a</td>
+              <td style="width: 40%">a a a a a a a a</td>
+              <td>a a a a a a a a</td>
+            </tr>
+            <tr>
+              <td style="width: 31%" colspan=2>a a a a a a a a</td>
+              <td>a a a a a a a a</td>
+              <td style="width: 42%" colspan=2>a a a a a a a a</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    `)
+	_, table := wrapperAndTable(t, pages[0])
+	rows := rowsOf(t, table)
+	r1, r2 := boxes.ChildrenOf(rows[0]), boxes.ChildrenOf(rows[1])
+	expectFloat(t, "row 1 cell 1 width", r1[0].Base().Width.V, 10)
+	expectFloat(t, "row 1 cell 2 width", r1[1].Base().Width.V, 300)
+	expectFloat(t, "row 1 cell 3 width", r1[2].Base().Width.V, 270)
+	expectFloat(t, "row 1 cell 4 width", r1[3].Base().Width.V, 400)
+	expectFloat(t, "row 1 cell 5 width", r1[4].Base().Width.V, 20)
+	expectFloat(t, "row 2 cell 1 width", r2[0].Base().Width.V, 310)
+	expectFloat(t, "row 2 cell 2 width", r2[1].Base().Width.V, 270)
+	expectFloat(t, "row 2 cell 3 width", r2[2].Base().Width.V, 420)
+	expectFloat(t, "table width", table.Base().Width.V, 1000)
+}
+
+func TestLayoutTableAutoAbsoluteDivWithTable(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <div style="position: absolute">
+        <table style="margin: 50px; border: 20px solid black">
+          <tr>
+            <td style="width: 200px; height: 200px"></td>
+          </tr>
+        </table>
+      </div>
+    `)
+	div := tagged(t, pages[0], "div")
+	_, table := wrapperAndTable(t, pages[0])
+	cells := cellsOfRow(t, table)
+	expectFloat(t, "cell width", cells[0].Base().Width.V, 200)
+	expectFloat(t, "table width", table.Base().Width.V, 200)
+	expectFloat(t, "div width", div.Base().Width.V, 340)
+}
+
+func TestLayoutTableAutoColspanCellWithFontWidth(t *testing.T) {
+	// Regression test for #666.
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <table style="font-family: testfont">
+        <tr>
+          <td colspan=5>aaa</td>
+        </tr>
+      </table>
+    `)
+	_, table := wrapperAndTable(t, pages[0])
+	cells := cellsOfRow(t, table)
+	expectFloat(t, "cell width", cells[0].Base().Width.V, 48)
+}
+
+func TestLayoutTableAutoCollapsedColspanCellWithSpacing(t *testing.T) {
+	// Regression test for #685.
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <table style="font-family: testfont; border-spacing: 100px;
+                    border-collapse: collapse">
+        <tr>
+          <td colspan=5>aaa</td>
+        </tr>
+      </table>
+    `)
+	_, table := wrapperAndTable(t, pages[0])
+	cells := cellsOfRow(t, table)
+	expectFloat(t, "cell width", cells[0].Base().Width.V, 48)
+}
+
+func TestLayoutTableAutoSeparatedColspanCellWithSpacing(t *testing.T) {
+	t.Skip("not supported: the width of a spanning cell with separated borders is not distributed across its columns")
+}
+
+func TestLayoutTableAutoRowsOfSpanningCellsWithSpacing(t *testing.T) {
+	// Regression test for #685.
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <table style="font-family: testfont; border-spacing: 5px">
+       <tr><td>a</td><td>a</td><td>a</td><td>a</td><td>a</td></tr>
+       <tr>
+         <td colspan='5'>aaa aaa aaa aaa</td>
+       </tr>
+      </table>
+    `)
+	_, table := wrapperAndTable(t, pages[0])
+	rows := rowsOf(t, table)
+	for _, td := range boxes.ChildrenOf(rows[0]) {
+		// (15 * font-size - 4 * spacing) / 5
+		expectFloat(t, "column cell width", td.Base().Width.V, 44)
+	}
+	expectFloat(t, "spanning cell width", boxes.ChildrenOf(rows[1])[0].Base().Width.V, 240)
+}
+
+func TestLayoutTableAutoPercentagesNearRoundingLimit(t *testing.T) {
+	// Regression test for #2174.
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <table style="font-family: testfont; width: 100px">
+        <tr>
+          <td style="width: 29.9999%">a</td>
+          <td style="width: 70%">a</td>
+        </tr>
+      </table>
+    `)
+	_, table := wrapperAndTable(t, pages[0])
+	cells := cellsOfRow(t, table)
+	if d := cells[0].Base().Width.V - 30; d >= 0.1 || d <= -0.1 {
+		t.Errorf("first cell width = %g, want about 30", cells[0].Base().Width.V)
+	}
+	if d := cells[1].Base().Width.V - 70; d >= 0.1 || d <= -0.1 {
+		t.Errorf("second cell width = %g, want about 70", cells[1].Base().Width.V)
+	}
+}
+
+func TestLayoutTableAutoImageAndInlineContentInSmallPage(t *testing.T) {
+	// Regression test for #2325.
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <style>
+        @page { size: 20px }
+      </style>
+      <table style="font-family: testfont; border-spacing: 1px;
+                    font-size: 2px; line-height: 1">
+        <tr>
+          <td><img src=pattern.png></td>
+          <td>
+            <span>foo</span>,
+            <span>foo</span>,
+            <span>foo</span>
+          </td>
+        </tr>
+      </table>
+    `)
+	wrapper, table := wrapperAndTable(t, pages[0])
+	cells := cellsOfRow(t, table)
+	td1, td2 := cells[0], cells[1]
+	expectFloat(t, "table width", table.Base().Width.V, 20)
+	expectFloat(t, "table wrapper x", wrapper.Base().PositionX, 0)
+	expectFloat(t, "table x", table.Base().PositionX, 0)
+	expectFloat(t, "first cell x", td1.Base().PositionX, 1)
+	expectFloat(t, "first cell width", td1.Base().Width.V, 4)
+	expectFloat(t, "second cell x", td2.Base().PositionX, td1.Base().Width.V+2)
+	expectFloat(t, "second cell width", td2.Base().Width.V, table.Base().Width.V-td1.Base().Width.V-3)
+	expectFloat(t, "second cell height", td2.Base().Height.V, 3*2)
 }

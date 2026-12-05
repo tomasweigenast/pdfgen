@@ -55,8 +55,7 @@ func floatLayout(ctx *Context, box, containing boxes.Box, positioned *positioned
 		floatWidth(ctx, box, containing)
 	}
 
-	if b.IsTableWrapper {
-		ctx.unsupported("tables")
+	if b.IsTableWrapper && !tableWrapperWidth(ctx, box, containingBlockOf(containing)) {
 		return fragmentResult{}
 	}
 

@@ -18,22 +18,21 @@ var (
 )
 
 // tableWrapperWidth sets the column widths of the table of a wrapper and
-// the width of the wrapper from them (CSS 2.1 §17.5.2). Only the fixed
-// table layout is implemented; the automatic one depends on the preferred
-// widths of the cells and is reported as unsupported.
-func tableWrapperWidth(ctx *Context, wrapper, containing boxes.Box) bool {
+// the width of the wrapper from them (CSS 2.1 §17.5.2). The fixed layout
+// depends on the first row only; the automatic one is in table_auto.go.
+func tableWrapperWidth(ctx *Context, wrapper boxes.Box, cb containingBlock) bool {
 	table := boxes.GetWrappedTable(wrapper)
 	if table == nil {
 		ctx.fail(errTableWithoutTable)
 		return false
 	}
 	t := table.TableBase()
-	resolvePercentages(t, containingBlockOf(containing))
-	if t.Style.TableLayout() != "fixed" || t.Width.Auto {
-		ctx.unsupported("automatic table layout")
+	resolvePercentages(t, cb)
+	if t.Style.TableLayout() == "fixed" && !t.Width.Auto {
+		fixedTableLayout(t)
+	} else if !autoTableLayout(ctx, wrapper, cb) {
 		return false
 	}
-	fixedTableLayout(t)
 	wrapper.Base().Width = units.F(t.BorderWidth())
 	return true
 }

@@ -177,8 +177,7 @@ func absoluteBlock(ctx *Context, box, containing boxes.Box, fixed *[]*boxes.Abso
 	positioned := &positionedBoxes{Fixed: *fixed}
 	defer func() { *fixed = positioned.Fixed }()
 
-	if b.IsTableWrapper {
-		ctx.unsupported("tables")
+	if b.IsTableWrapper && !tableWrapperWidth(ctx, box, containingBlock{Width: units.F(cbWidth), Height: units.F(cbHeight)}) {
 		return nil, nil
 	}
 
