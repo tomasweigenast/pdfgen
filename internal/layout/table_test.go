@@ -1088,7 +1088,6 @@ func TestLayoutTableAuto12(t *testing.T) {
 }
 
 func TestLayoutTableAuto13(t *testing.T) {
-	// Regression test.
 	testutil.AssertNoLogs(t)
 	pages := boxtest.RenderPages(t, `
       <table style="width: 30px">
@@ -1591,7 +1590,6 @@ func TestLayoutTableAutoFloatedMaxWidthTableWithWideCell(t *testing.T) {
 }
 
 func TestLayoutTableAutoCellWithoutRowRenders(t *testing.T) {
-	// Regression test for #152.
 	testutil.AssertNoLogs(t)
 	boxtest.RenderPages(t, `
       <table>
@@ -1601,7 +1599,6 @@ func TestLayoutTableAutoCellWithoutRowRenders(t *testing.T) {
 }
 
 func TestLayoutTableAutoNestedTableWithMinWidthRenders(t *testing.T) {
-	// Regression test for #305.
 	testutil.AssertNoLogs(t)
 	boxtest.RenderPages(t, `
       <table>
@@ -1661,8 +1658,7 @@ func TestLayoutTableAutoNestedInlineTableWithPercentageCellRenders(t *testing.T)
 }
 
 func TestLayoutTableAutoWhiteSpaceNowrapShrinkToFit(t *testing.T) {
-	// Regression test for #368: white-space is used for the shrink-to-fit
-	// algorithm.
+	// white-space is used for the shrink-to-fit algorithm.
 	testutil.AssertNoLogs(t)
 	pages := boxtest.RenderPages(t, `
       <table style="width: 0">
@@ -1843,7 +1839,6 @@ func TestLayoutTableAutoAbsoluteDivWithTable(t *testing.T) {
 }
 
 func TestLayoutTableAutoColspanCellWithFontWidth(t *testing.T) {
-	// Regression test for #666.
 	testutil.AssertNoLogs(t)
 	pages := boxtest.RenderPages(t, `
       <table style="font-family: testfont">
@@ -1858,7 +1853,6 @@ func TestLayoutTableAutoColspanCellWithFontWidth(t *testing.T) {
 }
 
 func TestLayoutTableAutoCollapsedColspanCellWithSpacing(t *testing.T) {
-	// Regression test for #685.
 	testutil.AssertNoLogs(t)
 	pages := boxtest.RenderPages(t, `
       <table style="font-family: testfont; border-spacing: 100px;
@@ -1878,7 +1872,6 @@ func TestLayoutTableAutoSeparatedColspanCellWithSpacing(t *testing.T) {
 }
 
 func TestLayoutTableAutoRowsOfSpanningCellsWithSpacing(t *testing.T) {
-	// Regression test for #685.
 	testutil.AssertNoLogs(t)
 	pages := boxtest.RenderPages(t, `
       <table style="font-family: testfont; border-spacing: 5px">
@@ -1898,7 +1891,6 @@ func TestLayoutTableAutoRowsOfSpanningCellsWithSpacing(t *testing.T) {
 }
 
 func TestLayoutTableAutoPercentagesNearRoundingLimit(t *testing.T) {
-	// Regression test for #2174.
 	testutil.AssertNoLogs(t)
 	pages := boxtest.RenderPages(t, `
       <table style="font-family: testfont; width: 100px">
@@ -1949,7 +1941,6 @@ func BenchmarkLayoutNestedTablesDepth12(b *testing.B) {
 }
 
 func TestLayoutTableAutoImageAndInlineContentInSmallPage(t *testing.T) {
-	// Regression test for #2325.
 	testutil.AssertNoLogs(t)
 	pages := boxtest.RenderPages(t, `
       <style>
@@ -2097,7 +2088,6 @@ func TestTableRowHeight2(t *testing.T) {
 }
 
 func TestTableRowHeight3(t *testing.T) {
-	// Regression test for #937.
 	testutil.AssertNoLogs(t)
 	pages := boxtest.RenderPages(t, `
       <table style="border-spacing: 0; font-family: testfont;
@@ -2322,7 +2312,6 @@ func TestTableIntWithTrailingTextColSpan(t *testing.T) {
 }
 
 func TestTableColspanRoundingError(t *testing.T) {
-	// Regression test for #2842.
 	testutil.AssertNoLogs(t)
 	boxtest.RenderPages(t, `
       <table style="width:136.66666666666487px">
@@ -2433,7 +2422,6 @@ func TestInlineTableWidth(t *testing.T) {
 }
 
 func TestImplicitWidthTableColPercent(t *testing.T) {
-	// Regression test for #169.
 	testutil.AssertNoLogs(t)
 	boxtest.RenderPages(t, `
       <table>
@@ -2460,7 +2448,6 @@ func TestImplicitWidthTableTdPercent(t *testing.T) {
 }
 
 func TestMinWidthWithOverflow(t *testing.T) {
-	// Regression test for #1383.
 	testutil.AssertNoLogs(t)
 	pages := boxtest.RenderPages(t, `
       <style>
@@ -2539,7 +2526,6 @@ func TestTableCellMaxWidth(t *testing.T) {
 }
 
 func TestTableZeroWidth(t *testing.T) {
-	// Regression test for #2306.
 	testutil.AssertNoLogs(t)
 	boxtest.RenderPages(t, `
       <table style="font-family: testfont">
@@ -2557,7 +2543,6 @@ func TestTableZeroWidth(t *testing.T) {
 }
 
 func TestTableInlineAtomicNowrap(t *testing.T) {
-	// Regression test for #2661.
 	testutil.AssertNoLogs(t)
 	pages := boxtest.RenderPages(t, `
       <div style="width: 0; font: 2px testfont; white-space: nowrap">
