@@ -708,3 +708,27 @@ func TestFootnotesInColumnsConverge(t *testing.T) {
 	wantFloat(t, "p height", list[1].Base().Height.V, 2)
 	wantFloat(t, "page 2 footnote area height", area.Base().Height.V, 2)
 }
+
+// The footnotes of a grid in columns are reported, then laid out again when
+// the lines that call them are removed: fewer footnotes may be left reported
+// than were reported for the line.
+func TestFootnotesReportedThenRemovedInGridInColumns(t *testing.T) {
+	pages := pagesOf(t, renderPages(t, `
+      <style>
+        @page { size: 437px 242px; margin: 5px; @footnote { border-top: 1px solid } }
+        body { margin: 0; font: 10px/1.2 testfont }
+        span { float: footnote }
+        .columns { columns: 3; height: 120px }
+      </style>
+      <div class="columns">
+        <div class="columns"></div>
+        <div style="display: grid; grid-template-columns: 1fr 1fr">
+          <p><span></span> lorem ccc lorem a dolor bb</p>
+          <p><span></span></p>
+        </div>
+      </div>`), 1)
+	_, area := pageFootnoteArea(t, pages[0])
+	children(t, area, 2)
+	wantFloat(t, "footnote area height", area.Base().Height.V, 24)
+	wantFloat(t, "footnote area y", area.Base().PositionY, 212)
+}

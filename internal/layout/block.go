@@ -1055,9 +1055,10 @@ func (f *containerFlow) lineboxLayout(index int, child boxes.Box, newChildren *[
 				result.abort, result.stop, resumeAt = f.breakLine(line, newChildren, needed, index, skipStack, resumeAt)
 			}
 
-			// Footnotes were reported last first: restore their order.
+			// Footnotes were reported last first: restore their order. Breaking
+			// the line may have taken some of them back.
 			if reported >= 2 {
-				slices.Reverse(ctx.ReportedFootnotes[len(ctx.ReportedFootnotes)-reported:])
+				slices.Reverse(ctx.ReportedFootnotes[max(0, len(ctx.ReportedFootnotes)-reported):])
 			}
 			break
 		} else if f.pageIsEmpty && ctx.OverflowsPage(f.bottomSpace, newPositionY) {
