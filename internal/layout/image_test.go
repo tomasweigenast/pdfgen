@@ -391,7 +391,7 @@ func TestSVGWithoutSizeTakesTheSizeOfItsRatio(t *testing.T) {
 }
 
 func TestSVGWithoutSizeInTableCell(t *testing.T) {
-	t.Skip("not supported: SVG images and table layout")
+	t.Skip("not supported: SVG images")
 	for _, tt := range []struct {
 		css   string
 		width float64

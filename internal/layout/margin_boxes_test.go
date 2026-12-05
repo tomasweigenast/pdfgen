@@ -520,7 +520,6 @@ func TestRunningElementsByKeyword(t *testing.T) {
 }
 
 func TestRunningElementsKeepTheirDisplay(t *testing.T) {
-	t.Skip("not supported: table layout")
 	page := onlyPage(t, renderPages(t, `
       <style>
         @page {
@@ -620,7 +619,6 @@ func TestRunningElementWithAbsoluteChildOverflowingTheMargin(t *testing.T) {
 }
 
 func TestRunningFlexContainer(t *testing.T) {
-	t.Skip("not supported: flex layout")
 	renderPages(t, `
       <style>
         footer {

@@ -177,8 +177,7 @@ func absoluteBlock(ctx *Context, box, containing boxes.Box, fixed *[]*boxes.Abso
 	positioned := &positionedBoxes{Fixed: *fixed}
 	defer func() { *fixed = positioned.Fixed }()
 
-	if b.IsTableWrapper {
-		ctx.unsupported("tables")
+	if b.IsTableWrapper && !tableWrapperWidth(ctx, box, containingBlock{Width: units.F(cbWidth), Height: units.F(cbHeight)}) {
 		return nil, nil
 	}
 
@@ -194,11 +193,21 @@ func absoluteBlock(ctx *Context, box, containing boxes.Box, fixed *[]*boxes.Abso
 		})
 		newBox, resume = result.Box, result.ResumeAt
 	case box.Kind() == boxes.KindFlex || box.Kind() == boxes.KindInlineFlex:
-		ctx.unsupported("flex containers")
-		return nil, nil
+		result := flexLayout(ctx, box, containing, blockOptions{
+			BottomSpace: bottomSpace,
+			SkipStack:   skip,
+			PageIsEmpty: true,
+			Positioned:  positioned,
+		})
+		newBox, resume = result.Box, result.ResumeAt
 	case box.Kind() == boxes.KindGrid || box.Kind() == boxes.KindInlineGrid:
-		ctx.unsupported("grid containers")
-		return nil, nil
+		result := gridLayout(ctx, box, containing, blockOptions{
+			BottomSpace: bottomSpace,
+			SkipStack:   skip,
+			PageIsEmpty: true,
+			Positioned:  positioned,
+		})
+		newBox, resume = result.Box, result.ResumeAt
 	default:
 		ctx.fail(fmt.Errorf("layout of absolutely positioned %s boxes is not handled", box.Kind()))
 		return nil, nil

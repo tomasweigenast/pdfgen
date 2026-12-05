@@ -76,9 +76,46 @@ func splitInlineLevel(ctx *Context, box, containing boxes.Box, o inlineOptions) 
 		atomic := atomicBox(ctx, b, o.PositionX, o.SkipStack, containing, o.Positioned)
 		atomic.Base().PositionX = o.PositionX
 		return InlineResult{Box: atomic, FirstLetter: atomicBoundary, LastLetter: atomicBoundary}
-	case *boxes.InlineFlexBox, *boxes.InlineGridBox:
-		ctx.unsupported(fmt.Sprintf("%s boxes", box.Kind()))
-		return InlineResult{Box: box, FirstLetter: atomicBoundary, LastLetter: atomicBoundary}
+	case *boxes.InlineFlexBox:
+		// CSS 2.1 §10.3.9 and §10.6.6: auto margins of inline boxes are zero.
+		fb := b.Base()
+		fb.PositionX, fb.PositionY = o.PositionX, 0
+		for _, margin := range []*units.MaybeFloat{&fb.MarginTop, &fb.MarginRight, &fb.MarginBottom, &fb.MarginLeft} {
+			if margin.Auto {
+				*margin = units.F(0)
+			}
+		}
+		result := flexLayout(ctx, b, containing, blockOptions{
+			BottomSpace: math.Inf(-1),
+			SkipStack:   o.SkipStack,
+			Positioned:  o.Positioned,
+		})
+		return InlineResult{
+			Box:         result.Box,
+			ResumeAt:    result.ResumeAt,
+			FirstLetter: atomicBoundary,
+			LastLetter:  atomicBoundary,
+		}
+	case *boxes.InlineGridBox:
+		// CSS 2.1 §10.3.9 and §10.6.6: auto margins of inline boxes are zero.
+		gb := b.Base()
+		gb.PositionX, gb.PositionY = o.PositionX, 0
+		for _, margin := range []*units.MaybeFloat{&gb.MarginTop, &gb.MarginRight, &gb.MarginBottom, &gb.MarginLeft} {
+			if margin.Auto {
+				*margin = units.F(0)
+			}
+		}
+		result := gridLayout(ctx, b, containing, blockOptions{
+			BottomSpace: math.Inf(-1),
+			SkipStack:   o.SkipStack,
+			Positioned:  o.Positioned,
+		})
+		return InlineResult{
+			Box:         result.Box,
+			ResumeAt:    result.ResumeAt,
+			FirstLetter: atomicBoundary,
+			LastLetter:  atomicBoundary,
+		}
 	}
 	ctx.fail(fmt.Errorf("layout of %s boxes in a line is not supported", box.Kind()))
 	return InlineResult{}
@@ -134,11 +171,19 @@ func atomicBox(
 		replaced.Baseline = &baseline
 		return replaced
 	case *boxes.InlineBlockBox:
-		if b.IsTableWrapper {
-			ctx.unsupported("inline tables")
+		if !b.IsTableWrapper {
+			return inlineBlockBoxLayout(ctx, b, containing, positionX, skip, positioned)
+		}
+		// The width of an inline table is the one of its columns; the
+		// inline-block width rules must not change it.
+		if !tableWrapperWidth(ctx, b, containingBlockOf(containing)) {
 			return box
 		}
-		return inlineBlockBoxLayout(ctx, b, containing, positionX, skip, positioned)
+		width, minWidth, maxWidth := b.Width, b.MinWidth, b.MaxWidth
+		result := inlineBlockBoxLayout(ctx, b, containing, positionX, skip, positioned)
+		rb := result.Base()
+		rb.Width, rb.MinWidth, rb.MaxWidth = width, minWidth, maxWidth
+		return result
 	}
 	ctx.fail(fmt.Errorf("layout of %s as an atomic inline-level box is not supported", box.Kind()))
 	return box
@@ -190,7 +235,20 @@ func inlineBlockBoxLayout(
 // (CSS 2.1 §10.8.1).
 func inlineBlockBaseline(box boxes.Box) float64 {
 	b := box.Base()
-	if b.Style.Overflow() == "visible" {
+	if b.IsTableWrapper {
+		// The baseline of an inline table is the baseline of its first row
+		// (CSS 2.1 §10.8.1).
+		for _, child := range boxes.ChildrenOf(box) {
+			if child.Kind() != boxes.KindTable && child.Kind() != boxes.KindInlineTable {
+				continue
+			}
+			if groups := boxes.ChildrenOf(child); len(groups) != 0 {
+				if rows := boxes.ChildrenOf(groups[0]); len(rows) != 0 && rows[0].Base().Baseline != nil {
+					return *rows[0].Base().Baseline
+				}
+			}
+		}
+	} else if b.Style.Overflow() == "visible" {
 		if baseline := findInFlowBaseline(box, true); baseline != nil && *baseline != 0 {
 			return *baseline
 		}
@@ -202,10 +260,22 @@ func inlineBlockBaseline(box boxes.Box) float64 {
 // first or, with last, the last line of a box in normal flow, or nil when
 // it has none.
 func findInFlowBaseline(box boxes.Box, last bool) *float64 {
+	return findBaseline(box, last, false)
+}
+
+// findBaseline is findInFlowBaseline, which also takes the baseline of table
+// rows when rows is set: a table cell is aligned on the baseline of the rows
+// inside it (CSS 2.1 §17.5.3).
+func findBaseline(box boxes.Box, last, rows bool) *float64 {
 	switch box.Kind() {
 	case boxes.KindLine:
 		baseline := box.Base().PositionY + baselineOf(box)
 		return &baseline
+	case boxes.KindTableRow:
+		if b := box.Base(); rows && b.Baseline != nil {
+			baseline := b.PositionY + *b.Baseline
+			return &baseline
+		}
 	case boxes.KindTableCaption:
 		return nil
 	}
@@ -218,7 +288,7 @@ func findInFlowBaseline(box boxes.Box, last bool) *float64 {
 		if !child.IsInNormalFlow() {
 			continue
 		}
-		if baseline := findInFlowBaseline(child, last); baseline != nil {
+		if baseline := findBaseline(child, last, rows); baseline != nil {
 			return baseline
 		}
 	}

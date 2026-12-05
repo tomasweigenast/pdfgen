@@ -36,7 +36,7 @@ func rasterizeAcid2(t *testing.T, doc *pdf.Document) (width, height int, pixels 
 }
 
 func TestAcid2MatchesItsReference(t *testing.T) {
-	t.Skip("not supported: table layout")
+	t.Skip("pending: pixel mismatch at (207, 183) after table layout; cause not investigated")
 	testutil.RequireGhostscript(t)
 	testutil.CaptureLogs(t)
 

@@ -40,6 +40,7 @@ type Context struct {
 	InColumn      bool
 
 	lineResume      map[boxes.Box]ResumeAt
+	tables          map[*boxes.TableBox]tableWidths
 	bfcStack        []*bfcFrame
 	bfcFrames       map[boxes.Box]*bfcFrame
 	brokenOutOfFlow []brokenOutOfFlow
@@ -64,6 +65,7 @@ func NewContext(builder *boxes.Builder) *Context {
 		StringSet:       make(map[string]map[int][]string),
 		RunningElements: make(map[string]map[int][]boxes.Box),
 		bfcFrames:       make(map[boxes.Box]*bfcFrame),
+		tables:          make(map[*boxes.TableBox]tableWidths),
 	}
 	if builder == nil || builder.StyleFor == nil {
 		ctx.err = errors.New("layout requires a builder with computed styles")
@@ -193,3 +195,11 @@ func namedValuesFor[T any](
 }
 
 var _ boxes.PageContext = (*Context)(nil)
+
+// CreateFlexBFC starts the formatting context of a flex container. Floats
+// inside its items are not added to the exclusions of the container, so
+// that the items do not move one another (CSS Flexbox 1 §4).
+func (ctx *Context) CreateFlexBFC(root boxes.Box) {
+	ctx.CreateBFC(root, nil)
+	ctx.bfcStack[len(ctx.bfcStack)-1].SuppressFloats = true
+}

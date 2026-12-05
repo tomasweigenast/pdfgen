@@ -55,8 +55,7 @@ func floatLayout(ctx *Context, box, containing boxes.Box, positioned *positioned
 		floatWidth(ctx, box, containing)
 	}
 
-	if b.IsTableWrapper {
-		ctx.unsupported("tables")
+	if b.IsTableWrapper && !tableWrapperWidth(ctx, box, containingBlockOf(containing)) {
 		return fragmentResult{}
 	}
 
@@ -75,11 +74,27 @@ func floatLayout(ctx *Context, box, containing boxes.Box, positioned *positioned
 		}
 		box, resume = result.Box, result.ResumeAt
 	case boxes.FlexContainer:
-		ctx.unsupported("flex containers")
-		return fragmentResult{}
+		result := flexLayout(ctx, box, containing, blockOptions{
+			BottomSpace: bottomSpace,
+			SkipStack:   skip,
+			PageIsEmpty: true,
+			Positioned:  positioned,
+		})
+		if result.Box == nil {
+			return fragmentResult{}
+		}
+		box, resume = result.Box, result.ResumeAt
 	case boxes.GridContainer:
-		ctx.unsupported("grid containers")
-		return fragmentResult{}
+		result := gridLayout(ctx, box, containing, blockOptions{
+			BottomSpace: bottomSpace,
+			SkipStack:   skip,
+			PageIsEmpty: true,
+			Positioned:  positioned,
+		})
+		if result.Box == nil {
+			return fragmentResult{}
+		}
+		box, resume = result.Box, result.ResumeAt
 	}
 
 	findFloatPosition(ctx, box, containing)
