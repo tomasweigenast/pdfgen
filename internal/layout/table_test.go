@@ -1768,6 +1768,28 @@ func TestLayoutTableAutoPercentagesOnMultipleRows(t *testing.T) {
 	expectFloat(t, "table width", table.Base().Width.V, 1000)
 }
 
+func TestLayoutTableAutoPercentageColspanUsesColumnMaxContent(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <div style="width: 200px; font-family: testfont">
+        <table>
+          <tr>
+            <td colspan=2 style="width: 50%">a</td>
+          </tr>
+          <tr>
+            <td>a a a a a a a a</td>
+            <td>a</td>
+          </tr>
+        </table>
+      </div>
+    `)
+	_, table := wrapperAndTable(t, pages[0])
+	rows := rowsOf(t, table)
+	r2 := boxes.ChildrenOf(rows[1])
+	expectFloat(t, "first column cell width", r2[0].Base().Width.V, 178.359375)
+	expectFloat(t, "second column cell width", r2[1].Base().Width.V, 21.640625)
+}
+
 func TestLayoutTableAutoAbsoluteDivWithTable(t *testing.T) {
 	testutil.AssertNoLogs(t)
 	pages := boxtest.RenderPages(t, `

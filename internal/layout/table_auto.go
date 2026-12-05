@@ -268,7 +268,7 @@ func tableWidthsOf(ctx *Context, wrapper boxes.Box) tableWidths {
 					continue
 				}
 				contributions[i] = firstMax(contributions[i],
-					spanPercentageContribution(cell, origin, percentages, maximums))
+					spanPercentageContribution(cell, origin, i, percentages, maximums))
 			}
 		}
 		percentages = contributions
@@ -413,9 +413,10 @@ func spanOrigins(grid [][]*boxes.TableCellBox) [][]int {
 }
 
 // spanPercentageContribution returns the percentage that a cell spanning
-// several columns gives to the column x, out of the percentage of the
-// columns it spans that have none of their own.
-func spanPercentageContribution(cell *boxes.TableCellBox, origin int, percentages, maximums []float64) float64 {
+// several columns gives to column x, out of the percentage of the columns it
+// spans that have none of their own. The share of column x is its
+// max-content width over the max-content widths of those columns.
+func spanPercentageContribution(cell *boxes.TableCellBox, origin, x int, percentages, maximums []float64) float64 {
 	from, to := origin, origin+cell.ColSpan
 	var baseline float64
 	for _, p := range percentages[from:to] {
@@ -434,7 +435,7 @@ func spanPercentageContribution(cell *boxes.TableCellBox, origin int, percentage
 	if othersSum == 0 {
 		ratio = 1 / float64(max(len(others), 1))
 	} else {
-		ratio = maximums[origin] / othersSum
+		ratio = maximums[x] / othersSum
 	}
 	return diff * ratio
 }
