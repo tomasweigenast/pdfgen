@@ -1,6 +1,7 @@
 package layout
 
 import (
+	"fmt"
 	"math"
 	"slices"
 
@@ -157,11 +158,25 @@ func tableWrapperPreferredWidth(ctx *Context, wrapper boxes.Box, outer, minimum 
 	}
 }
 
+// wrappedTableOf returns the table wrapped by a table wrapper. When the wrapper
+// wraps no table, the layout fails and nil is returned.
+func wrappedTableOf(ctx *Context, wrapper boxes.Box) *boxes.TableBox {
+	wrapped := boxes.GetWrappedTable(wrapper)
+	if wrapped == nil {
+		ctx.fail(fmt.Errorf("table wrapper of kind %s wraps no table", wrapper.Kind()))
+		return nil
+	}
+	return wrapped.TableBase()
+}
+
 // tableWidthsOf returns the intrinsic widths of the table wrapped by a table
 // wrapper. They are computed once per table and layout, since measuring a
 // nested table depends on measuring the tables inside its cells.
 func tableWidthsOf(ctx *Context, wrapper boxes.Box) tableWidths {
-	table := boxes.GetWrappedTable(wrapper).TableBase()
+	table := wrappedTableOf(ctx, wrapper)
+	if table == nil {
+		return tableWidths{}
+	}
 	if widths, ok := ctx.tables[table]; ok {
 		return widths
 	}
@@ -234,7 +249,11 @@ func computeTableWidths(ctx *Context, wrapper boxes.Box, table *boxes.TableBox) 
 				low, high = columnGroupWidth(box, false), columnGroupWidth(box, false)
 			} else {
 				// Columns are sized like blocks, so box-sizing applies.
-				column := box.(boxes.Parent)
+				column, ok := box.(boxes.Parent)
+				if !ok {
+					ctx.fail(fmt.Errorf("table column of kind %s has no children", box.Kind()))
+					return tableWidths{}
+				}
 				low, high = blockContentWidth(ctx, column, true, true), blockContentWidth(ctx, column, true, false)
 			}
 			minimums[i] = firstMax(minimums[i], low)
@@ -532,7 +551,10 @@ func distributeExcessWidth(excess float64, widths, maximums []float64, constrain
 // and the widths of its columns (CSS 2.1 §17.5.2.2). cb is the containing
 // block of the table wrapper. It reports false when the layout failed.
 func autoTableLayout(ctx *Context, wrapper boxes.Box, cb containingBlock) bool {
-	table := boxes.GetWrappedTable(wrapper).TableBase()
+	table := wrappedTableOf(ctx, wrapper)
+	if table == nil {
+		return false
+	}
 	widths := tableWidthsOf(ctx, wrapper)
 	if ctx.err != nil {
 		return false
