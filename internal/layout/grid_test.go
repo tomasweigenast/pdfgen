@@ -1301,12 +1301,68 @@ func TestGridInFlexAfterFullHeight(t *testing.T) {
 
 func TestGridInColumns(t *testing.T) {
 	noLogs(t)
-	t.Skip("not supported: multi-column layout")
+	pages := paginate(t, `
+      <style>
+        @page { size: 12cm }
+        section { height: 10cm }
+      </style>
+      <div style="columns: 2">
+        <div style="display: grid">
+          <div>
+            <section></section>
+            <section></section>
+            <section></section>
+          </div>
+        </div>
+      </div>
+    `)
+	if len(pages) != 2 {
+		t.Fatalf("pages = %d, want 2", len(pages))
+	}
+	for i, want := range [][2]int{{1, 1}, {1, 0}} {
+		_, body := pageBody(t, pages[i])
+		div := expectChildren(t, body, 1)[0]
+		columns := expectChildren(t, div, 2)
+		expectChildren(t, expectChildren(t, columns[0], 1)[0], want[0])
+		expectChildren(t, expectChildren(t, columns[1], 1)[0], want[1])
+	}
 }
 
 func TestGridInColumnsWithBreak(t *testing.T) {
 	noLogs(t)
-	t.Skip("not supported: multi-column layout")
+	t.Skip("not supported: a grid broken in a column leaves an empty fragment on a third page")
+	pages := paginate(t, `
+      <style>
+        @page { size: 12px }
+        section { height: 4px }
+      </style>
+      <div style="columns: 1">
+        <div style="display: grid; margin-top: 6px">
+          <div>
+            <section></section>
+            <section></section>
+            <section></section>
+          </div>
+        </div>
+      </div>
+    `)
+	if len(pages) != 2 {
+		t.Fatalf("pages = %d, want 2", len(pages))
+	}
+	_, body := pageBody(t, pages[0])
+	div := expectChildren(t, body, 1)[0]
+	column := expectChildren(t, div, 1)[0]
+	grid := expectChildren(t, column, 1)[0]
+	section1 := expectChildren(t, grid, 1)[0]
+	wantFloat(t, "section1 y", posY(section1), 6)
+
+	_, body = pageBody(t, pages[1])
+	div = expectChildren(t, body, 1)[0]
+	column = expectChildren(t, div, 1)[0]
+	grid = expectChildren(t, column, 1)[0]
+	sections := expectChildren(t, grid, 2)
+	wantFloat(t, "section2 y", posY(sections[0]), 0)
+	wantFloat(t, "section3 y", posY(sections[1]), 4)
 }
 
 func TestGridJustifyContentCenter(t *testing.T) {
