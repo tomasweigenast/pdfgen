@@ -1,6 +1,7 @@
 package layout_test
 
 import (
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -2571,4 +2572,45 @@ func TestLayoutTableAutoBorderBoxColumnWidth(t *testing.T) {
 	_, table := tableIn(t, bodyOf(t, pages[0]))
 	cells := cellsOfRow(t, table)
 	expectFloat(t, "first cell width", cells[0].Base().Width.V, 100)
+}
+
+func TestTableAsRootElement(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	boxtest.RenderPages(t, `<html style="display: table">`)
+}
+
+func TestInlineTableBaselineIsItsFirstRowBaseline(t *testing.T) {
+	for _, tc := range []struct {
+		verticalAlign string
+		tableY        float64
+	}{{"top", 8}, {"bottom", 8}, {"baseline", 10}} {
+		t.Run(tc.verticalAlign, func(t *testing.T) {
+			testutil.AssertNoLogs(t)
+			pages := boxtest.RenderPages(t, `
+      <div style="font-family: testfont; font-size: 10px; line-height: 30px">
+        abc
+        <table style="display: inline-table; border-collapse: collapse;
+                      line-height: 10px">
+          <tr><td style="vertical-align: `+tc.verticalAlign+`">a</td></tr>
+          <tr><td>a</td></tr>
+        </table>
+        abc
+      </div>
+    `)
+			div := onlyChild(t, bodyOf(t, pages[0]))
+			line := onlyChild(t, div)
+			parts := boxes.ChildrenOf(line)
+			if len(parts) != 3 {
+				t.Fatalf("line has %d children, want text, table wrapper and text", len(parts))
+			}
+			text1, wrapper, text2 := parts[0], parts[1], parts[2]
+			table := onlyChild(t, wrapper)
+			expectFloat(t, "first text y", text1.Base().PositionY, 0)
+			expectFloat(t, "second text y", text2.Base().PositionY, 0)
+			expectFloat(t, "table height", table.Base().Height.V, 20)
+			if got := table.Base().PositionY; math.Abs(got-tc.tableY) >= 0.1 {
+				t.Errorf("table y = %v, want %v", got, tc.tableY)
+			}
+		})
+	}
 }

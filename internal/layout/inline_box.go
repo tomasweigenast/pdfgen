@@ -235,7 +235,20 @@ func inlineBlockBoxLayout(
 // (CSS 2.1 §10.8.1).
 func inlineBlockBaseline(box boxes.Box) float64 {
 	b := box.Base()
-	if b.Style.Overflow() == "visible" {
+	if b.IsTableWrapper {
+		// The baseline of an inline table is the baseline of its first row
+		// (CSS 2.1 §10.8.1).
+		for _, child := range boxes.ChildrenOf(box) {
+			if child.Kind() != boxes.KindTable && child.Kind() != boxes.KindInlineTable {
+				continue
+			}
+			if groups := boxes.ChildrenOf(child); len(groups) != 0 {
+				if rows := boxes.ChildrenOf(groups[0]); len(rows) != 0 && rows[0].Base().Baseline != nil {
+					return *rows[0].Base().Baseline
+				}
+			}
+		}
+	} else if b.Style.Overflow() == "visible" {
 		if baseline := findInFlowBaseline(box, true); baseline != nil && *baseline != 0 {
 			return *baseline
 		}
