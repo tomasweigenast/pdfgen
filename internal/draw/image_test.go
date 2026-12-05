@@ -10,8 +10,7 @@ import (
 )
 
 const (
-	skipSVG   = "not supported: SVG images"
-	skipTable = "not supported: table layout"
+	skipSVG = "not supported: SVG images"
 )
 
 const resizedImage = `
@@ -260,7 +259,6 @@ func TestImagesAcrossPageBreak(t *testing.T) {
 }
 
 func TestInlineImageInRepeatedTableHeader(t *testing.T) {
-	t.Skip(skipTable)
 	testutil.AssertPixels(t, repeatedHeaderImage, `
 		<style>
 			@page { size: 8px; margin: 0 }
@@ -282,7 +280,6 @@ func TestInlineImageInRepeatedTableHeader(t *testing.T) {
 }
 
 func TestBlockImageInRepeatedTableHeader(t *testing.T) {
-	t.Skip(skipTable)
 	testutil.AssertPixels(t, repeatedHeaderImage, `
 		<style>
 			@page { size: 8px; margin: 0 }
