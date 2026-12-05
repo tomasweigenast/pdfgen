@@ -421,7 +421,7 @@ func blockLevelLayoutSwitch(ctx *Context, box, containing boxes.Box, opts blockO
 	case boxes.KindBlockReplaced:
 		return blockReplacedBoxLayout(ctx, box.(*boxes.BlockReplacedBox), containing)
 	case boxes.KindTable, boxes.KindInlineTable:
-		ctx.unsupported("tables")
+		return tableLayout(ctx, box, opts)
 	case boxes.KindFlex:
 		ctx.unsupported("flex containers")
 	case boxes.KindGrid:
@@ -441,8 +441,7 @@ func blockBoxLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) 
 		ctx.unsupported("multi-column layout")
 		return BlockResult{}
 	}
-	if b.IsTableWrapper {
-		ctx.unsupported("tables")
+	if b.IsTableWrapper && !tableWrapperWidth(ctx, box, containing) {
 		return BlockResult{}
 	}
 	blockLevelWidth(b, containingBlockOf(containing), containing.Base().Style.Direction())
