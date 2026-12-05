@@ -152,10 +152,13 @@ func flexLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) Bloc
 
 		item := &flexItem{index: skip + pos, box: child}
 		items[pos] = item
+		childContaining := containingBlock{Width: parentBase.Width, Height: units.F(availableMain)}
 		if row {
-			resolvePercentages(child, containingBlock{Width: units.F(availableMain), Height: parentBase.Height})
-		} else {
-			resolvePercentages(child, containingBlock{Width: parentBase.Width, Height: units.F(availableMain)})
+			childContaining = containingBlock{Width: units.F(availableMain), Height: parentBase.Height}
+		}
+		resolvePercentages(child, childContaining)
+		if cbase.IsTableWrapper && !tableWrapperWidth(ctx, child, childContaining) {
+			return BlockResult{}
 		}
 		cbase.PositionX, cbase.PositionY = positionX, positionY
 

@@ -1724,7 +1724,6 @@ func TestFlexDirectionColumnJustifyMarginPadding(t *testing.T) {
 func TestFlexItemTable(t *testing.T) {
 	// Table layout inside flex items.
 	noLogs(t)
-	t.Skip("not supported: table layout")
 	page := onlyPage(t, paginate(t, `
       <article style="display: flex; font: 2px testfont">
         <table><tr><td>A</tr></td></table>
@@ -1744,7 +1743,6 @@ func TestFlexItemTable(t *testing.T) {
 func TestFlexItemTableWidth(t *testing.T) {
 	// Table layout with percentage width inside flex items.
 	noLogs(t)
-	t.Skip("not supported: table layout")
 	page := onlyPage(t, paginate(t, `
       <article style="display: flex; font: 2px testfont; width: 40px">
         <table style="width: 25%"><tr><td>A</tr></td></table>
@@ -2241,7 +2239,6 @@ func TestFlexBreakFloat(t *testing.T) {
 func TestFlexInlineTable(t *testing.T) {
 	// Inline table inside a flex container.
 	noLogs(t)
-	t.Skip("not supported: table layout")
 	paginate(t, `
       <style>
         @page { size: 10px }
