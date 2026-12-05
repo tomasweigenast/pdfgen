@@ -567,8 +567,7 @@ func autoTableLayout(ctx *Context, wrapper boxes.Box, cb containingBlock) bool {
 		}
 	}
 
-	// The 1e-9 tolerance absorbs floating point rounding (PEP 485 in the
-	// reference implementation).
+	// The relative 1e-9 tolerance absorbs floating point rounding.
 	const tolerance = 1e-9
 	if assignable*(1+tolerance) < tableSum(maximumGuess) {
 		lower := guesses[0]
