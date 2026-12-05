@@ -298,8 +298,11 @@ func TestTableColumnWidth1(t *testing.T) {
 	expectFloat(t, "wrapper width", wrapper.Base().Width.V, 10000)
 	expectFloat(t, "table x", table.Base().PositionX, 5000)
 	expectFloat(t, "table width", table.Base().Width.V, 10000)
-	expectFloat(t, "row group x", rows[0].Base().PositionX, 5100)
-	expectFloat(t, "first row width", firstRow.Base().Width.V, 9800)
+	rowGroup := onlyChild(t, table)
+	expectFloat(t, "row group x", rowGroup.Base().PositionX, 5100)
+	expectFloat(t, "row group width", rowGroup.Base().Width.V, 9800)
+	expectFloat(t, "first row x", firstRow.Base().PositionX, rowGroup.Base().PositionX)
+	expectFloat(t, "first row width", firstRow.Base().Width.V, rowGroup.Base().Width.V)
 
 	// This cell has colspan=3.
 	expectFloat(t, "cell 0,0 x", cells[0][0].Base().PositionX, 5100)
