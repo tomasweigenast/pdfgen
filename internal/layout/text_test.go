@@ -1327,3 +1327,23 @@ func TestContinue(t *testing.T) {
 		t.Errorf("line 2 = %q", got)
 	}
 }
+
+func TestLeaderTextContent(t *testing.T) {
+	for _, tt := range []struct{ leader, content string }{
+		{"dotted", "."},
+		{"solid", "_"},
+		{"space", " "},
+		{`" .-"`, " .-"},
+	} {
+		t.Run(tt.leader, func(t *testing.T) {
+			noLogs(t)
+			d := renderPage(t, fmt.Sprintf(`
+      <style>div::after { content: leader(%s) }</style>
+      <div></div>
+    `, tt.leader))
+			if got := textAt(t, d.body(t), 0, 0, 0, 0, 0); got != tt.content {
+				t.Errorf("leader text = %q, want %q", got, tt.content)
+			}
+		})
+	}
+}
