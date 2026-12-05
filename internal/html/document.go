@@ -86,7 +86,7 @@ func ParseString(s, baseURL string, opts ...Option) (*Document, error) {
 }
 
 func parseText(s, baseURL string, o options) (*Document, error) {
-	root, err := nethtml.ParseWithOptions(strings.NewReader(s), nethtml.ParseOptionEnableScripting(false))
+	root, err := nethtml.ParseWithOptions(strings.NewReader(normalizeDoctype(s)), nethtml.ParseOptionEnableScripting(false))
 	if err != nil {
 		return nil, fmt.Errorf("parse HTML: %w", err)
 	}
