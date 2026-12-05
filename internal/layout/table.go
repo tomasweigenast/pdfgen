@@ -613,14 +613,25 @@ func (l *tableLayouter) groupLayout(group *boxes.TableRowGroupBox, positionY, bo
 
 			// The content is laid out as if the page had something on it, so
 			// that the cell can break. An empty page takes it anyway.
+			// The content is laid out with height: auto, so that the cell grows
+			// around its floats; the computed height is a minimum (CSS 2.1
+			// §10.6.7 and §17.5.3). The copy of the style is kept on the new
+			// cell, and the original cell gets its style back.
 			cell.ComputedHeight = cell.Height
 			cell.Height = units.Auto
+			originalStyle := cell.Style
+			if !originalStyle.Height().IsAuto() {
+				styleCopy := originalStyle.Copy()
+				styleCopy.Set(props.PropHeight, props.Length{Keyword: "auto"})
+				cell.Style = styleCopy
+			}
 			newCell, cellResumeAt := cellFromLayout(blockContainerLayout(ctx, cell, table, blockOptions{
 				BottomSpace: bottomSpace,
 				SkipStack:   cellSkipStack,
 				PageIsEmpty: pageIsEmpty,
 				Positioned:  l.positioned,
 			}))
+			cell.Style = originalStyle
 			if newCell == nil {
 				empty := cell.CopyWithChildren(nil).(*boxes.TableCellBox)
 				newCell, _ = cellFromLayout(blockContainerLayout(ctx, empty, table, blockOptions{

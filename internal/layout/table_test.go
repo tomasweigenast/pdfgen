@@ -1867,3 +1867,103 @@ func TestLayoutTableAutoImageAndInlineContentInSmallPage(t *testing.T) {
 	expectFloat(t, "second cell width", td2.Base().Width.V, table.Base().Width.V-td1.Base().Width.V-3)
 	expectFloat(t, "second cell height", td2.Base().Height.V, 3*2)
 }
+
+func TestTableVerticalAlignFloat(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <style>
+        @page { size: 100px 400px }
+        td { width: 50px; height: 100px; line-height: 0 }
+      </style>
+      <table>
+        <tr>
+          <td style="vertical-align: middle">
+            <div style="float: left; height: 20px; width: 20px"></div>
+            <div style="display: inline-block; height: 30px; width: 30px"></div>
+          </td>
+          <td style="vertical-align: bottom">
+            <div style="display: inline-block; height: 30px; width: 30px"></div>
+            <div style="float: right; height: 20px; width: 20px"></div>
+          </td>
+        </tr>
+        <tr>
+          <td style="vertical-align: middle">
+            <div style="float: left; height: 20px; width: 20px"></div>
+            <div style="display: inline-block; height: 10px; width: 10px"></div>
+          </td>
+          <td style="vertical-align: bottom">
+            <div style="display: inline-block; height: 10px; width: 10px"></div>
+            <div style="float: right; height: 20px; width: 20px"></div>
+          </td>
+        </tr>
+        <tr>
+          <td style="vertical-align: middle">
+            <div style="display: inline-block; height: 10px; width: 10px"></div>
+          </td>
+          <td style="vertical-align: bottom">
+            <div style="display: inline-block; height: 10px; width: 10px"></div>
+          </td>
+        </tr>
+        <tr>
+          <td style="vertical-align: middle">
+            <div style="float: left; height: 20px; width: 20px"></div>
+          </td>
+          <td style="vertical-align: bottom">
+            <div style="float: right; height: 20px; width: 20px"></div>
+          </td>
+        </tr>
+      </table>
+    `)
+	_, table := tableIn(t, bodyOf(t, pages[0]))
+	rows := rowsOf(t, table)
+
+	// Row 1: the float and the inline-block of the first cell are vertically
+	// centred, and those of the second cell sit at the bottom.
+	td := boxes.ChildrenOf(rows[0])
+	cell := boxes.ChildrenOf(td[0])
+	expectFloat(t, "row 1 float x", cell[0].Base().PositionX, 0)
+	expectFloat(t, "row 1 float y", cell[0].Base().PositionY, (100-30)/2)
+	inlineBlock := boxes.ChildrenOf(boxes.ChildrenOf(cell[1])[0])[0]
+	expectFloat(t, "row 1 inline block x", inlineBlock.Base().PositionX, 20)
+	expectFloat(t, "row 1 inline block y", inlineBlock.Base().PositionY, (100-30)/2)
+	line := boxes.ChildrenOf(td[1])
+	if len(line) != 1 {
+		t.Fatalf("bottom cell has %d children, want one line box", len(line))
+	}
+	parts := boxes.ChildrenOf(line[0])
+	expectFloat(t, "row 1 bottom inline block x", parts[0].Base().PositionX, 50)
+	expectFloat(t, "row 1 bottom inline block y", parts[0].Base().PositionY, 100-30)
+	expectFloat(t, "row 1 bottom float x", parts[2].Base().PositionX, 80)
+	expectFloat(t, "row 1 bottom float y", parts[2].Base().PositionY, 100-30)
+
+	// Row 2.
+	td = boxes.ChildrenOf(rows[1])
+	cell = boxes.ChildrenOf(td[0])
+	expectFloat(t, "row 2 float x", cell[0].Base().PositionX, 0)
+	expectFloat(t, "row 2 float y", cell[0].Base().PositionY, 100+(100-20)/2)
+	inlineBlock = boxes.ChildrenOf(boxes.ChildrenOf(cell[1])[0])[0]
+	expectFloat(t, "row 2 inline block x", inlineBlock.Base().PositionX, 20)
+	expectFloat(t, "row 2 inline block y", inlineBlock.Base().PositionY, 100+(100-20)/2)
+	line = boxes.ChildrenOf(td[1])
+	parts = boxes.ChildrenOf(line[0])
+	expectFloat(t, "row 2 bottom inline block x", parts[0].Base().PositionX, 50)
+	expectFloat(t, "row 2 bottom inline block y", parts[0].Base().PositionY, 100+(100-20))
+	expectFloat(t, "row 2 bottom float x", parts[2].Base().PositionX, 80)
+	expectFloat(t, "row 2 bottom float y", parts[2].Base().PositionY, 100+(100-20))
+
+	// Row 3: a lone inline-block in each cell.
+	td = boxes.ChildrenOf(rows[2])
+	parts = boxes.ChildrenOf(boxes.ChildrenOf(td[0])[0])
+	expectFloat(t, "row 3 inline block x", parts[0].Base().PositionX, 0)
+	expectFloat(t, "row 3 inline block y", parts[0].Base().PositionY, 200+(100-10)/2)
+	bottom := boxes.ChildrenOf(td[1])[0]
+	expectFloat(t, "row 3 bottom block x", bottom.Base().PositionX, 50)
+	expectFloat(t, "row 3 bottom block y", bottom.Base().PositionY, 200+(100-10))
+
+	// Row 4: a lone float in each cell.
+	td = boxes.ChildrenOf(rows[3])
+	expectFloat(t, "row 4 float x", boxes.ChildrenOf(td[0])[0].Base().PositionX, 0)
+	expectFloat(t, "row 4 float y", boxes.ChildrenOf(td[0])[0].Base().PositionY, 300+(100-20)/2)
+	expectFloat(t, "row 4 bottom float x", boxes.ChildrenOf(td[1])[0].Base().PositionX, 80)
+	expectFloat(t, "row 4 bottom float y", boxes.ChildrenOf(td[1])[0].Base().PositionY, 300+(100-20))
+}
