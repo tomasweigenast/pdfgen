@@ -1,6 +1,7 @@
 package layout
 
 import (
+	"math"
 	"testing"
 
 	"github.com/tomasweigenast/pdfgen/internal/boxes"
@@ -1239,64 +1240,483 @@ func TestGridGapExplicitGridColumn(t *testing.T) {
 	wantFloat(t, "article width", boxWidth(article), 12)
 }
 
+// gridBreakSection returns the only child of a page body.
+func gridBreakSection(t *testing.T, page *boxes.PageBox) boxes.Box {
+	t.Helper()
+	_, body := pageBody(t, page)
+	return expectChildren(t, body, 1)[0]
+}
+
+func wantClose(t testing.TB, name string, got, want float64) {
+	t.Helper()
+	if math.Abs(got-want) > 1e-9*math.Max(1, math.Abs(want)) {
+		t.Fatalf("%s = %v, want %v", name, got, want)
+	}
+}
+
+func gridPages(t *testing.T, n int, source string) []*boxes.PageBox {
+	t.Helper()
+	pages := paginate(t, source)
+	if len(pages) != n {
+		t.Fatalf("pages = %d, want %d", len(pages), n)
+	}
+	return pages
+}
+
+// lineTexts checks the first text of each line of div.
+func lineTexts(t *testing.T, div boxes.Box, want ...string) {
+	t.Helper()
+	lines := expectChildren(t, div, len(want))
+	for i, line := range lines {
+		if got := firstText(t, line); got != want[i] {
+			t.Fatalf("line %d = %q, want %q", i, got, want[i])
+		}
+	}
+}
+
+const gridBreakStyle = `
+      <style>
+        @page { size: 10px 11px }
+        body { font: 2px / 1 testfont }
+        section { display: grid; grid-template-columns: 1fr 1fr }
+      </style>`
+
+// checkGridBreakFirstPage checks the first page shared by the break tests
+// with two columns, three short rows and a fourth row of height five.
+func checkGridBreakFirstPage(t *testing.T, page *boxes.PageBox) {
+	t.Helper()
+	section := gridBreakSection(t, page)
+	wantFloat(t, "section height", boxHeight(section), 11)
+	d := expectChildren(t, section, 8)
+	requireEqual(t, "left x", posX(d[0]), posX(d[2]), posX(d[4]), posX(d[6]), 0)
+	requireEqual(t, "right x", posX(d[1]), posX(d[3]), posX(d[5]), posX(d[7]), 5)
+	requireEqual(t, "row 1 y", posY(d[0]), posY(d[1]), 0)
+	requireEqual(t, "row 1 height", boxHeight(d[0]), boxHeight(d[1]), 2)
+	requireEqual(t, "row 2 y", posY(d[2]), posY(d[3]), 2)
+	requireEqual(t, "row 2 height", boxHeight(d[2]), boxHeight(d[3]), 2)
+	requireEqual(t, "row 3 y", posY(d[4]), posY(d[5]), 4)
+	requireEqual(t, "row 3 height", boxHeight(d[4]), boxHeight(d[5]), 2)
+	requireEqual(t, "row 4 y", posY(d[6]), posY(d[7]), 6)
+	requireEqual(t, "row 4 height", boxHeight(d[6]), boxHeight(d[7]), 5)
+	lineTexts(t, d[6], "7a", "7b")
+	lineTexts(t, d[7], "8")
+}
+
+// checkGridBreakSecondPage checks the continuation of the break tests.
+func checkGridBreakSecondPage(t *testing.T, page *boxes.PageBox) []boxes.Box {
+	t.Helper()
+	section := gridBreakSection(t, page)
+	wantFloat(t, "section height", boxHeight(section), 4)
+	d := expectChildren(t, section, 4)
+	requireEqual(t, "left x", posX(d[0]), posX(d[2]), 0)
+	requireEqual(t, "right x", posX(d[1]), posX(d[3]), 5)
+	requireEqual(t, "row 1 y", posY(d[0]), posY(d[1]), 0)
+	requireEqual(t, "row 2 y", posY(d[2]), posY(d[3]), 2)
+	requireEqual(t, "heights", boxHeight(d[0]), boxHeight(d[1]), boxHeight(d[2]), boxHeight(d[3]), 2)
+	lineTexts(t, d[0], "7c")
+	expectChildren(t, d[1], 0)
+	return d
+}
+
 func TestGridBreak(t *testing.T) {
 	noLogs(t)
-	t.Skip("pending: grid fragmentation")
+	pages := gridPages(t, 2, gridBreakStyle+`
+      <section>
+        <div>1</div>
+        <div>2</div>
+        <div>3</div>
+        <div>4</div>
+        <div>5</div>
+        <div>6</div>
+        <div>7a<br>7b<br>7c</div>
+        <div>8</div>
+        <div>9</div>
+        <div>10</div>
+      </section>
+    `)
+	checkGridBreakFirstPage(t, pages[0])
+	checkGridBreakSecondPage(t, pages[1])
 }
 
 func TestGridBreakOrderNegative(t *testing.T) {
 	noLogs(t)
-	t.Skip("pending: grid fragmentation")
+	pages := gridPages(t, 2, gridBreakStyle+`
+      <section>
+        <div>3</div>
+        <div>4</div>
+        <div>5</div>
+        <div>6</div>
+        <div>7a<br>7b<br>7c</div>
+        <div>8</div>
+        <div>9</div>
+        <div>10</div>
+        <div style="order: -2">1</div>
+        <div style="order: -1">2</div>
+      </section>
+    `)
+	checkGridBreakFirstPage(t, pages[0])
+	checkGridBreakSecondPage(t, pages[1])
 }
 
 func TestGridBreakOrderPositive(t *testing.T) {
 	noLogs(t)
-	t.Skip("pending: grid fragmentation")
+	pages := gridPages(t, 2, gridBreakStyle+`
+      <section>
+        <div>1</div>
+        <div>2</div>
+        <div style="order: 9">9</div>
+        <div style="order: 10">10</div>
+        <div>3</div>
+        <div>4</div>
+        <div>5</div>
+        <div>6</div>
+        <div>7a<br>7b<br>7c</div>
+        <div>8</div>
+      </section>
+    `)
+	checkGridBreakFirstPage(t, pages[0])
+	d := checkGridBreakSecondPage(t, pages[1])
+	lineTexts(t, d[2], "9")
+	lineTexts(t, d[3], "10")
 }
 
 func TestGridBreakBorder(t *testing.T) {
 	noLogs(t)
-	t.Skip("pending: grid fragmentation")
+	pages := gridPages(t, 2, `
+      <style>
+        @page { size: 12px 18px }
+        body { font: 2px / 1 testfont }
+        section { display: grid; grid-template-columns: 1fr 1fr }
+        div { border: 1px solid }
+      </style>
+      <section>
+        <div>1</div>
+        <div>2</div>
+        <div>3</div>
+        <div>4</div>
+        <div>5</div>
+        <div>6</div>
+        <div>7a<br>7b<br>7c</div>
+        <div>8</div>
+        <div>9</div>
+        <div>10</div>
+      </section>
+    `)
+	section := gridBreakSection(t, pages[0])
+	wantFloat(t, "section height", boxHeight(section), 18)
+	d := expectChildren(t, section, 8)
+	for i, div := range d {
+		b := div.Base()
+		wantFloat(t, "border top", b.BorderTopWidth, 1)
+		wantFloat(t, "border left", b.BorderLeftWidth, 1)
+		wantFloat(t, "border right", b.BorderRightWidth, 1)
+		want := 1.0
+		if i >= 6 {
+			want = 0
+		}
+		wantFloat(t, "border bottom", b.BorderBottomWidth, want)
+	}
+	requireEqual(t, "left x", posX(d[0]), posX(d[2]), posX(d[4]), posX(d[6]), 0)
+	requireEqual(t, "right x", posX(d[1]), posX(d[3]), posX(d[5]), posX(d[7]), 6)
+	requireEqual(t, "row 1 y", posY(d[0]), posY(d[1]), 0)
+	requireEqual(t, "row 1 height", boxHeight(d[0]), boxHeight(d[1]), 2)
+	requireEqual(t, "row 1 width", boxWidth(d[0]), boxWidth(d[1]), 4)
+	requireEqual(t, "row 2 y", posY(d[2]), posY(d[3]), 4)
+	requireEqual(t, "row 2 height", boxHeight(d[2]), boxHeight(d[3]), 2)
+	requireEqual(t, "row 3 y", posY(d[4]), posY(d[5]), 8)
+	requireEqual(t, "row 3 height", boxHeight(d[4]), boxHeight(d[5]), 2)
+	requireEqual(t, "row 4 y", posY(d[6]), posY(d[7]), 12)
+	requireEqual(t, "row 4 height", boxHeight(d[6]), boxHeight(d[7]), 5)
+	lineTexts(t, d[6], "7a", "7b")
+	lineTexts(t, d[7], "8")
+
+	section = gridBreakSection(t, pages[1])
+	d = expectChildren(t, section, 4)
+	for i, div := range d {
+		b := div.Base()
+		wantFloat(t, "border bottom", b.BorderBottomWidth, 1)
+		wantFloat(t, "border left", b.BorderLeftWidth, 1)
+		wantFloat(t, "border right", b.BorderRightWidth, 1)
+		want := 1.0
+		if i < 2 {
+			want = 0
+		}
+		wantFloat(t, "border top", b.BorderTopWidth, want)
+	}
+	requireEqual(t, "left x", posX(d[0]), posX(d[2]), 0)
+	requireEqual(t, "right x", posX(d[1]), posX(d[3]), 6)
+	requireEqual(t, "row 1 y", posY(d[0]), posY(d[1]), 0)
+	requireEqual(t, "row 2 y", posY(d[2]), posY(d[3]), 3)
+	requireEqual(t, "heights", boxHeight(d[0]), boxHeight(d[1]), boxHeight(d[2]), boxHeight(d[3]), 2)
+	requireEqual(t, "widths", boxWidth(d[0]), boxWidth(d[1]), boxWidth(d[2]), boxWidth(d[3]), 4)
+	lineTexts(t, d[0], "7c")
+	expectChildren(t, d[1], 0)
 }
 
 func TestGridBreakMultiple(t *testing.T) {
 	noLogs(t)
-	t.Skip("pending: grid fragmentation")
+	pages := gridPages(t, 3, gridBreakStyle+`
+      <section>
+        <div>1</div>
+        <div>2</div>
+        <div>3</div>
+        <div>4</div>
+        <div>5</div>
+        <div>6</div>
+        <div>7a<br>7b<br>7c<br>7d<br>7e<br>7f<br>7g<br>7h</div>
+        <div>8</div>
+        <div>9</div>
+        <div>10</div>
+      </section>
+    `)
+	checkGridBreakFirstPage(t, pages[0])
+
+	section := gridBreakSection(t, pages[1])
+	wantFloat(t, "section height", boxHeight(section), 11)
+	d := expectChildren(t, section, 2)
+	wantFloat(t, "div 7 x", posX(d[0]), 0)
+	wantFloat(t, "div 8 x", posX(d[1]), 5)
+	requireEqual(t, "heights", boxHeight(d[0]), boxHeight(d[1]), 11)
+	lineTexts(t, d[0], "7c", "7d", "7e", "7f", "7g")
+	expectChildren(t, d[1], 0)
+
+	section = gridBreakSection(t, pages[2])
+	wantFloat(t, "section height", boxHeight(section), 4)
+	d = expectChildren(t, section, 4)
+	requireEqual(t, "left x", posX(d[0]), posX(d[2]), 0)
+	requireEqual(t, "right x", posX(d[1]), posX(d[3]), 5)
+	requireEqual(t, "row 1 y", posY(d[0]), posY(d[1]), 0)
+	requireEqual(t, "row 2 y", posY(d[2]), posY(d[3]), 2)
+	requireEqual(t, "heights", boxHeight(d[0]), boxHeight(d[1]), boxHeight(d[2]), boxHeight(d[3]), 2)
+	lineTexts(t, d[0], "7h")
+	expectChildren(t, d[1], 0)
 }
 
 func TestGridBreakSpan(t *testing.T) {
 	noLogs(t)
-	t.Skip("pending: grid fragmentation")
+	pages := gridPages(t, 2, gridBreakStyle+`
+      <section>
+        <div>1</div>
+        <div>2</div>
+        <div>3</div>
+        <div>4</div>
+        <div>5</div>
+        <div>6</div>
+        <div style="grid-row: span 3">7a<br>7b<br>7c<br>7d</div>
+        <div>8</div>
+        <div>9</div>
+        <div>10</div>
+        <div>11</div>
+        <div>12</div>
+      </section>
+    `)
+	section := gridBreakSection(t, pages[0])
+	wantFloat(t, "section height", boxHeight(section), 11)
+	d := expectChildren(t, section, 9)
+	requireEqual(t, "left x", posX(d[0]), posX(d[2]), posX(d[4]), posX(d[6]), 0)
+	requireEqual(t, "right x", posX(d[1]), posX(d[3]), posX(d[5]), posX(d[7]), 5)
+	requireEqual(t, "row 1 y", posY(d[0]), posY(d[1]), 0)
+	requireEqual(t, "row 1 height", boxHeight(d[0]), boxHeight(d[1]), 2)
+	requireEqual(t, "row 2 y", posY(d[2]), posY(d[3]), 2)
+	requireEqual(t, "row 2 height", boxHeight(d[2]), boxHeight(d[3]), 2)
+	requireEqual(t, "row 3 y", posY(d[4]), posY(d[5]), 4)
+	requireEqual(t, "row 3 height", boxHeight(d[4]), boxHeight(d[5]), 2)
+	requireEqual(t, "row 4 y", posY(d[6]), posY(d[7]), 6)
+	wantFloat(t, "div 7 height", boxHeight(d[6]), 5)
+	wantClose(t, "div 8 height", boxHeight(d[7]), 8.0/3)
+	wantClose(t, "div 9 height", boxHeight(d[8]), 7.0/3)
+	lineTexts(t, d[6], "7a", "7b")
+	lineTexts(t, d[7], "8")
+	lineTexts(t, d[8], "9")
+	div8 := d[7]
+
+	section = gridBreakSection(t, pages[1])
+	wantClose(t, "section height", boxHeight(section), 6)
+	e := expectChildren(t, section, 5)
+	div7, div9, div10, div11, div12 := e[0], e[1], e[2], e[3], e[4]
+	wantFloat(t, "div 7 x", posX(div7), 0)
+	wantFloat(t, "div 8 x", posX(div8), 5)
+	wantFloat(t, "div 7 height", boxHeight(div7), 4)
+	lineTexts(t, div7, "7c", "7d")
+	expectChildren(t, div9, 0)
+	wantFloat(t, "div 10 x", posX(div10), 5)
+	wantClose(t, "div 10 y", posY(div10), 4.0/3)
+	lineTexts(t, div10, "10")
+	wantFloat(t, "div 11 x", posX(div11), 0)
+	wantFloat(t, "div 12 x", posX(div12), 5)
+	requireEqual(t, "div 11 and 12 y", posY(div11), posY(div12))
+	wantClose(t, "div 11 y", posY(div11), 4)
+	lineTexts(t, div11, "11")
+	lineTexts(t, div12, "12")
+}
+
+// checkGridBreakAvoid checks the pages of the item avoid tests.
+func checkGridBreakAvoid(t *testing.T, pages []*boxes.PageBox) {
+	t.Helper()
+	section := gridBreakSection(t, pages[0])
+	wantFloat(t, "section height", boxHeight(section), 11)
+	d := expectChildren(t, section, 6)
+	requireEqual(t, "left x", posX(d[0]), posX(d[2]), posX(d[4]), 0)
+	requireEqual(t, "right x", posX(d[1]), posX(d[3]), posX(d[5]), 5)
+	requireEqual(t, "row 1 y", posY(d[0]), posY(d[1]), 0)
+	requireEqual(t, "row 1 height", boxHeight(d[0]), boxHeight(d[1]), 2)
+	requireEqual(t, "row 2 y", posY(d[2]), posY(d[3]), 2)
+	requireEqual(t, "row 2 height", boxHeight(d[2]), boxHeight(d[3]), 2)
+	requireEqual(t, "row 3 y", posY(d[4]), posY(d[5]), 4)
+	requireEqual(t, "row 3 height", boxHeight(d[4]), boxHeight(d[5]), 2)
+
+	section = gridBreakSection(t, pages[1])
+	wantFloat(t, "section height", boxHeight(section), 8)
+	d = expectChildren(t, section, 4)
+	requireEqual(t, "left x", posX(d[0]), posX(d[2]), 0)
+	requireEqual(t, "right x", posX(d[1]), posX(d[3]), 5)
+	requireEqual(t, "row 1 y", posY(d[0]), posY(d[1]), 0)
+	requireEqual(t, "row 2 y", posY(d[2]), posY(d[3]), 6)
+	requireEqual(t, "row 1 height", boxHeight(d[0]), boxHeight(d[1]), 6)
+	requireEqual(t, "row 2 height", boxHeight(d[2]), boxHeight(d[3]), 2)
+	expectChildren(t, d[0], 3)
+	expectChildren(t, d[1], 1)
 }
 
 func TestGridBreakItemAvoid(t *testing.T) {
 	noLogs(t)
-	t.Skip("pending: grid fragmentation")
+	pages := gridPages(t, 2, gridBreakStyle+`
+      <section>
+        <div>1</div>
+        <div>2</div>
+        <div>3</div>
+        <div>4</div>
+        <div>5</div>
+        <div>6</div>
+        <div>7a<br>7b<br>7c</div>
+        <div style="break-inside: avoid">8</div>
+        <div>9</div>
+        <div>10</div>
+      </section>
+    `)
+	checkGridBreakAvoid(t, pages)
 }
 
 func TestGridBreakItemAvoidAuto(t *testing.T) {
 	noLogs(t)
-	t.Skip("pending: grid fragmentation")
+	pages := gridPages(t, 2, gridBreakStyle+`
+      <section>
+        <div>1</div>
+        <div>2</div>
+        <div>3</div>
+        <div>4</div>
+        <div>5</div>
+        <div>6</div>
+        <div style="break-inside: avoid">7a<br>7b<br>7c</div>
+        <div style="break-inside: auto">8</div>
+        <div>9</div>
+        <div>10</div>
+      </section>
+    `)
+	checkGridBreakAvoid(t, pages)
 }
 
 func TestGridBreakContainer(t *testing.T) {
 	noLogs(t)
-	t.Skip("pending: grid fragmentation")
+	pages := gridPages(t, 2, gridBreakStyle+`
+      <p>1<br>2<br>3<br>4</p>
+      <section style="break-inside: avoid">
+        <div>5</div>
+        <div>6</div>
+        <div>7</div>
+        <div>8</div>
+        <div>9</div>
+        <div>10</div>
+      </section>
+    `)
+	p := gridBreakSection(t, pages[0])
+	expectChildren(t, p, 4)
+	section := gridBreakSection(t, pages[1])
+	expectChildren(t, section, 6)
 }
 
 func TestGridBottomPage(t *testing.T) {
 	noLogs(t)
-	t.Skip("pending: grid fragmentation")
+	pages := gridPages(t, 2, `
+      <style>
+        @page { size: 10px }
+        body { font: 2px / 1 testfont }
+        section { display: grid; grid-template-columns: 1fr 1fr }
+      </style>
+      <div style="height: 9px"></div>
+      <section>
+        <div>1</div>
+        <div>2</div>
+      </section>
+    `)
+	gridBreakSection(t, pages[0])
+	gridBreakSection(t, pages[1])
 }
 
 func TestGridInGrid(t *testing.T) {
 	noLogs(t)
-	t.Skip("pending: grid fragmentation")
+	pages := gridPages(t, 2, `
+      <style>
+        @page { size: 10px }
+        body { font: 2px / 1 testfont }
+        section { display: grid; grid-template-columns: 1fr 1fr }
+      </style>
+      <div style="height: 7px"></div>
+      <section>
+        <section>
+          <div>1 2</div>
+          <div>3 4</div>
+        </section>
+        <section>
+          <div>5 6</div>
+          <div>7 8</div>
+        </section>
+      </section>
+    `)
+	_, body := pageBody(t, pages[0])
+	top := expectChildren(t, body, 2)
+	subsections := expectChildren(t, top[1], 2)
+	for i, want := range [][2]string{{"1", "3"}, {"5", "7"}} {
+		items := expectChildren(t, subsections[i], 2)
+		for j, item := range items {
+			if got := textAt(t, item, 0, 0); got != want[j] {
+				t.Fatalf("page 1 item %d.%d = %q, want %q", i, j, got, want[j])
+			}
+		}
+	}
+
+	section := gridBreakSection(t, pages[1])
+	subsections = expectChildren(t, section, 2)
+	for i, want := range [][2]string{{"2", "4"}, {"6", "8"}} {
+		items := expectChildren(t, subsections[i], 2)
+		for j, item := range items {
+			if got := textAt(t, item, 0, 0); got != want[j] {
+				t.Fatalf("page 2 item %d.%d = %q, want %q", i, j, got, want[j])
+			}
+		}
+	}
 }
 
 func TestGridInFlexAfterFullHeight(t *testing.T) {
 	noLogs(t)
-	t.Skip("pending: grid fragmentation")
+	pages := gridPages(t, 2, `
+      <style>
+        @page { size: 10px }
+      </style>
+      <div style="height: 15px"></div>
+      <div style="display: flex; flex-direction: column">
+        <div style="display: grid">
+          <div></div>
+        </div>
+      </div>
+    `)
+	div := gridBreakSection(t, pages[0])
+	expectChildren(t, div, 0)
+
+	flex := gridBreakSection(t, pages[1])
+	grid := expectChildren(t, flex, 1)[0]
+	item := expectChildren(t, grid, 1)[0]
+	expectChildren(t, item, 0)
 }
 
 func TestGridInColumns(t *testing.T) {
