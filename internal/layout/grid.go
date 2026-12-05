@@ -1773,7 +1773,7 @@ func (g *gridFragment) run() BlockResult {
 			c = styledCopy(c, map[props.PropID]props.Value{props.PropHeight: props.Px(size)})
 		}
 
-		parent := gridAnonymousBlock(g.containing, g.containing)
+		parent := gridAnonymousBlock(box, g.containing)
 		parent.Base().PositionX = c.Base().PositionX
 		parent.Base().PositionY = c.Base().PositionY
 		parent.Base().Width = units.F(width)

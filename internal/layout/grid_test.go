@@ -1339,3 +1339,14 @@ func TestGridAlignContentCenter(t *testing.T) {
 	wantFloat(t, "second row y", posY(children[1])-posY(article), 45)
 	wantFloat(t, "second row height", boxHeight(children[1]), 30)
 }
+
+func TestGridItemsInheritTheGridDirection(t *testing.T) {
+	_, article := gridPage(t, `
+      <style>@page { size: 200px }</style>
+      <article style="display: grid; direction: rtl; width: 100px; grid-template-columns: 100px">
+        <div style="width: 10px; margin: 0 5px; justify-self: start; height: 5px"></div>
+      </article>
+    `)
+	div := expectChildren(t, article, 1)[0]
+	wantFloat(t, "item x", posX(div)-posX(article), 80)
+}
