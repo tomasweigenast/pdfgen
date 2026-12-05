@@ -99,7 +99,7 @@ func validateFlexGrowShrink(token syntax.Node) props.Value {
 
 func validateOrder(token syntax.Node) props.Value {
 	if n, ok := tk.GetNumber(token, true, true); ok {
-		return props.Integer(int(n.Value))
+		return props.Integer(tk.Int(n.Value))
 	}
 	return nil
 }

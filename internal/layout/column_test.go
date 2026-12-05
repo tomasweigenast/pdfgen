@@ -1067,3 +1067,25 @@ func TestColumnsFirstLetter(t *testing.T) {
 		t.Fatalf("column children are %q and %q, want h1", h1.Base().ElementTag, h2.Base().ElementTag)
 	}
 }
+
+// A column count beyond the range of int is as large as possible on every
+// platform: the columns are almost empty, one word in each.
+func TestColumnCountBeyondTheIntegerRange(t *testing.T) {
+	for _, count := range []string{"99999999999999999999", "calc(1e300)"} {
+		t.Run(count, func(t *testing.T) {
+			pages := paginate(t, fmt.Sprintf(`
+      <style>
+        div { column-count: %s; column-gap: 0 }
+        body { margin: 0; font-family: testfont }
+        @page { margin: 0; size: 400px 1000px }
+      </style>
+      <div>Ipsum dolor sit amet</div>
+    `, count))
+			wantPages(t, pages, 1)
+			_, columns := columnsOf(t, pages[0])
+			if len(columns) != 4 {
+				t.Fatalf("got %d columns, want 4", len(columns))
+			}
+		})
+	}
+}

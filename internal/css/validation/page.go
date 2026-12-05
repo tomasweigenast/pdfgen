@@ -117,7 +117,7 @@ func validateMarks(tokens []syntax.Node, _ string) (props.Value, error) {
 
 func validateOrphansWidows(token syntax.Node) props.Value {
 	if n, ok := tk.GetNumber(token, false, true); ok && n.Value >= 1 {
-		return props.Integer(int(n.Value))
+		return props.Integer(tk.Int(n.Value))
 	}
 	return nil
 }
@@ -135,7 +135,7 @@ func validateColumnWidth(token syntax.Node) props.Value {
 func validateColumnCount(token syntax.Node) props.Value {
 	if n, ok := tk.GetNumber(token, false, true); ok {
 		if n.Value >= 1 {
-			return props.IntOrKeyword{N: int(n.Value)}
+			return props.IntOrKeyword{N: tk.Int(n.Value)}
 		}
 		return nil
 	}

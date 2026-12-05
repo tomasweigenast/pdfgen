@@ -193,7 +193,7 @@ func validateGridTemplate(tokens []syntax.Node, _ string) (props.Value, error) {
 			if n.Value < 1 {
 				return nil, nil
 			}
-			repeat.Count = int(n.Value)
+			repeat.Count = tk.Int(n.Value)
 		} else if k := tk.GetKeyword(count); k == "auto-fill" || k == "auto-fit" {
 			if includesAutoRepeat {
 				return nil, nil
@@ -381,7 +381,7 @@ func validateGridLine(tokens []syntax.Node, _ string) (props.Value, error) {
 			return props.GridLine{Ident: tk.GetCustomIdent(token)}, nil
 		}
 		if n, ok := tk.GetNumber(token, true, true); ok && n.Value != 0 {
-			return props.GridLine{N: int(n.Value)}, nil
+			return props.GridLine{N: tk.Int(n.Value)}, nil
 		}
 		return nil, nil
 	}
@@ -404,7 +404,7 @@ func validateGridLine(tokens []syntax.Node, _ string) (props.Value, error) {
 			}
 		} else if n, ok := tk.GetNumber(token, true, true); ok {
 			if n.Value != 0 && number == 0 {
-				number = int(n.Value)
+				number = tk.Int(n.Value)
 				continue
 			}
 		}

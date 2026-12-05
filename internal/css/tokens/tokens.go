@@ -128,6 +128,21 @@ func GetNumber(token syntax.Node, negative, integer bool) (props.Dimension, bool
 	return props.Dimension{}, false
 }
 
+// Int converts the value of an <integer> to an int. Values beyond the range
+// of int saturate and NaN gives 0: Go leaves the conversion of such floats to
+// the platform.
+func Int(v float64) int {
+	switch {
+	case math.IsNaN(v):
+		return 0
+	case v >= math.MaxInt:
+		return math.MaxInt
+	case v <= math.MinInt:
+		return math.MinInt
+	}
+	return int(v)
+}
+
 // GetPercentage parses a <percentage>.
 func GetPercentage(token syntax.Node, negative bool) (props.Dimension, bool) {
 	if CheckMath(token) {
