@@ -1054,6 +1054,31 @@ func TestGridBorderSplit(t *testing.T) {
 	wantFloat(t, "section height", boxHeight(section), 2)
 }
 
+func TestGridCloneKeepsTopDecorationOnContinuation(t *testing.T) {
+	noLogs(t)
+	pages := paginate(t, `
+      <style>
+        @page { size: 100px; margin: 0 }
+      </style>
+      <article style="display: grid; grid-template-columns: 50px; border-top: 5px solid;
+                      padding-top: 7px; margin-top: 3px; border-bottom: 2px solid;
+                      padding-bottom: 4px; box-decoration-break: clone">
+        <div style="height: 40px">a</div>
+        <div style="height: 40px">b</div>
+        <div style="height: 40px">c</div>
+        <div style="height: 40px">d</div>
+      </article>
+    `)
+	if len(pages) != 2 {
+		t.Fatalf("pages = %d, want 2", len(pages))
+	}
+	_, body := pageBody(t, pages[1])
+	article := expectChildren(t, body, 1)[0]
+	wantFloat(t, "article margin top", article.Base().MarginTop.V, 3)
+	wantFloat(t, "article border top", article.Base().BorderTopWidth, 5)
+	wantFloat(t, "article padding top", article.Base().PaddingTop, 7)
+}
+
 func TestGridMargin(t *testing.T) {
 	noLogs(t)
 	_, article := gridPage(t, `
