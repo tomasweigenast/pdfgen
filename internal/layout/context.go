@@ -40,6 +40,7 @@ type Context struct {
 	InColumn      bool
 
 	lineResume      map[boxes.Box]ResumeAt
+	tables          map[*boxes.TableBox]tableWidths
 	bfcStack        []*bfcFrame
 	bfcFrames       map[boxes.Box]*bfcFrame
 	brokenOutOfFlow []brokenOutOfFlow
@@ -64,6 +65,7 @@ func NewContext(builder *boxes.Builder) *Context {
 		StringSet:       make(map[string]map[int][]string),
 		RunningElements: make(map[string]map[int][]boxes.Box),
 		bfcFrames:       make(map[boxes.Box]*bfcFrame),
+		tables:          make(map[*boxes.TableBox]tableWidths),
 	}
 	if builder == nil || builder.StyleFor == nil {
 		ctx.err = errors.New("layout requires a builder with computed styles")

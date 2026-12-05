@@ -3,6 +3,7 @@ package layout_test
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/tomasweigenast/pdfgen/internal/boxes"
 	"github.com/tomasweigenast/pdfgen/internal/testutil"
@@ -1915,6 +1916,36 @@ func TestLayoutTableAutoPercentagesNearRoundingLimit(t *testing.T) {
 	}
 	if d := cells[1].Base().Width.V - 70; d >= 0.1 || d <= -0.1 {
 		t.Errorf("second cell width = %g, want about 70", cells[1].Base().Width.V)
+	}
+}
+
+// nestedTablesSource returns a document with tables nested depth times, each
+// one in the only cell of the table around it.
+func nestedTablesSource(depth int) string {
+	var b strings.Builder
+	for range depth {
+		b.WriteString("<table><tr><td>")
+	}
+	b.WriteString("a")
+	for range depth {
+		b.WriteString("</td></tr></table>")
+	}
+	return b.String()
+}
+
+func TestLayoutNestedTablesStayFast(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	start := time.Now()
+	boxtest.RenderPages(t, nestedTablesSource(18))
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Errorf("laying out 18 nested tables took %v, want under 1s", elapsed)
+	}
+}
+
+func BenchmarkLayoutNestedTablesDepth12(b *testing.B) {
+	source := nestedTablesSource(12)
+	for range b.N {
+		boxtest.RenderPages(b, source)
 	}
 }
 

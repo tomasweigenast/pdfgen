@@ -157,11 +157,26 @@ func tableWrapperPreferredWidth(ctx *Context, wrapper boxes.Box, outer, minimum 
 	}
 }
 
-// tableWidthsOf computes the intrinsic widths of the table wrapped by a
-// table wrapper, its columns and the distribution of spacing (css-tables-3
-// §3 and §4, dbaron's intrinsic table algorithm).
+// tableWidthsOf returns the intrinsic widths of the table wrapped by a table
+// wrapper. They are computed once per table and layout, since measuring a
+// nested table depends on measuring the tables inside its cells.
 func tableWidthsOf(ctx *Context, wrapper boxes.Box) tableWidths {
 	table := boxes.GetWrappedTable(wrapper).TableBase()
+	if widths, ok := ctx.tables[table]; ok {
+		return widths
+	}
+	widths := computeTableWidths(ctx, wrapper, table)
+	if ctx.tables == nil {
+		ctx.tables = make(map[*boxes.TableBox]tableWidths)
+	}
+	ctx.tables[table] = widths
+	return widths
+}
+
+// computeTableWidths computes the intrinsic widths of a table, its columns and
+// the distribution of spacing (css-tables-3 §3 and §4, dbaron's intrinsic table
+// algorithm).
+func computeTableWidths(ctx *Context, wrapper boxes.Box, table *boxes.TableBox) tableWidths {
 	grid, gridWidth := tableGridOf(table)
 	gridHeight := len(grid)
 
