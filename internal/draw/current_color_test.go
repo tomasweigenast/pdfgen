@@ -53,7 +53,6 @@ func TestCurrentColorInheritedOutline(t *testing.T) {
 }
 
 func TestCurrentColorCollapsedBorder(t *testing.T) {
-	t.Skip("not supported: tables")
 	testutil.AssertPixels(t, `
 		GG
 		GG
