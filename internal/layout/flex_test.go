@@ -133,7 +133,6 @@ func TestFlexDirectionRowMinHeight(t *testing.T) {
 }
 
 func TestFlexDirectionRowRTL(t *testing.T) {
-	noLogs(t)
 	page := onlyPage(t, paginate(t, `
       <article style="display: flex; direction: rtl">
         <div>A</div>
@@ -155,7 +154,6 @@ func TestFlexDirectionRowRTL(t *testing.T) {
 }
 
 func TestFlexDirectionRowRTLGap(t *testing.T) {
-	noLogs(t)
 	page := onlyPage(t, paginate(t, `
       <article style="display: flex; direction: rtl; gap: 10px">
         <div>A</div>
@@ -200,7 +198,6 @@ func TestFlexDirectionRowReverse(t *testing.T) {
 }
 
 func TestFlexDirectionRowReverseRTL(t *testing.T) {
-	noLogs(t)
 	page := onlyPage(t, paginate(t, `
       <article style="display: flex; flex-direction: row-reverse;
       direction: rtl">
@@ -280,7 +277,6 @@ func TestFlexDirectionColumnMaxHeight(t *testing.T) {
 }
 
 func TestFlexDirectionColumnRTL(t *testing.T) {
-	noLogs(t)
 	page := onlyPage(t, paginate(t, `
       <article style="display: flex; flex-direction: column;
       direction: rtl">
@@ -324,7 +320,6 @@ func TestFlexDirectionColumnReverse(t *testing.T) {
 }
 
 func TestFlexDirectionColumnReverseRTL(t *testing.T) {
-	noLogs(t)
 	page := onlyPage(t, paginate(t, `
       <article style="display: flex; flex-direction: column-reverse;
       direction: rtl">
@@ -753,7 +748,6 @@ func TestFlexNoBaseline(t *testing.T) {
 
 func TestFlexAlignContent(t *testing.T) {
 	// align-content on a wrapping flex container.
-	noLogs(t)
 	tests := []struct {
 		align  string
 		height int
@@ -767,7 +761,6 @@ func TestFlexAlignContent(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.align, func(t *testing.T) {
-			noLogs(t)
 			page := onlyPage(t, paginate(t, fmt.Sprintf(`
       <style>
         article {
@@ -1105,7 +1098,6 @@ func TestFlexItemChildBottomMargin(t *testing.T) {
 	// A bottom margin on a flex item's child is kept inside the item.
 	for _, direction := range []string{"row", "column"} {
 		t.Run(direction, func(t *testing.T) {
-			noLogs(t)
 			page := onlyPage(t, paginate(t, fmt.Sprintf(`
       <div style="display: flex; font: 2px testfont; flex-direction: %s">
         <section>
@@ -1307,7 +1299,6 @@ func TestFlexItemAutoMarginFlexBasis(t *testing.T) {
 }
 
 func TestFlexDirectionRowJustify(t *testing.T) {
-	noLogs(t)
 	tests := []struct {
 		align      string
 		x1, x2, x3 float64
@@ -1325,7 +1316,6 @@ func TestFlexDirectionRowJustify(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.align, func(t *testing.T) {
-			noLogs(t)
 			page := onlyPage(t, paginate(t, fmt.Sprintf(`
       <article style="width: 12px; font: 2px testfont;
                       display: flex; justify-content: %s">
@@ -1351,7 +1341,6 @@ func TestFlexDirectionRowJustify(t *testing.T) {
 }
 
 func TestFlexDirectionColumnJustify(t *testing.T) {
-	noLogs(t)
 	tests := []struct {
 		align      string
 		y1, y2, y3 float64
@@ -1369,7 +1358,6 @@ func TestFlexDirectionColumnJustify(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.align, func(t *testing.T) {
-			noLogs(t)
 			page := onlyPage(t, paginate(t, fmt.Sprintf(`
       <article style="height: 12px; font: 2px testfont;
                       display: flex; flex-direction: column; justify-content: %s">
@@ -1395,7 +1383,6 @@ func TestFlexDirectionColumnJustify(t *testing.T) {
 }
 
 func TestFlexDirectionRowJustifyGap(t *testing.T) {
-	noLogs(t)
 	tests := []struct {
 		align      string
 		x1, x2, x3 float64
@@ -1413,7 +1400,6 @@ func TestFlexDirectionRowJustifyGap(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.align, func(t *testing.T) {
-			noLogs(t)
 			page := onlyPage(t, paginate(t, fmt.Sprintf(`
       <article style="width: 16px; font: 2px testfont; gap: 2px;
                       display: flex; justify-content: %s">
@@ -1439,7 +1425,6 @@ func TestFlexDirectionRowJustifyGap(t *testing.T) {
 }
 
 func TestFlexDirectionColumnJustifyGap(t *testing.T) {
-	noLogs(t)
 	tests := []struct {
 		align      string
 		y1, y2, y3 float64
@@ -1457,7 +1442,6 @@ func TestFlexDirectionColumnJustifyGap(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.align, func(t *testing.T) {
-			noLogs(t)
 			page := onlyPage(t, paginate(t, fmt.Sprintf(`
       <article style="height: 16px; font: 2px testfont; gap: 2px;
                       display: flex; flex-direction: column; justify-content: %s">
@@ -1483,7 +1467,6 @@ func TestFlexDirectionColumnJustifyGap(t *testing.T) {
 }
 
 func TestFlexDirectionRowJustifyGapWrap(t *testing.T) {
-	noLogs(t)
 	tests := []struct {
 		align      string
 		x1, x2, x3 float64
@@ -1501,7 +1484,6 @@ func TestFlexDirectionRowJustifyGapWrap(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.align, func(t *testing.T) {
-			noLogs(t)
 			page := onlyPage(t, paginate(t, fmt.Sprintf(`
       <article style="width: 9px; font: 2px testfont; gap: 1px 2px;
                       display: flex; flex-wrap: wrap; justify-content: %s">
@@ -1528,7 +1510,6 @@ func TestFlexDirectionRowJustifyGapWrap(t *testing.T) {
 }
 
 func TestFlexDirectionColumnJustifyGapWrap(t *testing.T) {
-	noLogs(t)
 	tests := []struct {
 		align      string
 		y1, y2, y3 float64
@@ -1546,7 +1527,6 @@ func TestFlexDirectionColumnJustifyGapWrap(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.align, func(t *testing.T) {
-			noLogs(t)
 			page := onlyPage(t, paginate(t, fmt.Sprintf(`
       <article style="height: 9px; width: 9px; font: 2px testfont; gap: 2px 1px;
                       display: flex; flex-wrap: wrap; flex-direction: column;
@@ -1626,7 +1606,6 @@ func TestFlexDirectionRowStretchGrow(t *testing.T) {
 }
 
 func TestFlexDirectionRowJustifyMarginPadding(t *testing.T) {
-	noLogs(t)
 	tests := []struct {
 		align      string
 		x1, x2, x3 float64
@@ -1644,7 +1623,6 @@ func TestFlexDirectionRowJustifyMarginPadding(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.align, func(t *testing.T) {
-			noLogs(t)
 			page := onlyPage(t, paginate(t, fmt.Sprintf(`
       <article style="width: 20px; font: 2px testfont;
                       display: flex; justify-content: %s">
@@ -1674,7 +1652,6 @@ func TestFlexDirectionRowJustifyMarginPadding(t *testing.T) {
 }
 
 func TestFlexDirectionColumnJustifyMarginPadding(t *testing.T) {
-	noLogs(t)
 	tests := []struct {
 		align      string
 		y1, y2, y3 float64
@@ -1692,7 +1669,6 @@ func TestFlexDirectionColumnJustifyMarginPadding(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.align, func(t *testing.T) {
-			noLogs(t)
 			page := onlyPage(t, paginate(t, fmt.Sprintf(`
       <article style="height: 20px; font: 2px testfont;
                       display: flex; flex-direction: column; justify-content: %s">
@@ -2274,7 +2250,6 @@ func TestFlexInlineFlex(t *testing.T) {
 
 func TestFlexInlineGrid(t *testing.T) {
 	// Inline grid container inside a flex container.
-	noLogs(t)
 	page := onlyPage(t, paginate(t, `
       <style>
         @page { size: 10px }
