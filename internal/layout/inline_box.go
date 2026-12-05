@@ -361,7 +361,7 @@ func splitInlineBox(ctx *Context, box boxes.Parent, containing boxes.Box, o inli
 	b := box.Base()
 	// The maximum can come from the width of a text that was measured and
 	// then added to a position, which may lose the last bits of precision
-	// (PEP 485 relative tolerance of 1e-9): an exact fit must not wrap.
+	// (a relative tolerance of 1e-9 absorbs it): an exact fit must not wrap.
 	o.MaxX *= 1 + 1e-9
 
 	isStart := o.SkipStack == nil
