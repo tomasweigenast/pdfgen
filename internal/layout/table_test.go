@@ -1994,3 +1994,497 @@ func TestTableVerticalAlignFloat(t *testing.T) {
 	expectFloat(t, "row 4 bottom float x", boxes.ChildrenOf(td[1])[0].Base().PositionX, 80)
 	expectFloat(t, "row 4 bottom float y", boxes.ChildrenOf(td[1])[0].Base().PositionY, 300+(100-20))
 }
+
+func TestTableRowHeight2(t *testing.T) {
+	// A cell box cannot extend beyond the last row box of a table.
+	testutil.AssertNoLogs(t)
+	boxtest.RenderPages(t, `
+      <table style="border-spacing: 0">
+        <tr style="height: 10px">
+          <td rowspan=5></td>
+          <td></td>
+        </tr>
+        <tr style="height: 10px">
+          <td></td>
+        </tr>
+      </table>
+    `)
+}
+
+func TestTableRowHeight3(t *testing.T) {
+	// Regression test for #937.
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <table style="border-spacing: 0; font-family: testfont;
+                    line-height: 20px">
+        <tr><td>Table</td><td rowspan="2"></td></tr>
+        <tr></tr>
+      </table>
+    `)
+	_, table := tableIn(t, bodyOf(t, pages[0]))
+	expectFloat(t, "table height", table.Base().Height.V, 20)
+	rowGroup := onlyChild(t, table)
+	expectFloat(t, "row group height", rowGroup.Base().Height.V, 20)
+	rows := boxes.ChildrenOf(rowGroup)
+	expectFloat(t, "first row height", rows[0].Base().Height.V, 20)
+	expectFloat(t, "second row height", rows[1].Base().Height.V, 0)
+}
+
+func TestTableRowHeight4(t *testing.T) {
+	// A row cannot be shorter than the border-height of its tallest cell.
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <table style="border-spacing: 0;">
+        <tr style="height: 4px;">
+          <td style="border: 1px solid; padding: 5px;"></td>
+        </tr>
+      </table>
+    `)
+	_, table := tableIn(t, bodyOf(t, pages[0]))
+	expectFloat(t, "row group height", onlyChild(t, table).Base().Height.V, 12)
+}
+
+func TestTableCaptionMarginTop(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <style>
+        table { margin: 20px; }
+        caption, h1, h2 { margin: 20px; height: 10px }
+        td { height: 10px }
+      </style>
+      <h1></h1>
+      <table>
+        <caption></caption>
+        <tr>
+          <td></td>
+        </tr>
+      </table>
+      <h2></h2>
+    `)
+	body := bodyOf(t, pages[0])
+	kids := boxes.ChildrenOf(body)
+	if len(kids) != 3 {
+		t.Fatalf("body has %d children, want 3", len(kids))
+	}
+	h1, wrapper, h2 := kids[0], kids[1], kids[2]
+	captionAndTable := boxes.ChildrenOf(wrapper)
+	caption, table := captionAndTable[0], captionAndTable[1]
+	tbody := onlyChild(t, table)
+	expectPoint(t, "h1 content box", h1, 20, 20)
+	expectPoint(t, "wrapper content box", wrapper, 20, 50)
+	expectPoint(t, "caption content box", caption, 40, 70)
+	expectPoint(t, "tbody content box", tbody, 20, 100)
+	expectPoint(t, "h2 content box", h2, 20, 130)
+}
+
+func TestTableCaptionMarginBottom(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <style>
+        table { margin: 20px; }
+        caption, h1, h2 { margin: 20px; height: 10px; caption-side: bottom }
+        td { height: 10px }
+      </style>
+      <h1></h1>
+      <table>
+        <caption></caption>
+        <tr>
+          <td></td>
+        </tr>
+      </table>
+      <h2></h2>
+    `)
+	body := bodyOf(t, pages[0])
+	kids := boxes.ChildrenOf(body)
+	if len(kids) != 3 {
+		t.Fatalf("body has %d children, want 3", len(kids))
+	}
+	h1, wrapper, h2 := kids[0], kids[1], kids[2]
+	tableAndCaption := boxes.ChildrenOf(wrapper)
+	table, caption := tableAndCaption[0], tableAndCaption[1]
+	tbody := onlyChild(t, table)
+	expectPoint(t, "h1 content box", h1, 20, 20)
+	expectPoint(t, "wrapper content box", wrapper, 20, 50)
+	expectPoint(t, "tbody content box", tbody, 20, 50)
+	expectPoint(t, "caption content box", caption, 40, 80)
+	expectPoint(t, "h2 content box", h2, 20, 130)
+}
+
+// expectPoint fails the test when the content box of a box is not at (x, y).
+func expectPoint(t testing.TB, name string, box boxes.Box, x, y float64) {
+	t.Helper()
+	expectFloat(t, name+" x", box.Base().ContentBoxX(), x)
+	expectFloat(t, name+" y", box.Base().ContentBoxY(), y)
+}
+
+func TestTableBadIntTdThSpan(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <table>
+        <tr>
+          <td colspan="bad"></td>
+          <td rowspan="23.4"></td>
+        </tr>
+        <tr>
+          <th colspan="x" rowspan="-2"></th>
+          <th></th>
+        </tr>
+      </table>
+    `)
+	_, table := tableIn(t, bodyOf(t, pages[0]))
+	rows := rowsOf(t, table)
+	row1, row2 := boxes.ChildrenOf(rows[0]), boxes.ChildrenOf(rows[1])
+	td1, td2 := row1[0].(*boxes.TableCellBox), row1[1].(*boxes.TableCellBox)
+	// colspan="bad" falls back to 1.
+	if td1.ColSpan != 1 {
+		t.Errorf("colspan = %d, want 1", td1.ColSpan)
+	}
+	expectFloat(t, "first cell width", td1.Width.V, td2.Width.V)
+	// rowspan="23.4" is read as 23, then clamped to the rows of the group.
+	if td2.RowSpan != 2 {
+		t.Errorf("rowspan = %d, want 2", td2.RowSpan)
+	}
+	th1 := row2[0].(*boxes.TableCellBox)
+	if th1.ColSpan != 1 {
+		t.Errorf("colspan of th = %d, want 1", th1.ColSpan)
+	}
+	expectFloat(t, "second row first cell width", th1.Width.V, row2[1].Base().Width.V)
+}
+
+func TestTableBadIntColSpan(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <table>
+        <colgroup>
+          <col span="bad" style="width:25px" />
+        </colgroup>
+        <tr>
+          <td>a</td>
+          <td>a</td>
+        </tr>
+      </table>
+    `)
+	_, table := tableIn(t, bodyOf(t, pages[0]))
+	cells := cellsOfRow(t, table)
+	expectFloat(t, "first cell width", cells[0].Base().Width.V, 25)
+}
+
+func TestTableBadIntColgroupSpan(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <table>
+        <colgroup span="bad" style="width:25px">
+          <col />
+        </colgroup>
+        <tr>
+          <td>a</td>
+          <td>a</td>
+        </tr>
+      </table>
+    `)
+	_, table := tableIn(t, bodyOf(t, pages[0]))
+	cells := cellsOfRow(t, table)
+	expectFloat(t, "first cell width", cells[0].Base().Width.V, 25)
+}
+
+func TestTableIntWithTrailingTextTdThSpan(t *testing.T) {
+	// Browsers ignore text after digits in HTML integer attributes.
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <table>
+        <tr>
+          <td colspan="100%">a</td>
+        </tr>
+        <tr>
+          <td rowspan="2px">a</td>
+          <td>a</td>
+        </tr>
+        <tr>
+          <td>a</td>
+        </tr>
+      </table>
+    `)
+	_, table := tableIn(t, bodyOf(t, pages[0]))
+	rows := rowsOf(t, table)
+	td1 := boxes.ChildrenOf(rows[0])[0].(*boxes.TableCellBox)
+	if td1.ColSpan != 100 {
+		t.Errorf("colspan = %d, want 100", td1.ColSpan)
+	}
+	td2 := boxes.ChildrenOf(rows[1])[0].(*boxes.TableCellBox)
+	if td2.RowSpan != 2 {
+		t.Errorf("rowspan = %d, want 2", td2.RowSpan)
+	}
+}
+
+func TestTableIntWithTrailingTextColSpan(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <table>
+        <colgroup>
+          <col span="2px" style="width:25px" />
+        </colgroup>
+        <tr>
+          <td>a</td>
+          <td>a</td>
+        </tr>
+      </table>
+    `)
+	_, table := tableIn(t, bodyOf(t, pages[0]))
+	cells := cellsOfRow(t, table)
+	// The span applies the width to both columns.
+	expectFloat(t, "first cell width", cells[0].Base().Width.V, 25)
+	expectFloat(t, "second cell width", cells[1].Base().Width.V, 25)
+}
+
+func TestTableColspanRoundingError(t *testing.T) {
+	// Regression test for #2842.
+	testutil.AssertNoLogs(t)
+	boxtest.RenderPages(t, `
+      <table style="width:136.66666666666487px">
+        <tr>
+          <th style="width:40%"></th>
+          <th colspan="2"><div style="width:82px"></span></th>
+        </tr>
+        <tr>
+          <th style="width:40%"></th>
+          <th><div style="width:12px"></div></th>
+          <th><span style="display:inline-block;width:8px"></span><span
+                    style="display:inline-block;width:8px"></span></th>
+        </tr>
+      </table>
+    `)
+}
+
+func TestTableDifferentDisplay(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	boxtest.RenderPages(t, `
+      <table style="font-size: 1px">
+        <colgroup style="display: block"><div>a</div></colgroup>
+        <col style="display: block"><div>a</div></col>
+        <tr style="display: block"><div>a</div></tr>
+        <td style="display: block"><div>a</div></td>
+        <th style="display: block"><div>a</div></th>
+        <thead>
+          <colgroup style="display: block"><div>a</div></colgroup>
+          <col style="display: block"><div>a</div></col>
+          <tr style="display: block"><div>a</div></tr>
+          <td style="display: block"><div>a</div></td>
+          <th style="display: block"><div>a</div></th>
+        </thead>
+        <tbody>
+          <colgroup style="display: block"><div>a</div></colgroup>
+          <col style="display: block"><div>a</div></col>
+          <tr style="display: block"><div>a</div></tr>
+          <td style="display: block"><div>a</div></td>
+          <th style="display: block"><div>a</div></th>
+        </tbody>
+        <tr>
+          <colgroup style="display: block"><div>a</div></colgroup>
+          <col style="display: block"><div>a</div></col>
+          <tr style="display: block"><div>a</div></tr>
+          <td style="display: block"><div>a</div></td>
+          <th style="display: block"><div>a</div></th>
+        </tr>
+        <td>
+          <colgroup style="display: block"><div>a</div></colgroup>
+          <col style="display: block"><div>a</div></col>
+          <tr style="display: block"><div>a</div></tr>
+          <td style="display: block"><div>a</div></td>
+          <th style="display: block"><div>a</div></th>
+        </td>
+      </table>
+    `)
+}
+
+func TestInlineTable(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <table style="display: inline-table; border-spacing: 10px; margin: 5px">
+        <tr>
+          <td><img src=pattern.png style="width: 20px"></td>
+          <td><img src=pattern.png style="width: 30px"></td>
+        </tr>
+      </table>
+      foo
+    `)
+	line := onlyChild(t, bodyOf(t, pages[0]))
+	parts := boxes.ChildrenOf(line)
+	if len(parts) != 2 {
+		t.Fatalf("line has %d children, want the table wrapper and the text", len(parts))
+	}
+	wrapper, text := parts[0], parts[1]
+	table := onlyChild(t, wrapper)
+	cells := cellsOfRow(t, table)
+	td1, td2 := cells[0], cells[1]
+	expectFloat(t, "wrapper x", wrapper.Base().PositionX, 0)
+	expectFloat(t, "table x", table.Base().PositionX, 5)
+	expectFloat(t, "first cell x", td1.Base().PositionX, 15)
+	expectFloat(t, "first cell width", td1.Base().Width.V, 20)
+	expectFloat(t, "second cell x", td2.Base().PositionX, 45)
+	expectFloat(t, "second cell width", td2.Base().Width.V, 30)
+	expectFloat(t, "table width", table.Base().Width.V, 80)
+	expectFloat(t, "wrapper margin width", wrapper.Base().MarginWidth(), 90)
+	expectFloat(t, "text x", text.Base().PositionX, 90)
+}
+
+func TestInlineTableWidth(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <div style="font: 2px testfont; width: 20px">
+        <table style="display: inline-table; width: 20%"><tr><td>A</tr></td></table>
+        <table style="display: inline-table; width: 20%"><tr><td>B</tr></td></table>
+      </div>`)
+	div := onlyChild(t, bodyOf(t, pages[0]))
+	line := onlyChild(t, div)
+	parts := boxes.ChildrenOf(line)
+	if len(parts) != 4 {
+		t.Fatalf("line has %d children, want 4", len(parts))
+	}
+	wrapper1, wrapper2 := parts[0], parts[2]
+	expectFloat(t, "first wrapper width", wrapper1.Base().Width.V, 4)
+	expectFloat(t, "second wrapper width", wrapper2.Base().Width.V, 4)
+	expectFloat(t, "first wrapper x", wrapper1.Base().PositionX, 0)
+	expectFloat(t, "second wrapper x", wrapper2.Base().PositionX, 6)
+}
+
+func TestImplicitWidthTableColPercent(t *testing.T) {
+	// Regression test for #169.
+	testutil.AssertNoLogs(t)
+	boxtest.RenderPages(t, `
+      <table>
+        <col style="width:25%"></col>
+        <col></col>
+        <tr>
+          <td></td>
+          <td></td>
+        </tr>
+      </table>
+    `)
+}
+
+func TestImplicitWidthTableTdPercent(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	boxtest.RenderPages(t, `
+      <table>
+        <tr>
+          <td style="width:25%"></td>
+          <td></td>
+        </tr>
+      </table>
+    `)
+}
+
+func TestMinWidthWithOverflow(t *testing.T) {
+	// Regression test for #1383.
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <style>
+        table td { border: 1px solid black }
+        table.key-val tr td:nth-child(1) { min-width: 13em }
+      </style>
+      <table class="key-val">
+        <tbody>
+          <tr>
+            <td>Normal Key 1</td>
+            <td>Normal Value 1</td>
+          </tr>
+          <tr>
+            <td>Normal Key 2</td>
+            <td>Normal Value 2</td>
+          </tr>
+        </tbody>
+      </table>
+      <table class="key-val">
+        <tbody>
+          <tr>
+            <td>Short value</td>
+            <td>Works as expected</td>
+          </tr>
+          <tr>
+            <td>Long Value</td>
+            <td>Annoyingly breaks my table layout: Sed ut perspiciatis
+                unde omnis iste natus error sit voluptatem
+                accusantium doloremque laudantium, totam rem aperiam,
+                eaque ipsa quae ab illo inventore veritatis et quasi
+                architecto beatae vitae dicta sunt explicabo.
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    `)
+	kids := boxes.ChildrenOf(bodyOf(t, pages[0]))
+	if len(kids) != 2 {
+		t.Fatalf("body has %d children, want 2 table wrappers", len(kids))
+	}
+	firstRows := rowsOf(t, tableOfWrapper(t, kids[0]))
+	secondRows := rowsOf(t, tableOfWrapper(t, kids[1]))
+	firstCell := boxes.ChildrenOf(firstRows[0])[0]
+	secondCell := boxes.ChildrenOf(secondRows[0])[0]
+	expectFloat(t, "min width", firstCell.Base().MinWidth.V, secondCell.Base().MinWidth.V)
+	expectFloat(t, "width", firstCell.Base().Width.V, secondCell.Base().Width.V)
+}
+
+// tableOfWrapper returns the table that a table wrapper wraps.
+func tableOfWrapper(t testing.TB, wrapper boxes.Box) boxes.Box {
+	t.Helper()
+	return onlyChild(t, wrapper)
+}
+
+func TestTableCellMaxWidth(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <style>
+        td {
+          text-overflow: ellipsis;
+          white-space: nowrap;
+          overflow: hidden;
+          max-width: 45px;
+        }
+      </style>
+      <table>
+        <tr>
+          <td>abcdefghijkl</td>
+        </tr>
+      </table>
+    `)
+	_, table := tableIn(t, bodyOf(t, pages[0]))
+	td := cellsOfRow(t, table)[0]
+	expectFloat(t, "max width", td.Base().MaxWidth.V, 45)
+	expectFloat(t, "width", td.Base().Width.V, 45)
+}
+
+func TestTableZeroWidth(t *testing.T) {
+	// Regression test for #2306.
+	testutil.AssertNoLogs(t)
+	boxtest.RenderPages(t, `
+      <table style="font-family: testfont">
+        <thead>
+          <tr>
+            <th colspan="2">aaaaaaaaaaaaaaaaaa</th>
+          </tr>
+          <tr>
+            <th style="width:80px"></th>
+            <th style="width:80px">rrrrr</th>
+          </tr>
+        </thead>
+      </table>
+    `)
+}
+
+func TestTableInlineAtomicNowrap(t *testing.T) {
+	// Regression test for #2661.
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <div style="width: 0; font: 2px testfont; white-space: nowrap">
+        <table>
+          <tr>
+            <td>a<img src=pattern.png></td>
+          </tr>
+        </table>
+      </div>
+    `)
+	div := onlyChild(t, bodyOf(t, pages[0]))
+	wrapper := onlyChild(t, div)
+	expectFloat(t, "div width", div.Base().Width.V, 0)
+	expectFloat(t, "table wrapper width", wrapper.Base().Width.V, 6)
+}
