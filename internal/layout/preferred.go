@@ -55,7 +55,7 @@ func intrinsicContentWidth(ctx *Context, box boxes.Box, outer, minimum bool) flo
 	return 0
 }
 
-func blockContentWidth(ctx *Context, box boxes.BlockContainer, outer, minimum bool) float64 {
+func blockContentWidth(ctx *Context, box boxes.Parent, outer, minimum bool) float64 {
 	style := box.Base().Style
 	specified := style.Width()
 	var width float64

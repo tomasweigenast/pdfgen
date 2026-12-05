@@ -2488,3 +2488,17 @@ func TestTableInlineAtomicNowrap(t *testing.T) {
 	expectFloat(t, "div width", div.Base().Width.V, 0)
 	expectFloat(t, "table wrapper width", wrapper.Base().Width.V, 6)
 }
+
+func TestLayoutTableAutoBorderBoxColumnWidth(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <style>@page { size: 1000px }</style>
+      <table style="border-spacing: 0">
+        <col style="width: 100px; box-sizing: border-box; padding: 0 10px"><col>
+        <tr><td style="padding: 0"></td><td style="padding: 0"></td></tr>
+      </table>
+    `)
+	_, table := tableIn(t, bodyOf(t, pages[0]))
+	cells := cellsOfRow(t, table)
+	expectFloat(t, "first cell width", cells[0].Base().Width.V, 100)
+}

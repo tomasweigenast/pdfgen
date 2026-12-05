@@ -99,9 +99,9 @@ func constrainsWidth(box boxes.Box) bool {
 	return !indefiniteIntrinsicLength(length)
 }
 
-// columnWidth returns the min-content or max-content width of a column or a
-// column group, which is the width set in the style or zero.
-func columnWidth(box boxes.Box, outer bool) float64 {
+// columnGroupWidth returns the min-content or max-content width of a column
+// group, which is the width set in the style or zero.
+func columnGroupWidth(box boxes.Box, outer bool) float64 {
 	width := 0.0
 	if length := box.Base().Style.Width(); !indefiniteIntrinsicLength(length) {
 		width = length.Dimension.Value
@@ -216,9 +216,11 @@ func tableWidthsOf(ctx *Context, wrapper boxes.Box) tableWidths {
 			}
 			var low, high float64
 			if _, isGroup := box.(*boxes.TableColumnGroupBox); isGroup {
-				low, high = columnWidth(box, false), columnWidth(box, false)
+				low, high = columnGroupWidth(box, false), columnGroupWidth(box, false)
 			} else {
-				low, high = columnWidth(box, true), columnWidth(box, true)
+				// Columns are sized like blocks, so box-sizing applies.
+				column := box.(boxes.Parent)
+				low, high = blockContentWidth(ctx, column, true, true), blockContentWidth(ctx, column, true, false)
 			}
 			minimums[i] = firstMax(minimums[i], low)
 			maximums[i] = firstMax(maximums[i], high)
