@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.2.0](https://github.com/tomasweigenast/pdfgen/compare/v0.1.0...v0.2.0) (2026-12-05)
+
+
+### Features
+
+* lay out flex containers ([a93c4f5](https://github.com/tomasweigenast/pdfgen/commit/a93c4f5cafdbdcfae83155ede6267cd4622b1b20))
+* lay out grid containers ([1fabd20](https://github.com/tomasweigenast/pdfgen/commit/1fabd203f91630629a23800506c3e26ed43aa706))
+* lay out tables with the automatic table layout ([dc7f0e8](https://github.com/tomasweigenast/pdfgen/commit/dc7f0e800559046e97376cc29e165171d615a8c9))
+* lay out tables with the fixed table layout ([65bf305](https://github.com/tomasweigenast/pdfgen/commit/65bf3055a4808d4b81612fc9524d67132973a6de))
+* lay out tables, flexbox and grid ([d0933e2](https://github.com/tomasweigenast/pdfgen/commit/d0933e2dec02aed064b744a0c0af16195b111fa8))
+
+
+### Bug Fixes
+
+* align inline tables on their first row baseline ([e783adb](https://github.com/tomasweigenast/pdfgen/commit/e783adbf114f466479066990282d1bd7837e71c5))
+* apply box-sizing to table column widths ([173e9cb](https://github.com/tomasweigenast/pdfgen/commit/173e9cb52ad826887a81f0b804e27b41e3151583))
+* fail the layout instead of panicking on a table wrapper without a table ([e137aeb](https://github.com/tomasweigenast/pdfgen/commit/e137aebc771f26d38cf699ded3c72b4f446fee57))
+* grow table cells around their floats ([df8d1f8](https://github.com/tomasweigenast/pdfgen/commit/df8d1f8b3273e8919cf1765ebd58d78557b28454))
+* keep grid track indexes and advancement order exact ([8e5de03](https://github.com/tomasweigenast/pdfgen/commit/8e5de038a3f4f274da9f001ed8a48828de1fe886))
+* lay out grid items with the grid as their parent ([1304648](https://github.com/tomasweigenast/pdfgen/commit/13046487a7f213a18e488f47f207d7084f0c729c))
+* measure tables without cells with their own width and margins ([20466d2](https://github.com/tomasweigenast/pdfgen/commit/20466d2800ba30c8d7ddabef4facba2e84a5d773))
+* resolve second-axis named lines against names and track sizes ([7cb3356](https://github.com/tomasweigenast/pdfgen/commit/7cb335645819244eeef805d4312ab977f7471a55))
+* size table wrappers that are flex items ([253e50b](https://github.com/tomasweigenast/pdfgen/commit/253e50be98b253dd75a5a6bbadb1fdc8ea3c06ec))
+* weigh spanning percentages by the column being filled ([34f0fcd](https://github.com/tomasweigenast/pdfgen/commit/34f0fcd374a95d52d36dd2d52320f6d0d4b3ee3e))
+
+
+### Performance Improvements
+
+* cache table intrinsic widths per layout ([9067ba2](https://github.com/tomasweigenast/pdfgen/commit/9067ba2996698659fbbb7cb0a1d550df7d269089))
+
 ## 0.1.0 (2026-10-20)
 
 
