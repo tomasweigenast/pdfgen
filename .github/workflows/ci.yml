@@ -49,7 +49,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        # Ghostscript 10.06 (ubuntu-26.04) samples images unevenly on pixel
+        # boundaries, which breaks pixel tests; 24.04 ships a correct version.
+        os: [ubuntu-24.04, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -64,7 +66,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/apt-archives
-          key: apt-${{ runner.os }}-${{ runner.arch }}-ghostscript-v1
+          key: apt-${{ matrix.os }}-${{ runner.arch }}-ghostscript-v1
       - name: Cache Homebrew downloads (macOS)
         if: runner.os == 'macOS'
         uses: actions/cache@v4
