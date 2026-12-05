@@ -36,7 +36,7 @@ func rasterizeAcid2(t *testing.T, doc *pdf.Document) (width, height int, pixels 
 }
 
 func TestAcid2MatchesItsReference(t *testing.T) {
-	t.Skip("pending: pixel mismatch at (207, 183) after table layout; cause not investigated")
+	t.Skip("not supported: the HTML parser puts a document with a public doctype identifier and no system identifier in quirks mode, so a table does not close the open paragraph before it")
 	testutil.RequireGhostscript(t)
 	testutil.CaptureLogs(t)
 
