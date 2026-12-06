@@ -357,7 +357,7 @@ func TestBorderImages(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			testutil.AssertNoLogs(t)
 			t.Run("svg", func(t *testing.T) {
-				t.Skip("not supported: SVG images")
+				testutil.AssertPixels(t, tt.pixels, tt.html)
 			})
 			t.Run("raster", func(t *testing.T) {
 				testutil.AssertPixels(t, tt.pixels, src.withSource(tt.html))
@@ -462,7 +462,7 @@ func TestMaskBorder(t *testing.T) {
 				<div></div>
 			`
 			t.Run("svg", func(t *testing.T) {
-				t.Skip("not supported: SVG images")
+				testutil.AssertPixels(t, tt.pixels, html)
 			})
 			t.Run("raster", func(t *testing.T) {
 				testutil.AssertPixels(t, tt.pixels, src.withSource(html))
