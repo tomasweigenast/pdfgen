@@ -58,6 +58,15 @@ func TestNestingTooDeepFailsTheImage(t *testing.T) {
 	assertRenderFails(t, svg)
 }
 
+func TestDeepNestingBelowTheLimitDraws(t *testing.T) {
+	svg := `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">` +
+		strings.Repeat("<g>", 960) + `<rect width="10" height="10"/>` + strings.Repeat("</g>", 960) + `</svg>`
+	_, lines := renderSVG(t, svg)
+	if len(lines) > 0 {
+		t.Errorf("logged %q", lines)
+	}
+}
+
 func TestNonFiniteAnglesFailTheImage(t *testing.T) {
 	for _, transform := range []string{"rotate(1e400)", "skewX(1e400)", "skewY(1e400)"} {
 		t.Run(transform, func(t *testing.T) {

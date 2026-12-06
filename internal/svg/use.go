@@ -9,8 +9,9 @@ func init() {
 // maxDrawDepth is the nesting depth of drawn nodes at which the drawing of
 // the document stops. Elements that directly or indirectly reference
 // themselves, such as use elements, clip paths, masks and markers, would
-// otherwise be expanded until the stack is exhausted.
-const maxDrawDepth = 900
+// otherwise be expanded until the stack is exhausted. Documents nested a
+// little less than a thousand levels deep still draw.
+const maxDrawDepth = 975
 
 // urlParts are the components of a URL that identify a document, and its
 // fragment.
