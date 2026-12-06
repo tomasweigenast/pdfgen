@@ -48,7 +48,7 @@ func drawNodeMarkers(s *SVG, node *Node, fontSize float64, fillStroke bool) {
 				angle = math.Pi - angles[0]
 			} else {
 				if !angle2Set {
-					fail("unsupported operand type(s) for +: 'NoneType' and 'float'")
+					fail("marker vertex without a position")
 				}
 				angle = (angle2 + math.Pi - angles[0]) / 2
 			}
@@ -90,8 +90,8 @@ func drawNodeMarkers(s *SVG, node *Node, fontSize float64, fillStroke bool) {
 			if align == "none" {
 				xPosition, yPosition = "min", "min"
 			} else {
-				xPosition = strings.ToLower(pySlice(align, 1, 4))
-				yPosition = strings.ToLower(pySlice(align, 5, len(align)))
+				xPosition = strings.ToLower(clampSlice(align, 1, 4))
+				yPosition = strings.ToLower(clampSlice(align, 5, len(align)))
 			}
 
 			switch xPosition {
@@ -126,7 +126,7 @@ func drawNodeMarkers(s *SVG, node *Node, fontSize float64, fillStroke bool) {
 			angle, angleSet = radians(mustFloat(orient)), true
 		case orient == "auto-start-reverse" && position == "start":
 			if !angleSet {
-				fail("unsupported operand type(s) for +=: 'NoneType' and 'float'")
+				fail("marker vertex without a position")
 			}
 			angle += radians(180)
 		}
@@ -134,10 +134,10 @@ func drawNodeMarkers(s *SVG, node *Node, fontSize float64, fillStroke bool) {
 		// Draw marker path.
 		for _, child := range marker.Children() {
 			if !angleSet {
-				fail("must be real number, not NoneType")
+				fail("marker angle without a vertex")
 			}
 			if isNoVertex(point) {
-				fail("Value after * must be an iterable, not NoneType")
+				fail("marker without a vertex")
 			}
 			st := s.stream
 			st.PushState()

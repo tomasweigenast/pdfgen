@@ -136,7 +136,7 @@ func pathFlag(data string) (set bool, rest string) {
 	return n != 0, rest
 }
 
-// parseInt parses an integer as written in Python: white space around it
+// parseInt parses an integer: white space around it
 // and a sign are allowed.
 func parseInt(s string) (int, bool) {
 	s = trimSpace(s)

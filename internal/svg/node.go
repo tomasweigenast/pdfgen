@@ -478,7 +478,7 @@ var pyWhitespace = regexp.MustCompile(`[\s\x1c-\x1f\x85]+`)
 // splitMax splits s at runs of white space into at most n fields, the last
 // one keeping the rest of s.
 func splitMax(s string, n int) []string {
-	s = strings.TrimLeftFunc(s, isPyspace)
+	s = strings.TrimLeftFunc(s, isSpace)
 	var out []string
 	for s != "" && len(out) < n-1 {
 		loc := pyWhitespace.FindStringIndex(s)
@@ -486,7 +486,7 @@ func splitMax(s string, n int) []string {
 			break
 		}
 		out = append(out, s[:loc[0]])
-		s = strings.TrimLeftFunc(s[loc[1]:], isPyspace)
+		s = strings.TrimLeftFunc(s[loc[1]:], isSpace)
 	}
 	if s != "" {
 		out = append(out, s)
@@ -494,7 +494,7 @@ func splitMax(s string, n int) []string {
 	return out
 }
 
-func isPyspace(r rune) bool {
+func isSpace(r rune) bool {
 	switch r {
 	case ' ', '\t', '\n', '\r', '\v', '\f', 0x1c, 0x1d, 0x1e, 0x1f, 0x85, 0xa0:
 		return true

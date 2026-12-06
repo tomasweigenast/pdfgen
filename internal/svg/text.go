@@ -52,7 +52,7 @@ func textStyle(node *Node, fontSize float64) *linebreak.Style {
 	case "bold":
 		style.Font.Weight = 700
 	default:
-		w, err := strconv.Atoi(strings.TrimFunc(weight, isPyspace))
+		w, err := strconv.Atoi(strings.TrimFunc(weight, isSpace))
 		if err != nil {
 			w = 400
 		}
@@ -70,7 +70,7 @@ func (s *SVG) textLine(text string, style *linebreak.Style) linebreak.SplitResul
 // lengthList returns the lengths of a list attribute.
 func lengthList(node *Node, key string, fontSize, reference float64) []float64 {
 	var out []float64
-	for _, v := range strings.Split(strings.TrimFunc(normalize(node.Get(key, "")), isPyspace), " ") {
+	for _, v := range strings.Split(strings.TrimFunc(normalize(node.Get(key, "")), isSpace), " ") {
 		out = append(out, size(v, fontSize, reference))
 	}
 	return out
@@ -101,7 +101,7 @@ func drawText(s *SVG, node *Node, fontSize float64) {
 	}
 	if node.Has("rotate") {
 		rotate = nil
-		for _, v := range strings.Split(strings.TrimFunc(normalize(node.Get("rotate", "")), isPyspace), " ") {
+		for _, v := range strings.Split(strings.TrimFunc(normalize(node.Get("rotate", "")), isSpace), " ") {
 			r := 0.0
 			if v != "" {
 				r = radians(mustFloat(v))
@@ -320,7 +320,7 @@ func textChildren(node *Node, childElements []*element, trailingSpace, textRoot 
 	// own letters.
 	if textRoot {
 		var originalRotate []float64
-		for _, v := range strings.Split(strings.TrimFunc(normalize(node.Get("rotate", "")), isPyspace), " ") {
+		for _, v := range strings.Split(strings.TrimFunc(normalize(node.Get("rotate", "")), isSpace), " ") {
 			if v != "" {
 				originalRotate = append(originalRotate, mustFloat(v))
 			}

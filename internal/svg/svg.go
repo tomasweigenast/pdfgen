@@ -74,22 +74,22 @@ func (b BoundingBox) Extend(points ...[2]float64) BoundingBox {
 		maxY = minY + b[3]
 	}
 	for _, p := range points {
-		minX, minY = pyMin(minX, p[0]), pyMin(minY, p[1])
-		maxX, maxY = pyMax(maxX, p[0]), pyMax(maxY, p[1])
+		minX, minY = nanMin(minX, p[0]), nanMin(minY, p[1])
+		maxX, maxY = nanMax(maxX, p[0]), nanMax(maxY, p[1])
 	}
 	return BoundingBox{minX, minY, maxX - minX, maxY - minY}
 }
 
-// pyMin and pyMax keep the first value unless the second is strictly
+// nanMin and nanMax keep the first value unless the second is strictly
 // smaller, or larger.
-func pyMin(a, b float64) float64 {
+func nanMin(a, b float64) float64 {
 	if b < a {
 		return b
 	}
 	return a
 }
 
-func pyMax(a, b float64) float64 {
+func nanMax(a, b float64) float64 {
 	if b > a {
 		return b
 	}

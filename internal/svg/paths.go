@@ -69,7 +69,7 @@ func radians(degrees float64) float64 {
 func formatFloat(f float64) string { return strconv.FormatFloat(f, 'g', -1, 64) }
 
 // trimSpace removes the white space around s.
-func trimSpace(s string) string { return strings.TrimFunc(s, isPyspace) }
+func trimSpace(s string) string { return strings.TrimFunc(s, isSpace) }
 
 // cutSpace splits s after its first space. The rest is empty when s has
 // none.
@@ -203,7 +203,7 @@ func drawPath(s *SVG, node *Node, fontSize float64) {
 			ye = 0
 
 			// Update the x radius if it is too small.
-			rx = pyMax(rx, xe/2)
+			rx = nanMax(rx, xe/2)
 
 			// Find one circle centre.
 			xc := xe / 2
@@ -347,7 +347,7 @@ func drawPath(s *SVG, node *Node, fontSize float64) {
 				x2, y2, data = point(s, data, fontSize)
 			} else {
 				if lastLetter == 0 {
-					fail("'in <string>' requires string as left operand, not NoneType")
+					fail("path data ends after a command")
 				}
 				if !strings.ContainsRune("QqTt", rune(lastLetter)) {
 					if !xSet || !ySet {
@@ -378,7 +378,7 @@ func drawPath(s *SVG, node *Node, fontSize float64) {
 		case 's', 'S':
 			x, y, xSet, ySet = curX, curY, true, true
 			if lastLetter == 0 {
-				fail("'in <string>' requires string as left operand, not NoneType")
+				fail("path data ends after a command")
 			}
 			if strings.ContainsRune("csCS", rune(lastLetter)) {
 				x1 = x3 + (x3 - x2)

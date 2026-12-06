@@ -31,7 +31,7 @@ func drawGradientNode(s *SVG, node, gradient *Node, fontSize, opacity float64, s
 		if len(positions) > 0 {
 			previous = positions[len(positions)-1]
 		}
-		positions = append(positions, pyMax(previous, size(child.Get("offset", ""), fontSize, 1)))
+		positions = append(positions, nanMax(previous, size(child.Get("offset", ""), fontSize, 1)))
 		stopOpacity := alphaValue(child.Get("stop-opacity", "1")) * opacity
 		stopColor := color(child.Get("stop-color", "black"))
 		stopColor.Alpha *= stopOpacity

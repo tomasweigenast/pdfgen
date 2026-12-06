@@ -16,7 +16,7 @@ func (n *Node) Paint(attribute string, context *Node) (source, color string) {
 	if attribute == "fill" {
 		def = "black"
 	}
-	value := strings.TrimFunc(n.Get(attribute, def), isPyspace)
+	value := strings.TrimFunc(n.Get(attribute, def), isSpace)
 
 	if value == "" || value == "none" {
 		return "", ""

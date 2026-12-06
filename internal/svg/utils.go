@@ -31,10 +31,10 @@ type pointError struct{}
 // none marks a missing font size or percentage reference.
 var none = math.NaN()
 
-// parseFloat parses a decimal number written as in Python: surrounding
+// parseFloat parses a decimal number: surrounding
 // white space and digit separators are allowed, hexadecimal is not.
 func parseFloat(s string) (float64, bool) {
-	s = strings.TrimFunc(s, isPyspace)
+	s = strings.TrimFunc(s, isSpace)
 	if s == "" || strings.ContainsAny(s, "xXpP") {
 		return 0, false
 	}
@@ -118,7 +118,7 @@ func normalize(s string) string {
 		b.WriteByte(s[i])
 		i++
 	}
-	return strings.TrimFunc(b.String(), isPyspace)
+	return strings.TrimFunc(b.String(), isSpace)
 }
 
 // absoluteUnits lists the absolute length units in the order they are
@@ -194,10 +194,10 @@ func finiteAngle(a float64) float64 {
 // percentage.
 func alphaValue(s string) float64 {
 	ratio := 1.0
-	s = strings.TrimFunc(s, isPyspace)
+	s = strings.TrimFunc(s, isSpace)
 	if strings.HasSuffix(s, "%") {
 		ratio = 100
-		s = strings.TrimFunc(s[:len(s)-1], isPyspace)
+		s = strings.TrimFunc(s[:len(s)-1], isSpace)
 	}
 	v := mustFloat(s) / ratio
 	r := 0.0
@@ -210,8 +210,8 @@ func alphaValue(s string) float64 {
 	return 1
 }
 
-// pySlice returns s[i:j] with Python's clamping of out-of-range indexes.
-func pySlice(s string, i, j int) string {
+// clampSlice returns s[i:j] with out-of-range indexes clamped.
+func clampSlice(s string, i, j int) string {
 	j = min(j, len(s))
 	if i >= j {
 		return ""
@@ -253,7 +253,7 @@ func preserveRatio(s *SVG, node *Node, fontSize, width, height float64, viewbox 
 
 	aspectRatio := []string{"none"}
 	if len(viewbox) > 0 {
-		aspectRatio = strings.FieldsFunc(node.Get("preserveAspectRatio", "xMidYMid"), isPyspace)
+		aspectRatio = strings.FieldsFunc(node.Get("preserveAspectRatio", "xMidYMid"), isSpace)
 		if len(aspectRatio) == 0 {
 			fail("empty preserveAspectRatio")
 		}
@@ -268,8 +268,8 @@ func preserveRatio(s *SVG, node *Node, fontSize, width, height float64, viewbox 
 			scale = math.Max(scaleX, scaleY)
 		}
 		scaleX, scaleY = scale, scale
-		xPosition = strings.ToLower(pySlice(align, 1, 4))
-		yPosition = strings.ToLower(pySlice(align, 5, len(align)))
+		xPosition = strings.ToLower(clampSlice(align, 1, 4))
+		yPosition = strings.ToLower(clampSlice(align, 5, len(align)))
 	}
 
 	if node.Tag() == "marker" {
