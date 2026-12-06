@@ -81,7 +81,7 @@ func popAttribute(node *Node, key, def string) string {
 // the tree of the outer document, so that definitions outside the pattern
 // can be found.
 func newPatternSVG(outer *SVG, pattern *Node) *SVG {
-	p := &SVG{tree: pattern, url: outer.url, env: outer.env, useCache: map[string]*Node{}, depth: outer.depth}
+	p := &SVG{tree: pattern, url: outer.url, env: outer.env, useCache: map[string]*Node{}, depth: outer.depth, boxDepth: outer.boxDepth}
 	p.initDefs()
 	outerTree := outer.tree
 	p.beforeDrawNode = func(node *Node) {

@@ -52,6 +52,16 @@ func TestRecursiveReferencesFailTheImage(t *testing.T) {
 	}
 }
 
+func TestUseOfAncestorsFailsTheImageWhenMeasured(t *testing.T) {
+	const head = `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">`
+	for name, svg := range map[string]string{
+		"symbol using itself": head + `<defs><symbol id="s"><g><use href="#s"/></g></symbol></defs><use href="#s"/></svg>`,
+		"svg using itself":    head + `<svg id="n"><use href="#n"/></svg><use href="#n" opacity=".5"/></svg>`,
+	} {
+		t.Run(name, func(t *testing.T) { assertRenderFails(t, svg) })
+	}
+}
+
 func TestNestingTooDeepFailsTheImage(t *testing.T) {
 	svg := `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">` +
 		strings.Repeat("<g>", 3000) + `<rect width="10" height="10"/>` + strings.Repeat("</g>", 3000) + `</svg>`

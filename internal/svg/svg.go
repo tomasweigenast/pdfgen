@@ -156,8 +156,9 @@ type SVG struct {
 	// beforeDrawNode, when set, is called before each node is drawn.
 	beforeDrawNode func(node *Node)
 
-	// depth is the number of nodes being drawn.
-	depth int
+	// depth is the number of nodes being drawn, and boxDepth the number of
+	// nodes whose bounding box is being computed.
+	depth, boxDepth int
 }
 
 // Parse parses an SVG document. url is the address of the document, used to

@@ -34,6 +34,12 @@ func init() {
 // nodeBoundingBox returns the bounding box of any node, or
 // emptyBoundingBox.
 func nodeBoundingBox(s *SVG, node *Node, fontSize float64, stroke bool) BoundingBox {
+	// Use elements can reference their own ancestors.
+	s.boxDepth++
+	defer func() { s.boxDepth-- }()
+	if s.boxDepth > maxDrawDepth {
+		fail("bounding boxes nested too deeply")
+	}
 	method := boundingBoxMethods[node.Tag()]
 	if method == nil {
 		return emptyBoundingBox
