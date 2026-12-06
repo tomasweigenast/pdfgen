@@ -2,7 +2,6 @@ package layout
 
 import (
 	"fmt"
-	"strings"
 	"testing"
 
 	"github.com/tomasweigenast/pdfgen/internal/boxes"
@@ -421,6 +420,33 @@ func TestPageBreaksPushDivThatDoesNotFit(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestPageBreakKeepsTheMarginOfAChildBeforeAFlexContainer(t *testing.T) {
+	noLogs(t)
+	pages := paginate(t, `
+      <style>
+        @page{ size: 6px }
+      </style>
+      <body>
+        <div style="height: 2px"></div>
+        <section>
+          <div style="height: 3px; margin-bottom: 2px"></div>
+          <div style="display: flex">
+            <span style="font: 2px testfont">a</span>
+          </div>
+        </section>
+      </body>
+    `)
+	if len(pages) != 2 {
+		t.Fatalf("got %d pages, want 2", len(pages))
+	}
+	_, body := pageBody(t, pages[0])
+	section := expectChildren(t, body, 2)[1]
+	expectChildren(t, section, 1)
+	_, body = pageBody(t, pages[1])
+	section = expectChildren(t, body, 1)[0]
+	expectChildren(t, section, 1)
 }
 
 func TestMinMaxRTL(t *testing.T) {
@@ -1013,22 +1039,5 @@ func TestBlockInBlockWithBottomPadding(t *testing.T) {
 	if line.Base().Height.V != 16 || line.ContentBoxY() != 16+16 || lineText(t, line) != "stu vwx" {
 		t.Errorf("page 2 anonymous line = %g high at %g, %q; want 16 high at 32",
 			line.Base().Height.V, line.ContentBoxY(), lineText(t, line))
-	}
-}
-
-func TestUnsupportedLayoutModesAreFatalErrors(t *testing.T) {
-	tests := []struct{ name, markup string }{
-		{"columns", `<div style="column-count: 2">a</div>`},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			pages, err := paginateWithError(t, tt.markup)
-			if err == nil || !strings.Contains(err.Error(), "not supported") {
-				t.Fatalf("error = %v, want one about a layout mode that is not supported", err)
-			}
-			if pages != nil {
-				t.Fatalf("got %d pages besides the error", len(pages))
-			}
-		})
 	}
 }

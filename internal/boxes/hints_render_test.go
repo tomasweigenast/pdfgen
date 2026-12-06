@@ -38,7 +38,6 @@ func TestHorizontalRuleSizeAttributeIsIgnoredWithoutHints(t *testing.T) {
 }
 
 func TestTableAlignAttributeIsIgnoredWithoutHints(t *testing.T) {
-	t.Skip("not supported: table layout")
 	testutil.AssertNoLogs(t)
 	_, body := renderWithHints(t, `
       <hr size=100 />
@@ -95,7 +94,6 @@ func TestLineBreakHintsMakeOneLinePerBreak(t *testing.T) {
 }
 
 func TestTableHintsGiveTheSizeOfRowsAndCells(t *testing.T) {
-	t.Skip("not supported: table layout")
 	testutil.AssertNoLogs(t)
 	_, body := renderWithHints(t, `
       <table align=left rules=none></table>

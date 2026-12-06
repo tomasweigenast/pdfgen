@@ -852,18 +852,15 @@ func TestAbsoluteInAbsoluteBreak(t *testing.T) {
 
 func TestAbsoluteAlternativeLayout(t *testing.T) {
 	tests := []struct {
-		position, display, skip string
+		position, display string
 	}{
-		{"absolute", "grid", "not supported: grid layout"},
-		{"absolute", "flex", "not supported: flex layout"},
-		{"relative", "grid", "not supported: grid layout"},
-		{"relative", "flex", "not supported: flex layout"},
+		{"absolute", "grid"},
+		{"absolute", "flex"},
+		{"relative", "grid"},
+		{"relative", "flex"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.position+"/"+tt.display, func(t *testing.T) {
-			if tt.skip != "" {
-				t.Skip(tt.skip)
-			}
 			testutil.AssertNoLogs(t)
 			testutil.AssertPixels(t, `
 				______

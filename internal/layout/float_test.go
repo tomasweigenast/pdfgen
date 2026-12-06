@@ -1110,3 +1110,50 @@ func TestFloatsOverflowByOneUnitInTheLastPlace(t *testing.T) {
 		})
 	}
 }
+
+func TestFloatInTableRowMovedToTheNextPage(t *testing.T) {
+	pages := paginate(t, `
+      <style>
+        @page {size: 10px 7px}
+        body {font-family: testfont; font-size: 2px; line-height: 1}
+        div {float: right; orphans: 1}
+        td {break-inside: avoid}
+      </style>
+      <table><tbody>
+        <tr><td>abc</td></tr>
+        <tr><td>abc</td></tr>
+        <tr><td>def <div>f<br>g</div> ghi</td></tr>
+      </tbody></table>
+    `)
+	if len(pages) != 2 {
+		t.Fatalf("got %d pages, want 2", len(pages))
+	}
+	tbody := func(page *boxes.PageBox) boxes.Box {
+		_, body := pageBody(t, page)
+		wrapper := expectChildren(t, body, 1)[0]
+		table := expectChildren(t, wrapper, 1)[0]
+		return expectChildren(t, table, 1)[0]
+	}
+	for _, tr := range boxes.ChildrenOf(tbody(pages[0])) {
+		td := expectChildren(t, tr, 1)[0]
+		line := expectChildren(t, td, 1)[0]
+		if text := textOf(t, expectChildren(t, line, 1)[0]); text != "abc" {
+			t.Errorf("first page text %q, want abc", text)
+		}
+	}
+
+	tr := expectChildren(t, tbody(pages[1]), 1)[0]
+	td := expectChildren(t, tr, 1)[0]
+	lines := expectChildren(t, td, 2)
+	first := expectChildren(t, lines[0], 2)
+	if text := textOf(t, first[0]); text != "def " {
+		t.Errorf("first line text %q, want %q", text, "def ")
+	}
+	if text := textOf(t, expectChildren(t, lines[1], 1)[0]); text != "ghi" {
+		t.Errorf("second line text %q, want ghi", text)
+	}
+	divLines := expectChildren(t, first[1], 2)
+	if text := textOf(t, expectChildren(t, divLines[0], 2)[0]); text != "f" {
+		t.Errorf("float first line text %q, want f", text)
+	}
+}

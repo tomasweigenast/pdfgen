@@ -128,7 +128,6 @@ func TestFloatInlineBlockRtl(t *testing.T) {
 }
 
 func TestFloatTable(t *testing.T) {
-	t.Skip("not supported: table layout")
 	testutil.AssertNoLogs(t)
 	testutil.AssertPixels(t, `
 		rBBBGG_____aaaa
@@ -150,7 +149,6 @@ func TestFloatTable(t *testing.T) {
 }
 
 func TestFloatTableRtl(t *testing.T) {
-	t.Skip("not supported: table layout")
 	testutil.AssertNoLogs(t)
 	testutil.AssertPixels(t, `
 		rBBB_____GGaaaa
@@ -172,7 +170,6 @@ func TestFloatTableRtl(t *testing.T) {
 }
 
 func TestFloatInlineTable(t *testing.T) {
-	t.Skip("not supported: table layout")
 	testutil.AssertNoLogs(t)
 	testutil.AssertPixels(t, `
 		rBBBGG_____aaaa
@@ -195,7 +192,6 @@ func TestFloatInlineTable(t *testing.T) {
 }
 
 func TestFloatInlineTableRtl(t *testing.T) {
-	t.Skip("not supported: table layout")
 	testutil.AssertNoLogs(t)
 	testutil.AssertPixels(t, `
 		rBBB_____GGaaaa

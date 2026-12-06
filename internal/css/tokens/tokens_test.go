@@ -21,6 +21,26 @@ func (s unitStyle) ToPixels(value float64, unit, _ string) float64 {
 	return value * s[unit]
 }
 
+func TestIntSaturates(t *testing.T) {
+	for _, tt := range []struct {
+		value float64
+		want  int
+	}{
+		{3, 3},
+		{-3, -3},
+		{1e300, math.MaxInt},
+		{math.MaxInt, math.MaxInt},
+		{-1e300, math.MinInt},
+		{math.Inf(1), math.MaxInt},
+		{math.Inf(-1), math.MinInt},
+		{math.NaN(), 0},
+	} {
+		if got := Int(tt.value); got != tt.want {
+			t.Errorf("Int(%g) = %d, want %d", tt.value, got, tt.want)
+		}
+	}
+}
+
 func TestGetLength(t *testing.T) {
 	tests := []struct {
 		css        string

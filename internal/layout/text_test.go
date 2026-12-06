@@ -886,6 +886,67 @@ func TestWrapOverflowWordBreak(t *testing.T) {
 	}
 }
 
+func TestOverflowWrapTableCellWidth(t *testing.T) {
+	for _, tt := range []struct {
+		wrap, text   string
+		bodyWidth    int
+		expectedWide float64
+	}{
+		{"anywhere", "aaaaaa", 10, 20},
+		{"anywhere", "aaaaaa", 40, 40},
+		{"break-word", "aaaaaa", 40, 120},
+		{"normal", "aaaaaa", 40, 120},
+	} {
+		t.Run(fmt.Sprintf("%s %d", tt.wrap, tt.bodyWidth), func(t *testing.T) {
+			d := renderPage(t, fmt.Sprintf(`
+      <style>
+        body {width: %dpx; font-family: testfont; font-size: 20px}
+        table {overflow-wrap: %s}
+      </style>
+      <table><tr><td>%s`, tt.bodyWidth, tt.wrap, tt.text))
+			if w := onlyCell(t, d).Base().Width.V; w != tt.expectedWide {
+				t.Errorf("cell width = %g, want %g", w, tt.expectedWide)
+			}
+		})
+	}
+}
+
+func TestOverflowWrapTableCellWidthWithTrailingSpace(t *testing.T) {
+	for _, tt := range []struct {
+		wrap, text   string
+		bodyWidth    int
+		expectedWide float64
+	}{
+		{"anywhere", "aaaaaa", 10, 20},
+		{"anywhere", "aaaaaa", 40, 40},
+		{"break-word", "aaaaaa", 40, 120},
+		{"normal", "abcdef", 40, 120},
+	} {
+		t.Run(fmt.Sprintf("%s %d", tt.wrap, tt.bodyWidth), func(t *testing.T) {
+			d := renderPage(t, fmt.Sprintf(`
+      <style>
+        body {width: %dpx; font-family: testfont; font-size: 20px}
+        table {overflow-wrap: %s}
+      </style>
+      <table><tr><td>%s `, tt.bodyWidth, tt.wrap, tt.text))
+			if w := onlyCell(t, d).Base().Width.V; w != tt.expectedWide {
+				t.Errorf("cell width = %g, want %g", w, tt.expectedWide)
+			}
+		})
+	}
+}
+
+// onlyCell returns the cell of a document that has a body with a table of one
+// row and one cell.
+func onlyCell(t *testing.T, d *lineDoc) boxes.Box {
+	t.Helper()
+	wrapper := kids(t, d.body(t), 1)[0]
+	table := kids(t, wrapper, 1)[0]
+	group := kids(t, table, 1)[0]
+	row := kids(t, group, 1)[0]
+	return kids(t, row, 1)[0]
+}
+
 func TestOverflowWrapNoBreakOnSpace(t *testing.T) {
 	d := renderPage(t, `
       <style>
@@ -1325,5 +1386,25 @@ func TestContinue(t *testing.T) {
 	}
 	if got := textAt(t, lines[1], 0); got != "efgh" {
 		t.Errorf("line 2 = %q", got)
+	}
+}
+
+func TestLeaderTextContent(t *testing.T) {
+	for _, tt := range []struct{ leader, content string }{
+		{"dotted", "."},
+		{"solid", "_"},
+		{"space", " "},
+		{`" .-"`, " .-"},
+	} {
+		t.Run(tt.leader, func(t *testing.T) {
+			noLogs(t)
+			d := renderPage(t, fmt.Sprintf(`
+      <style>div::after { content: leader(%s) }</style>
+      <div></div>
+    `, tt.leader))
+			if got := textAt(t, d.body(t), 0, 0, 0, 0, 0); got != tt.content {
+				t.Errorf("leader text = %q, want %q", got, tt.content)
+			}
+		})
 	}
 }

@@ -147,8 +147,17 @@ func (ctx *Context) StringSetFor(page *boxes.PageBox, name, keyword string) []st
 	return namedValuesFor(ctx.StringSet[name], page, ctx.CurrentPage, name, keyword)
 }
 
-// RunningElementFor selects the running elements used by a page margin box.
+// RunningElementFor selects the running elements used by a page margin box
+// or a note area. Asking for a name registers it, so that the page maker
+// sees elements stored later under that name as a change of content and
+// lays the page out again.
 func (ctx *Context) RunningElementFor(page *boxes.PageBox, name, keyword string) []boxes.Box {
+	if ctx.RunningElements == nil {
+		ctx.RunningElements = make(map[string]map[int][]boxes.Box)
+	}
+	if ctx.RunningElements[name] == nil {
+		ctx.RunningElements[name] = make(map[int][]boxes.Box)
+	}
 	return namedValuesFor(ctx.RunningElements[name], page, ctx.CurrentPage, name, keyword)
 }
 

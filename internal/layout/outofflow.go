@@ -16,13 +16,6 @@ func (ctx *Context) fail(err error) {
 	}
 }
 
-// unsupported records that the layout met a box whose layout mode is not
-// implemented. It is a fatal error rather than an empty result, which would
-// read as "nothing fits on this page".
-func (ctx *Context) unsupported(feature string) {
-	ctx.fail(fmt.Errorf("layout of %s is not supported yet", feature))
-}
-
 // addExcludedShape adds a float to the exclusions of the current block
 // formatting context, unless the context ignores floats.
 func (ctx *Context) addExcludedShape(shape boxes.Box) {

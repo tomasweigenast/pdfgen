@@ -141,7 +141,7 @@ func validateHyphenateLimitChars(tokens []syntax.Node, _ string) (props.Value, e
 	const total, side = 5, 2
 	integer := func(token syntax.Node) (int, bool) {
 		n, ok := tk.GetNumber(token, true, true)
-		return int(n.Value), ok
+		return tk.Int(n.Value), ok
 	}
 	isAuto := func(token syntax.Node) bool { return tk.GetKeyword(token) == "auto" }
 
@@ -203,7 +203,7 @@ func validateBlockEllipsis(token syntax.Node) props.Value {
 
 func validateMaxLines(token syntax.Node) props.Value {
 	if n, ok := tk.GetNumber(token, false, true); ok {
-		return props.IntOrKeyword{N: int(n.Value)}
+		return props.IntOrKeyword{N: tk.Int(n.Value)}
 	}
 	if tk.GetKeyword(token) == "none" {
 		return props.IntOrKeyword{Keyword: "none"}

@@ -361,7 +361,7 @@ func splitInlineBox(ctx *Context, box boxes.Parent, containing boxes.Box, o inli
 	b := box.Base()
 	// The maximum can come from the width of a text that was measured and
 	// then added to a position, which may lose the last bits of precision
-	// (PEP 485 relative tolerance of 1e-9): an exact fit must not wrap.
+	// (a relative tolerance of 1e-9 absorbs it): an exact fit must not wrap.
 	o.MaxX *= 1 + 1e-9
 
 	isStart := o.SkipStack == nil
@@ -579,8 +579,12 @@ func splitInlineBox(ctx *Context, box boxes.Parent, containing boxes.Box, o inli
 // (CSS Text 3 §5.1).
 func (s *inlineSplit) canBreakBefore(child boxes.Box, last, first boundary) bool {
 	switch last.Kind {
-	case leaderStartBoundary, leaderEndBoundary:
+	case leaderStartBoundary:
 		last = boundary{Kind: characterBoundary, Rune: ' '}
+	case leaderEndBoundary:
+		// The end of a leader counts as a no-break space: the text after it
+		// is not separated from the leader by a break opportunity of its own.
+		last = boundary{Kind: characterBoundary, Rune: '\u00a0'}
 	default:
 		if ws := s.box.Base().Style.WhiteSpace(); ws == "pre" || ws == "nowrap" {
 			return false

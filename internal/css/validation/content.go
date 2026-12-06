@@ -64,7 +64,7 @@ func counterValidator(defaultInteger int) validator {
 			integer := defaultInteger
 			if i < len(tokens) {
 				if n, ok := tk.GetNumber(tokens[i], true, true); ok {
-					integer = int(n.Value)
+					integer = tk.Int(n.Value)
 					i++
 				}
 			}
@@ -179,7 +179,7 @@ func validateBookmarkLabel(tokens []syntax.Node, baseURL string) (props.Value, e
 func validateBookmarkLevel(token syntax.Node) props.Value {
 	if n, ok := tk.GetNumber(token, false, true); ok {
 		if n.Value >= 1 {
-			return props.IntOrKeyword{N: int(n.Value)}
+			return props.IntOrKeyword{N: tk.Int(n.Value)}
 		}
 		return nil
 	}

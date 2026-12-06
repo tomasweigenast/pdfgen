@@ -437,9 +437,8 @@ func blockLevelLayoutSwitch(ctx *Context, box, containing boxes.Box, opts blockO
 // floats beside it (CSS 2.1 §9.4.1).
 func blockBoxLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) BlockResult {
 	b := box.Base()
-	if !b.Style.ColumnWidth().IsAuto() || b.Style.ColumnCount().Keyword != "auto" {
-		ctx.unsupported("multi-column layout")
-		return BlockResult{}
+	if isMultiColumn(b) {
+		return multiColumnBoxLayout(ctx, box, containing, opts)
 	}
 	if b.IsTableWrapper && !tableWrapperWidth(ctx, box, containingBlockOf(containing)) {
 		return BlockResult{}
@@ -1056,9 +1055,10 @@ func (f *containerFlow) lineboxLayout(index int, child boxes.Box, newChildren *[
 				result.abort, result.stop, resumeAt = f.breakLine(line, newChildren, needed, index, skipStack, resumeAt)
 			}
 
-			// Footnotes were reported last first: restore their order.
+			// Footnotes were reported last first: restore their order. Breaking
+			// the line may have taken some of them back.
 			if reported >= 2 {
-				slices.Reverse(ctx.ReportedFootnotes[len(ctx.ReportedFootnotes)-reported:])
+				slices.Reverse(ctx.ReportedFootnotes[max(0, len(ctx.ReportedFootnotes)-reported):])
 			}
 			break
 		} else if f.pageIsEmpty && ctx.OverflowsPage(f.bottomSpace, newPositionY) {

@@ -1869,7 +1869,7 @@ func TestLayoutTableAutoCollapsedColspanCellWithSpacing(t *testing.T) {
 }
 
 func TestLayoutTableAutoSeparatedColspanCellWithSpacing(t *testing.T) {
-	t.Skip("not supported: the width of a spanning cell with separated borders is not distributed across its columns")
+	t.Skip("not supported: the width of a spanning cell with separated borders and spacing is not distributed across its columns")
 }
 
 func TestLayoutTableAutoRowsOfSpanningCellsWithSpacing(t *testing.T) {

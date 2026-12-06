@@ -260,7 +260,7 @@ func fontFaceWeight(tokens []syntax.Node, _ string) (any, error) {
 	if n, ok := tk.GetNumber(tokens[0], true, true); ok {
 		switch n.Value {
 		case 100, 200, 300, 400, 500, 600, 700, 800, 900:
-			return props.Integer(int(n.Value)), nil
+			return props.Integer(tk.Int(n.Value)), nil
 		}
 	}
 	return nil, nil
@@ -320,7 +320,7 @@ func counterSystem(tokens []syntax.Node, _ string) (any, error) {
 			return CounterSystem{Kind: "fixed", Number: 1}, nil
 		}
 		if n, ok := tk.GetNumber(tokens[1], true, true); ok {
-			return CounterSystem{Kind: "fixed", Number: int(n.Value)}, nil
+			return CounterSystem{Kind: "fixed", Number: tk.Int(n.Value)}, nil
 		}
 	case "cyclic", "numeric", "alphabetic", "symbolic", "additive":
 		if len(tokens) == 1 {
@@ -421,7 +421,7 @@ func parseCounterPad(tokens []syntax.Node, baseURL string) (CounterPad, bool, er
 	for _, token := range tokens {
 		if n, ok := tk.GetNumber(token, false, true); ok {
 			if !haveWidth {
-				pad.Width, haveWidth = int(n.Value), true
+				pad.Width, haveWidth = tk.Int(n.Value), true
 			}
 		} else if s, ok, _ := counterSymbol(token, baseURL); ok && s.Kind == "string" {
 			pad.Symbol, haveSymbol = s, true

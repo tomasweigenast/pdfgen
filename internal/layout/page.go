@@ -19,6 +19,46 @@ import (
 // with pages.
 const maxPages = 1 << 17
 
+// maxStalledPages is the number of pages in a row after which a layout that
+// keeps ending pages where one of the two previous pages ended, with the
+// same number of reported footnotes and no out-of-flow box left to place,
+// is considered stuck. A blank page or a change of page size can stall a
+// page or two; a layout that stalls this long never ends.
+const maxStalledPages = 16
+
+// pageEnd is where a page leaves the content, to detect stuck layouts.
+type pageEnd struct {
+	resume   ResumeAt
+	reported int
+}
+
+func (e pageEnd) equal(other pageEnd) bool {
+	return e.reported == other.reported && e.resume.Equal(other.resume)
+}
+
+// stallDetector counts the pages in a row that end where one of the two
+// previous pages ended, which catches layouts stuck on one page and layouts
+// alternating between two.
+type stallDetector struct {
+	ends    [2]pageEnd // the ends of the two previous pages
+	pages   int
+	stalled int
+}
+
+// add records the end of the next page and reports whether the layout is
+// stuck. outOfFlow tells whether out-of-flow boxes are left to place, which
+// can progress while the flow stays where it is.
+func (d *stallDetector) add(end pageEnd, outOfFlow bool) bool {
+	if !outOfFlow && ((d.pages >= 1 && end.equal(d.ends[0])) || (d.pages >= 2 && end.equal(d.ends[1]))) {
+		d.stalled++
+	} else {
+		d.stalled = 0
+	}
+	d.ends[1], d.ends[0] = d.ends[0], end
+	d.pages++
+	return d.stalled >= maxStalledPages
+}
+
 type pageResult struct {
 	Page     *boxes.PageBox
 	ResumeAt ResumeAt
@@ -718,6 +758,7 @@ func equalPageBreaks(a, b PageBreak) bool {
 func makeAllPages(ctx *Context, root boxes.Box, previous []*boxes.PageBox) []*boxes.PageBox {
 	var pages []*boxes.PageBox
 	ctx.RenderedNotes = nil
+	var stalls stallDetector
 	for i := 0; ; i++ {
 		if i >= maxPages {
 			ctx.fail(fmt.Errorf("the document has more than %d pages", maxPages))
@@ -739,6 +780,10 @@ func makeAllPages(ctx *Context, root boxes.Box, previous []*boxes.PageBox) []*bo
 		} else {
 			resume = ctx.PageMaker[i+1].ResumeAt
 			pages = append(pages, previous[i])
+		}
+		if stalls.add(pageEnd{resume.Clone(), len(reported)}, len(ctx.brokenOutOfFlow) > 0) {
+			ctx.fail(fmt.Errorf("the layout does not progress: %d pages in a row end where a recent page ended", maxStalledPages))
+			return pages
 		}
 		if resume == nil && len(reported) == 0 {
 			// Throw away the obsolete pages and content.

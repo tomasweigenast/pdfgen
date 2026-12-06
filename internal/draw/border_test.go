@@ -143,7 +143,6 @@ func TestDottedBordersWithTwoColorsAreSpacedFromCorner(t *testing.T) {
 }
 
 func TestCollapsedTableBordersLookDifferentPerStyle(t *testing.T) {
-	t.Skip("not supported: table layout")
 	const source = `
 		<style>
 			@page { size: 140px 110px }
@@ -159,7 +158,6 @@ func TestCollapsedTableBordersLookDifferentPerStyle(t *testing.T) {
 }
 
 func TestCollapsedTableBordersEquivalentStyles(t *testing.T) {
-	t.Skip("not supported: table layout")
 	const source = `
 		<style>
 			@page { size: 140px 110px }

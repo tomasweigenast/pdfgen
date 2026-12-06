@@ -232,7 +232,7 @@ func validateZIndex(token syntax.Node) props.Value {
 		return props.IntOrKeyword{Keyword: "auto"}
 	}
 	if n, ok := tk.GetNumber(token, true, true); ok {
-		return props.IntOrKeyword{N: int(n.Value)}
+		return props.IntOrKeyword{N: tk.Int(n.Value)}
 	}
 	return nil
 }
