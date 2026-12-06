@@ -51,19 +51,16 @@ const blueImage = `
 
 func TestImagesArePainted(t *testing.T) {
 	tests := []struct {
-		filename, pixels, skip string
+		filename, pixels string
 	}{
-		{"pattern.svg", centeredImage, "not supported: SVG images"},
-		{"pattern.png", centeredImage, ""},
-		{"pattern.palette.png", centeredImage, ""},
-		{"pattern.gif", centeredImage, ""},
-		{"blue.jpg", blueImage, ""},
+		{"pattern.svg", centeredImage},
+		{"pattern.png", centeredImage},
+		{"pattern.palette.png", centeredImage},
+		{"pattern.gif", centeredImage},
+		{"blue.jpg", blueImage},
 	}
 	for _, tt := range tests {
 		t.Run(tt.filename, func(t *testing.T) {
-			if tt.skip != "" {
-				t.Skip(tt.skip)
-			}
 			testutil.AssertNoLogs(t)
 			testutil.AssertPixels(t, tt.pixels, `
 				<style>
