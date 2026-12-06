@@ -1,0 +1,118 @@
+package svg
+
+import "strings"
+
+func init() {
+	tags["use"] = drawUse
+}
+
+// maxUseDepth is the nesting depth of drawn nodes at which a use element
+// stops the drawing of the document, as a use element that directly or
+// indirectly references itself would otherwise be expanded forever.
+const maxUseDepth = 900
+
+// urlParts are the components of a URL that identify a document, and its
+// fragment.
+type urlParts struct {
+	scheme, netloc, path, fragment string
+}
+
+// splitURL splits a URL into its scheme, network location, path and
+// fragment, without validating or decoding them. The query is dropped.
+func splitURL(url string) urlParts {
+	var p urlParts
+	url, p.fragment, _ = strings.Cut(url, "#")
+	url, _, _ = strings.Cut(url, "?")
+	if i := strings.IndexByte(url, ':'); i > 0 && isSchemeStart(url[0]) &&
+		strings.IndexFunc(url[:i], func(r rune) bool { return !isSchemeChar(r) }) < 0 {
+		p.scheme, url = strings.ToLower(url[:i]), url[i+1:]
+	}
+	if rest, ok := strings.CutPrefix(url, "//"); ok {
+		end := strings.IndexByte(rest, '/')
+		if end < 0 {
+			end = len(rest)
+		}
+		p.netloc, url = rest[:end], rest[end:]
+	}
+	p.path = url
+	return p
+}
+
+func isSchemeStart(c byte) bool { return 'a' <= c|0x20 && c|0x20 <= 'z' }
+
+func isSchemeChar(r rune) bool {
+	return r < 0x80 && (isSchemeStart(byte(r)) || isDigit(byte(r)) || r == '+' || r == '-' || r == '.')
+}
+
+// useTree returns a fresh copy of the element referenced by a use element,
+// or nil when it is missing or in another document.
+func useTree(s *SVG, node *Node) *Node {
+	parsed := splitURL(node.Href(s.url))
+	svgURL := splitURL(s.url)
+	if svgURL.scheme == "data" {
+		svgURL = urlParts{}
+	}
+	document := urlParts{parsed.scheme, parsed.netloc, parsed.path, ""}
+	sameOrigin := document == urlParts{} ||
+		document == urlParts{svgURL.scheme, svgURL.netloc, svgURL.path, ""}
+	if parsed.fragment == "" || !sameOrigin {
+		return nil
+	}
+	if cached, ok := s.useCache[parsed.fragment]; ok {
+		return cached.Copy()
+	}
+	child := s.tree.Child(parsed.fragment)
+	if child == nil {
+		return nil
+	}
+	tree := child.Copy()
+	s.useCache[parsed.fragment] = tree
+	return tree
+}
+
+// drawUse draws a use element: the referenced element becomes its only
+// child, moved by x and y. Referenced svg and symbol elements are drawn as
+// nested svg elements, sized by the use element or by their content.
+func drawUse(s *SVG, node *Node, fontSize float64) {
+	if s.depth > maxUseDepth {
+		fail("use elements nested too deeply")
+	}
+	tree := useTree(s, node)
+	if tree == nil {
+		return
+	}
+
+	if tag := tree.Tag(); tag == "svg" || tag == "symbol" {
+		width, hasWidth := node.Attrib["width"]
+		height, hasHeight := node.Attrib["height"]
+		if hasWidth && hasHeight {
+			tree.Attrib["width"] = width
+			tree.Attrib["height"] = height
+		} else {
+			tree.SetTag("g")
+			box := emptyBoundingBox
+			if boundingBox != nil {
+				box = boundingBox(s, tree, fontSize, true)
+			}
+			if box.Valid() {
+				tree.Attrib["width"] = formatFloat(box[0] + box[2])
+				tree.Attrib["height"] = formatFloat(box[1] + box[3])
+			}
+		}
+		tree.SetTag("svg")
+	}
+
+	// Force the cascade to go through the children again.
+	tree.children, tree.hasChildren, tree.childrenOverride = nil, false, nil
+	node.cascade(tree)
+	consumed := false
+	node.OverrideChildren(func() []*Node {
+		if consumed {
+			return nil
+		}
+		consumed = true
+		return []*Node{tree}
+	})
+	x, y := s.point(node.Get("x", ""), node.Get("y", ""), fontSize)
+	s.stream.Transform(1, 0, 0, 1, x, y)
+}
