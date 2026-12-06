@@ -429,3 +429,19 @@ func transform(transformString, transformOrigin string, fontSize, diagonal float
 	}
 	return matrix.New(1, 0, 0, 1, -originX, -originY).Mul(m)
 }
+
+// point pops the first two size values of a list. It stops the drawing of
+// the element, with a pointError, when there is no second value.
+func point(s *SVG, str string, fontSize float64) (x, y float64, rest string) {
+	i := strings.IndexByte(str, ' ')
+	if i < 0 {
+		panic(pointError{})
+	}
+	xs, tail := str[:i], str[i+1:]
+	ys, rest := tail, ""
+	if j := strings.IndexByte(tail, ' '); j >= 0 {
+		ys, rest = tail[:j], tail[j+1:]
+	}
+	x, y = s.point(xs, ys, fontSize)
+	return x, y, rest
+}
