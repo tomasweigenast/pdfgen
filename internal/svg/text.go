@@ -250,6 +250,9 @@ func drawText(s *SVG, node *Node, fontSize float64) {
 		s.fillStroke(fill, stroke, false, true)
 		m := matrix.New(scaleX, 0, 0, -1, l.xPos, l.yPos)
 		if l.angle != 0 {
+			if math.IsInf(l.angle, 0) {
+				fail("infinite text rotation")
+			}
 			a, c := math.Cos(l.angle), math.Sin(l.angle)
 			m = matrix.New(a, -c, c, a, 0, 0).Mul(m)
 		}

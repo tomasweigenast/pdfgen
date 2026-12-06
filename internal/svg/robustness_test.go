@@ -86,6 +86,11 @@ func TestNonFiniteAnglesFailTheImage(t *testing.T) {
 	}
 }
 
+func TestInfiniteTextRotationFailsTheImage(t *testing.T) {
+	assertRenderFails(t, `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+		<text y="20" rotate="1e400">a</text></svg>`)
+}
+
 func TestRepeatedRadialGradientWithInfiniteRadiusFailsTheImage(t *testing.T) {
 	assertRenderFails(t, `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
 		<radialGradient id="g" r="5" spreadMethod="reflect">
