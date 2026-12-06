@@ -350,8 +350,8 @@ func ellipticalArcBoundingBox(x1, y1, rx, ry, phi float64, large, sweep bool, x,
 	x1prime := math.Cos(phi)*(x1-x)/2 + math.Sin(phi)*(y1-y)/2
 	y1prime := -math.Sin(phi)*(x1-x)/2 + math.Cos(phi)*(y1-y)/2
 
-	radicant := rx*rx*ry*ry - rx*rx*y1prime*y1prime - ry*ry*x1prime*x1prime
-	denominator := rx*rx*y1prime*y1prime + ry*ry*x1prime*x1prime
+	radicant := square(rx)*square(ry) - square(rx)*square(y1prime) - square(ry)*square(x1prime)
+	denominator := square(rx)*square(y1prime) + square(ry)*square(x1prime)
 	if denominator == 0 {
 		fail("float division by zero")
 	}
@@ -360,7 +360,7 @@ func ellipticalArcBoundingBox(x1, y1, rx, ry, phi float64, large, sweep bool, x,
 
 	if radicant < 0 {
 		ratio := rx / ry
-		radicant = y1prime*y1prime + x1prime*x1prime/(ratio*ratio)
+		radicant = square(y1prime) + square(x1prime)/square(ratio)
 		if radicant < 0 {
 			return endpoints()
 		}

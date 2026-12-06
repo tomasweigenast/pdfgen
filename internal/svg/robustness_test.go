@@ -100,6 +100,31 @@ func TestRepeatedRadialGradientWithInfiniteRadiusFailsTheImage(t *testing.T) {
 		<rect width="100" height="100" fill="url(#g)"/></svg>`)
 }
 
+// Squares that overflow fail the image, while infinite values are kept.
+func TestOverflowingSquaresFailTheImage(t *testing.T) {
+	const head = `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">`
+	for name, content := range map[string]string{
+		"arc end point":    `<path d="M0 0 A5 5 0 0 0 1e160 0" stroke="black"/>`,
+		"arc radius":       `<path d="M0 0 A1e160 1 0 0 0 10 10" stroke="black"/>`,
+		"arc bounding box": `<svg><path d="M0 0 A1e160 1e-160 0 0 0 1 1" stroke="black"/></svg>`,
+		"gradient vector": `<linearGradient id="g" gradientUnits="userSpaceOnUse" x2="1e160" spreadMethod="repeat">
+			<stop stop-color="green"/><stop offset="1" stop-color="blue"/></linearGradient>
+			<rect width="50" height="50" fill="url(#g)"/>`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			assertRenderFails(t, head+content+`<rect x="60" width="30" height="30"/></svg>`)
+		})
+	}
+}
+
+func TestInfiniteArcEndPointDraws(t *testing.T) {
+	_, lines := renderSVG(t, `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+		<path d="M0 0 A5 5 0 0 0 1e400 0" stroke="black"/></svg>`)
+	if len(lines) > 0 {
+		t.Errorf("logged %q", lines)
+	}
+}
+
 // An arc whose end point is exactly twice the radius away has a center on
 // the chord: the square root of its offset must not go below zero, whether or
 // not the platform fuses multiplications and subtractions.

@@ -199,7 +199,7 @@ func drawPath(s *SVG, node *Node, fontSize float64) {
 			angle := math.Atan2(ye, xe)
 
 			// Put the second point onto the x axis.
-			xe = math.Sqrt(xe*xe + ye*ye)
+			xe = math.Sqrt(square(xe) + square(ye))
 			ye = 0
 
 			// Update the x radius if it is too small.
@@ -210,7 +210,7 @@ func drawPath(s *SVG, node *Node, fontSize float64) {
 			// The products are rounded before the subtraction: a fused
 			// multiply-subtract can make the difference of equal squares
 			// negative, and its root NaN.
-			yc := math.Sqrt(float64(rx*rx) - float64(xc*xc))
+			yc := math.Sqrt(square(rx) - square(xc))
 
 			// Choose between the two circles according to flags.
 			if large == sweep {

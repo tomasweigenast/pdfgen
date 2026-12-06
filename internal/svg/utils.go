@@ -24,6 +24,17 @@ func fail(format string, args ...any) {
 	panic(renderError{fmt.Sprintf(format, args...)})
 }
 
+// square returns x², failing when a finite x has a square too large to be
+// represented. The product is rounded on its own, so that it is never fused
+// with a following addition or subtraction.
+func square(x float64) float64 {
+	result := float64(x * x)
+	if math.IsInf(result, 0) && !math.IsInf(x, 0) {
+		fail("result too large")
+	}
+	return result
+}
+
 // pointError is raised, as a panic, when a list of points ends early. The
 // drawing of the current element stops and the document goes on.
 type pointError struct{}

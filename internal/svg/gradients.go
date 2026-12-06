@@ -290,7 +290,7 @@ func spreadLinearGradient(spread string, positions []float64, colors []syntax.Co
 		if ty1 < ty2 {
 			ya1, ya2 = by1, by2
 		}
-		squaredLength := math.Pow(math.Hypot(xv, yv), 2)
+		squaredLength := square(math.Hypot(xv, yv))
 		if squaredLength == 0 {
 			fail("cannot spread a gradient whose vector is empty")
 		}
