@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.3.0](https://github.com/tomasweigenast/pdfgen/compare/v0.2.0...v0.3.0) (2026-12-06)
+
+
+### Features
+
+* draw table backgrounds and collapsed borders ([ffba44b](https://github.com/tomasweigenast/pdfgen/commit/ffba44b3ca0a375e7b77ea25b17231af31cde2db))
+* lay out multi-column boxes ([e526006](https://github.com/tomasweigenast/pdfgen/commit/e526006f7959e1dca679f1333b3122b62414249d))
+* lay out multi-column boxes and draw tables ([de10e53](https://github.com/tomasweigenast/pdfgen/commit/de10e53c5aa9d0357c2ad1d8c6539f746b998cbc))
+
+
+### Bug Fixes
+
+* choose the compatibility mode of a document from its doctype ([68ef57a](https://github.com/tomasweigenast/pdfgen/commit/68ef57a1e240d7c5e58fe5552106474159d4e325))
+* compare doctype identifiers ASCII case-insensitively ([f0fff98](https://github.com/tomasweigenast/pdfgen/commit/f0fff985344f2f2ec9c2120ecb388acdf9eda552))
+* keep footnotes reported for a line in order after it breaks ([82b2157](https://github.com/tomasweigenast/pdfgen/commit/82b2157849cb0736f667ab94dfa3eca22d359957))
+* lay out notes stored after the note area asks for them ([36c5403](https://github.com/tomasweigenast/pdfgen/commit/36c54036664b686aa529354ff6714b3e734e0af6))
+* saturate CSS integers beyond the range of int ([744d506](https://github.com/tomasweigenast/pdfgen/commit/744d506b395c1d8c42f1fa4537f9cbc51bd35a8d))
+* stop a layout that no longer progresses ([68f9c6c](https://github.com/tomasweigenast/pdfgen/commit/68f9c6cd632f9db14d832399d4da1e5553faefd5))
+* stop reporting column footnotes when none are left ([71dc2b2](https://github.com/tomasweigenast/pdfgen/commit/71dc2b240edfbda2181e9f6a8d6979f4ae9b5e96))
+* treat the end of a leader as a no-break space when breaking lines ([7343881](https://github.com/tomasweigenast/pdfgen/commit/7343881906b709fce3b95411d28f644dcba2b9bb))
+
 ## [0.2.0](https://github.com/tomasweigenast/pdfgen/compare/v0.1.0...v0.2.0) (2026-12-05)
 
 
