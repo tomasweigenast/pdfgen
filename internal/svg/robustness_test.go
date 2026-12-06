@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/base64"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -220,4 +222,29 @@ func TestExponentialUseExpansionFailsTheImage(t *testing.T) {
 	}
 	b.WriteString(`</defs><use href="#l12"/><use href="#l12" opacity="0.5"/></svg>`)
 	assertRenderFails(t, b.String())
+}
+
+// Nested SVG images share the limit of drawn nodes of the image that draws
+// them: images of images expand exponentially too.
+func TestExponentialNestedImagesFailTheImage(t *testing.T) {
+	dir := t.TempDir()
+	const levels = 6
+	for i := range levels {
+		body := `<rect width="1" height="1"/>`
+		if i < levels-1 {
+			body = strings.Repeat(fmt.Sprintf(`<image href="n%d.svg" width="10" height="10"/>`, i+1), 10)
+		}
+		svg := `<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">` + body + `</svg>`
+		if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("n%d.svg", i)), []byte(svg), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	logs := testutil.CaptureLogs(t)
+	rendertest.PDF(t, `<style>@page { size: 100px }</style><img src="file://`+filepath.ToSlash(filepath.Join(dir, "n0.svg"))+`">`)
+	for _, line := range logs.Lines() {
+		if strings.Contains(line, "Failed to render SVG image") {
+			return
+		}
+	}
+	t.Errorf("rendering did not fail, logs: %q", logs.Lines())
 }

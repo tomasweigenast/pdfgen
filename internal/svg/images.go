@@ -87,6 +87,11 @@ func drawImage(s *SVG, node *Node, fontSize float64) {
 	if !ok {
 		rendering = "auto"
 	}
-	image.Draw(s.stream, intrinsicWidth, intrinsicHeight, rendering)
+	if nested, ok := image.(*Image); ok {
+		// Nested documents count their nodes with those of this one.
+		nested.draw(s.stream, intrinsicWidth, intrinsicHeight, s.visited)
+	} else {
+		image.Draw(s.stream, intrinsicWidth, intrinsicHeight, rendering)
+	}
 	s.stream.PopState()
 }
