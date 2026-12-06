@@ -34,7 +34,7 @@ func TestShowRunLogsMissingGlyphs(t *testing.T) {
 	s.BeginText()
 	var shift float64
 	for _, run := range line.Runs {
-		showRun(s, run, text, &shift)
+		s.ShowRun(run, text, &shift)
 	}
 	s.EndText()
 
@@ -53,7 +53,7 @@ func TestShowRunMovesPastEmptyGlyphs(t *testing.T) {
 	s.BeginText()
 	var shift float64
 	for _, run := range line.Runs {
-		showRun(s, run, text, &shift)
+		s.ShowRun(run, text, &shift)
 	}
 	s.EndText()
 	// The tab is not drawn: the second glyph carries its advance.
@@ -67,7 +67,7 @@ func showRunContent(t *testing.T, run *linebreak.Run, text string) string {
 	s := stream.New(stream.NewResources(writer.Ref{Num: 1}), stream.Options{})
 	s.BeginText()
 	var shift float64
-	showRun(s, run, text, &shift)
+	s.ShowRun(run, text, &shift)
 	s.EndText()
 	return string(s.Bytes())
 }
