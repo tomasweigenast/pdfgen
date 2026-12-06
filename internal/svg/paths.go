@@ -207,7 +207,10 @@ func drawPath(s *SVG, node *Node, fontSize float64) {
 
 			// Find one circle centre.
 			xc := xe / 2
-			yc := math.Sqrt(rx*rx - xc*xc)
+			// The products are rounded before the subtraction: a fused
+			// multiply-subtract can make the difference of equal squares
+			// negative, and its root NaN.
+			yc := math.Sqrt(float64(rx*rx) - float64(xc*xc))
 
 			// Choose between the two circles according to flags.
 			if large == sweep {

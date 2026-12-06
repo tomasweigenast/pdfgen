@@ -1,6 +1,7 @@
 package svg_test
 
 import (
+	"bytes"
 	"encoding/base64"
 	"strings"
 	"testing"
@@ -55,4 +56,18 @@ func TestNestingTooDeepFailsTheImage(t *testing.T) {
 	svg := `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">` +
 		strings.Repeat("<g>", 3000) + `<rect width="10" height="10"/>` + strings.Repeat("</g>", 3000) + `</svg>`
 	assertRenderFails(t, svg)
+}
+
+// An arc whose end point is exactly twice the radius away has a center on
+// the chord: the square root of its offset must not go below zero, whether or
+// not the platform fuses multiplications and subtractions.
+func TestArcWithRadiusEqualToHalfChordHasFiniteCurves(t *testing.T) {
+	pdf, lines := renderSVG(t, `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+		<path d="M10 10 a30 -30 30 1 1 50 50" stroke="blue" fill="none"/></svg>`)
+	if len(lines) > 0 {
+		t.Errorf("logged %q", lines)
+	}
+	if bytes.Contains(bytes.ToLower(pdf), []byte("nan")) {
+		t.Error("the content stream has NaN coordinates")
+	}
 }
