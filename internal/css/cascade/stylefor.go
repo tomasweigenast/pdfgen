@@ -247,9 +247,13 @@ func (sf *StyleFor) setComputedStyles(el, parent *html.Element, pseudo string, c
 		root = sf.styles[styleKey{sf.doc.Root, ""}]
 	}
 	k := styleKey{el, pseudo}
-	style := computed.NewStyle(sf.ctx, parentStyle, root, sf.cascaded[k], pseudo, sf.doc.BaseURL)
+	cascaded := sf.cascaded[k]
+	style := computed.NewStyle(sf.ctx, parentStyle, root, cascaded, pseudo, sf.doc.BaseURL)
 	sf.styles[k] = style
-	if collector != nil {
+	// The anchor property is not inherited: without a declaration, it has
+	// its initial value, none. Not computing it keeps the many styles that
+	// are never used, such as most ::marker styles, empty.
+	if _, declared := cascaded["anchor"]; declared && collector != nil {
 		if anchor := style.Anchor(); anchor != "" {
 			collector.CollectAnchor(string(anchor))
 		}
