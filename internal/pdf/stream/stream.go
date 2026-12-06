@@ -63,6 +63,12 @@ type Stream struct {
 	font, oldFont      *fontState
 	ctmStack           []matrix.Matrix
 	compress           bool
+
+	// emojis are the color glyphs shown since they were last taken, and
+	// lineAdvance is the advance in px of the glyphs shown by ShowLine so
+	// far.
+	emojis      []Emoji
+	lineAdvance float64
 }
 
 // New returns an empty stream that registers its resources in res.

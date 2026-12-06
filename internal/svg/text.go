@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/tomasweigenast/pdfgen/internal/images"
 	"github.com/tomasweigenast/pdfgen/internal/matrix"
 	"github.com/tomasweigenast/pdfgen/internal/pdf/stream"
 	"github.com/tomasweigenast/pdfgen/internal/text/fonts"
@@ -197,6 +198,7 @@ func drawText(s *SVG, node *Node, fontSize float64) {
 		layout     *linebreak.Layout
 		xPos, yPos float64
 		angle      float64
+		x, y       float64 // the position of the letter, before offsets
 	}
 	var layouts []laidOut
 	for i, l := range letters {
@@ -236,7 +238,7 @@ func drawText(s *SVG, node *Node, fontSize float64) {
 		node.TextBoundingBox = node.TextBoundingBox.Extend(
 			[2]float64{xPosition, yPosition - line.Baseline},
 			[2]float64{xPosition + width, yPosition - line.Baseline + line.Height})
-		layouts = append(layouts, laidOut{line.Layout, xPosition, yPosition, angle})
+		layouts = append(layouts, laidOut{line.Layout, xPosition, yPosition, angle, letterX, letterY})
 	}
 
 	// Set the state once the bounding box is known for gradients and
@@ -245,6 +247,11 @@ func drawText(s *SVG, node *Node, fontSize float64) {
 	fill, stroke := s.setGraphicalState(node, fontSize, nil)
 	s.stream.BeginText()
 
+	type emojiLine struct {
+		x, y   float64
+		emojis []stream.Emoji
+	}
+	var emojiLines []emojiLine
 	for _, l := range layouts {
 		l.layout.Reactivate(style)
 		s.fillStroke(fill, stroke, false, true)
@@ -257,10 +264,17 @@ func drawText(s *SVG, node *Node, fontSize float64) {
 			m = matrix.New(a, -c, c, a, 0, 0).Mul(m)
 		}
 		showFirstLine(s.stream, l.layout, fontSize, m)
+		emojiLines = append(emojiLines, emojiLine{l.x, l.y, s.stream.TakeEmojis()})
 	}
 
 	s.stream.EndText()
 	s.stream.PopState()
+
+	// Color glyphs are drawn at the position of their letter, without the
+	// offsets, scale and rotation of the text.
+	for _, l := range emojiLines {
+		images.DrawEmojis(s.stream, fontSize, l.x, l.y, "auto", l.emojis)
+	}
 }
 
 // showFirstLine shows the first line of a layout with the given text

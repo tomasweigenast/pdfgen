@@ -766,6 +766,52 @@ func TestEmojiTextSvg(t *testing.T) {
     `)
 }
 
+func TestEmojiBitmapTextSvg(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	// The glyphs are drawn at the position of their letter, from the largest
+	// bitmap of the font.
+	testutil.AssertPixels(t, `
+        ____BBBBGGGG
+        ____BBBBGGGG
+        ____BBBBGGGG
+        ____BBBBGGGG
+    `, `
+      <style>
+        @font-face { font-family: testemoji; src: url(testemoji-sbix.ttf) }
+        @page { size: 12px 4px }
+        body { margin: 0 }
+        svg { display: block }
+      </style>
+      <svg width="12px" height="4px" viewBox="0 0 12 4">
+        <text x="0" y="3.2" font-family="testemoji" font-size="4">AEF</text>
+      </svg>
+    `)
+}
+
+func TestEmojiVectorTextSvg(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	testutil.AssertPixels(t, `
+        ____________
+        ____________
+        ____________
+        ____________
+        ____RRRRGGGG
+        ____RRRRGGGG
+        ____BBBB____
+        ____BBBB____
+    `, `
+      <style>
+        @font-face { font-family: testemoji; src: url(testemoji-svg.ttf) }
+        @page { size: 12px 8px }
+        body { margin: 0 }
+        svg { display: block }
+      </style>
+      <svg width="12px" height="8px" viewBox="0 0 12 8">
+        <text x="0" y="4" font-family="testemoji" font-size="4">AEF</text>
+      </svg>
+    `)
+}
+
 func TestTextFontFamily(t *testing.T) {
 	testutil.AssertNoLogs(t)
 	testutil.AssertPixels(t, `

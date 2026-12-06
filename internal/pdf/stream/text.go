@@ -2,10 +2,12 @@ package stream
 
 import (
 	"math"
+	"strconv"
 	"unicode/utf8"
 
 	"github.com/tomasweigenast/pdfgen/internal/logging"
 	"github.com/tomasweigenast/pdfgen/internal/pdf/fonts"
+	textfonts "github.com/tomasweigenast/pdfgen/internal/text/fonts"
 	"github.com/tomasweigenast/pdfgen/internal/text/linebreak"
 )
 
@@ -16,6 +18,7 @@ const MinFontSize = 1e-6
 // ShowLine shows the glyphs of a laid out line at the current text matrix.
 // text is the text of the layout the clusters of the line point into.
 func (s *Stream) ShowLine(line *linebreak.Line, text string) {
+	s.lineAdvance = 0
 	shift := 0.0
 	for _, run := range line.Runs {
 		s.ShowRun(run, text, &shift)
@@ -64,6 +67,21 @@ func (s *Stream) ShowRun(run *linebreak.Run, text string, shift *float64) {
 
 		offset := toTJ(g.XOffsetPx())
 		logical := font.LogicalWidth(cid, size)
+		if color := run.Face.Color(); (color.SVG || color.PNG) && !g.Missing() {
+			// A face with an SVG table is drawn from it alone, even for
+			// the glyphs it has no document for.
+			var e Emoji
+			var ok bool
+			if color.SVG {
+				e, ok = svgEmoji(run.Face, font, g, s.lineAdvance)
+			} else {
+				e, ok = pngEmoji(run.Face, font, g, size, logical, s.lineAdvance)
+			}
+			if ok {
+				s.emojis = append(s.emojis, e)
+			}
+		}
+		s.lineAdvance += advance
 		el := fonts.TJElement{
 			CID:    cid,
 			Before: -(toTJ(*shift) + offset),
@@ -112,4 +130,68 @@ func clusterText(run *linebreak.Run, i int, text string) string {
 	lo := min(run.Start+cluster, len(text))
 	hi := min(run.Start+end, len(text))
 	return text[lo:hi]
+}
+
+// Emoji is a glyph drawn from an image of its font instead of its outline.
+// Showing a line records its color glyphs, and the caller draws them with the
+// text matrix gone, as images placed from the baseline origin of the line.
+type Emoji struct {
+	// ID identifies the image across the document.
+	ID string
+	// PNG is the image, Width by Height pixels. For a glyph drawn from an
+	// SVG document, SVG is the document and PNG is empty.
+	PNG           []byte
+	Width, Height int
+	SVG           []byte
+	// A and D scale the box of one font size by one font size that the image
+	// fills: A horizontally and D vertically.
+	A, D float64
+	// E is the distance in px from the origin of the line to the glyph, and
+	// F the distance from the baseline to its top, both to the right and
+	// down.
+	E, F float64
+}
+
+// TakeEmojis returns the color glyphs shown since the last call and forgets
+// them.
+func (s *Stream) TakeEmojis() []Emoji {
+	e := s.emojis
+	s.emojis = nil
+	return e
+}
+
+// pngEmoji returns the image of glyph g of a face with PNG bitmaps, shown at
+// size px. logical is the advance of the glyph in thousandths of an em, and
+// advance the width in px of the glyphs before it in the line.
+//
+// The image is as wide as the glyph advances, keeps its proportions, and
+// hangs from the top of the em box, which the ascent of the face sets from
+// the baseline.
+func pngEmoji(face *textfonts.Face, font *fonts.Font, g linebreak.Glyph, size, logical, advance float64) (Emoji, bool) {
+	data, w, h, ok := face.GlyphPNG(uint16(g.ID))
+	if !ok || h == 0 {
+		return Emoji{}, false
+	}
+	d := logical / 1000
+	ascent := textfonts.FromUnits(face.Metrics(size).Ascent)
+	return Emoji{
+		ID:  font.Hash + strconv.Itoa(int(g.ID)),
+		PNG: data, Width: w, Height: h,
+		A: float64(w) / float64(h) * d,
+		D: d,
+		E: advance,
+		F: ascent/size - size,
+	}, true
+}
+
+// svgEmoji returns the image of glyph g of a face with an SVG table. The
+// document fills a box of one font size by one font size placed at the
+// baseline origin of the glyph, which is what the em square of a document
+// without a viewBox starts at.
+func svgEmoji(face *textfonts.Face, font *fonts.Font, g linebreak.Glyph, advance float64) (Emoji, bool) {
+	doc, ok := face.GlyphSVG(uint16(g.ID))
+	if !ok {
+		return Emoji{}, false
+	}
+	return Emoji{ID: font.Hash + strconv.Itoa(int(g.ID)), SVG: doc, A: 1, D: 1, E: advance}, true
 }

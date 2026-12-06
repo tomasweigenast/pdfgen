@@ -8,6 +8,7 @@ import (
 	"github.com/tomasweigenast/pdfgen/internal/css/computed"
 	"github.com/tomasweigenast/pdfgen/internal/css/props"
 	"github.com/tomasweigenast/pdfgen/internal/css/syntax"
+	"github.com/tomasweigenast/pdfgen/internal/images"
 	"github.com/tomasweigenast/pdfgen/internal/layout"
 	"github.com/tomasweigenast/pdfgen/internal/logging"
 	"github.com/tomasweigenast/pdfgen/internal/pdf/stream"
@@ -67,6 +68,7 @@ func drawText(s *stream.Stream, tb *boxes.TextBox, offsetX float64, textOverflow
 	s.BeginText()
 	drawFirstLine(s, tb, textOverflow, blockEllipsis, tb.PositionX, tb.PositionY+baseline)
 	s.EndText()
+	images.DrawEmojis(s, fontSize, tb.PositionX, tb.PositionY+baseline, string(style.ImageRendering()), s.TakeEmojis())
 
 	if hasLine("line-through") {
 		decorate(baseline-unitsToPx(metrics.StrikethroughPosition), unitsToPx(metrics.StrikethroughThickness))
