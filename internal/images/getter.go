@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/tomasweigenast/pdfgen/internal/logging"
+	"github.com/tomasweigenast/pdfgen/internal/text/fonts"
 	"github.com/tomasweigenast/pdfgen/internal/urls"
 )
 
@@ -53,12 +54,14 @@ func NewGetter(ctx context.Context, fetcher urls.Fetcher, cache *Cache, opts Opt
 	if cache == nil {
 		cache = NewCache()
 	}
-	return func(url, forcedMIME string, orientation Orientation) (Image, error) {
+	var getter Getter
+	getter = func(url, forcedMIME string, orientation Orientation) (Image, error) {
 		key := cacheKey{url, orientation}
 		if img, ok := cache.get(key); ok {
 			return img, nil
 		}
-		img, err := load(ctx, fetcher, url, forcedMIME, orientation, opts)
+		env := SVGEnv{Context: ctx, Fetcher: fetcher, GetImage: getter, FontConfig: opts.FontConfig}
+		img, err := load(env, url, forcedMIME, orientation, opts)
 		if err != nil {
 			if urls.IsFatal(err) {
 				return nil, err
@@ -69,10 +72,11 @@ func NewGetter(ctx context.Context, fetcher urls.Fetcher, cache *Cache, opts Opt
 		cache.put(key, img)
 		return img, nil
 	}
+	return getter
 }
 
-func load(ctx context.Context, fetcher urls.Fetcher, url, forcedMIME string, orientation Orientation, opts Options) (Image, error) {
-	resp, err := fetcher.Fetch(ctx, url, nil)
+func load(env SVGEnv, url, forcedMIME string, orientation Orientation, opts Options) (Image, error) {
+	resp, err := env.Fetcher.Fetch(env.Context, url, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -91,7 +95,7 @@ func load(ctx context.Context, fetcher urls.Fetcher, url, forcedMIME string, ori
 	var svgErr error
 	if mime == "image/svg+xml" {
 		var img Image
-		if img, svgErr = decodeSVG(data, url); svgErr == nil {
+		if img, svgErr = decodeSVG(data, url, env); svgErr == nil {
 			return img, nil
 		}
 	}
@@ -102,16 +106,34 @@ func load(ctx context.Context, fetcher urls.Fetcher, url, forcedMIME string, ori
 	if mime == "image/svg+xml" {
 		return nil, svgErr
 	}
-	if img, svgErr := decodeSVG(data, url); svgErr == nil {
+	if img, svgErr := decodeSVG(data, url, env); svgErr == nil {
 		return img, nil
 	}
 	return nil, err
 }
 
-// decodeSVG is the entry point for vector images, which are not supported yet.
-var decodeSVG = func(data []byte, url string) (Image, error) {
-	return nil, errors.New("SVG images are not supported")
+// SVGEnv is what an SVG image needs from the document that embeds it: the
+// fetcher for the resources it references, the getter for its images and
+// the font configuration for its text.
+type SVGEnv struct {
+	Context  context.Context
+	Fetcher  urls.Fetcher
+	GetImage Getter
+	// FontConfig may be nil, the SVG text then using the system fonts.
+	FontConfig *fonts.FontConfiguration
 }
+
+// SVGDecoder makes an image from an SVG document found at url.
+type SVGDecoder func(data []byte, url string, env SVGEnv) (Image, error)
+
+// errNoSVG is returned for SVG documents when no decoder is registered.
+var errNoSVG = errors.New("SVG images are not supported")
+
+var decodeSVG SVGDecoder = func([]byte, string, SVGEnv) (Image, error) { return nil, errNoSVG }
+
+// RegisterSVGDecoder sets the decoder of SVG images. The package that draws
+// SVG documents registers itself, as it depends on this one.
+func RegisterSVGDecoder(d SVGDecoder) { decodeSVG = d }
 
 // imageID names an image after its URL, and after its orientation when that
 // differs from the file's own, so that each variant has its own XObject.

@@ -9,6 +9,7 @@ import (
 	"github.com/tomasweigenast/pdfgen/internal/css/cascade"
 	"github.com/tomasweigenast/pdfgen/internal/css/targets"
 	"github.com/tomasweigenast/pdfgen/internal/images"
+	"github.com/tomasweigenast/pdfgen/internal/svg"
 	"github.com/tomasweigenast/pdfgen/internal/testutil/csstest"
 	"github.com/tomasweigenast/pdfgen/internal/units"
 	"github.com/tomasweigenast/pdfgen/internal/urls"
@@ -52,11 +53,14 @@ func newLineFixture(t *testing.T, source, tag string, width float64) *lineFixtur
 	env := csstest.Environment()
 	collector := targets.NewCollector()
 	styles := csstest.StyleFor(t, doc, cascade.Options{Environment: env, Targets: collector})
+	fetcher := urls.NewDefaultFetcher()
+	getImage := images.NewGetter(context.Background(), fetcher, nil, images.Options{FontConfig: env.FontConfig})
 	builder := &boxes.Builder{
 		StyleFor:     styles,
 		Targets:      collector,
 		CounterStyle: env.CounterStyle,
-		GetImage:     images.NewGetter(context.Background(), urls.NewDefaultFetcher(), nil, images.Options{}),
+		GetImage:     getImage,
+		InlineSVG:    svg.NewInlineLoader(context.Background(), fetcher, getImage, env.FontConfig),
 	}
 	root, err := builder.Build(doc)
 	if err != nil {

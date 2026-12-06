@@ -334,6 +334,29 @@ func TestWhiteSpaceAndBreakingMapToKeywords(t *testing.T) {
 	}
 }
 
+// Every text box of a style lays its text out with the line break style of
+// the style, which is made once until a value of the style is set.
+func TestLineBreakStyleIsMadeOnceUntilAValueIsSet(t *testing.T) {
+	s := New(nil)
+	first := s.LineBreakStyle()
+	if allocs := testing.AllocsPerRun(10, func() { s.LineBreakStyle() }); allocs != 0 {
+		t.Errorf("LineBreakStyle allocates %v times when called again, want 0", allocs)
+	}
+	if s.LineBreakStyle() != first {
+		t.Error("LineBreakStyle returns a new style when called again")
+	}
+	s.Set(props.PropWhiteSpace, props.Keyword("pre"))
+	if got := s.LineBreakStyle(); got.WhiteSpace != "pre" {
+		t.Errorf("WhiteSpace = %q after setting white-space, want pre", got.WhiteSpace)
+	}
+	if first.WhiteSpace != "normal" {
+		t.Errorf("WhiteSpace of the earlier style = %q, want normal", first.WhiteSpace)
+	}
+	if c := s.Copy(); c.LineBreakStyle() == s.LineBreakStyle() {
+		t.Error("a copy shares the line break style of its original")
+	}
+}
+
 func TestInheritedKeywordsReachTheLineBreakStyle(t *testing.T) {
 	got := lineBreakStyleOf(t, "white-space: pre-wrap; hyphens: auto; overflow-wrap: anywhere", "")
 	if got.WhiteSpace != "pre-wrap" || got.Hyphens != "auto" || got.OverflowWrap != "anywhere" {

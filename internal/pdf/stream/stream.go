@@ -63,6 +63,12 @@ type Stream struct {
 	font, oldFont      *fontState
 	ctmStack           []matrix.Matrix
 	compress           bool
+
+	// emojis are the color glyphs shown since they were last taken, and
+	// lineAdvance is the advance in px of the glyphs shown by ShowLine so
+	// far.
+	emojis      []Emoji
+	lineAdvance float64
 }
 
 // New returns an empty stream that registers its resources in res.
@@ -304,6 +310,12 @@ func (s *Stream) AddGroup(x, y, width, height float64) *Stream {
 	group.id = "x" + strconv.Itoa(s.res.xObject.len())
 	s.res.xObject.set(group.id, group)
 	return group
+}
+
+// SetBBox changes the bounding box of a form XObject or pattern, for groups
+// whose extent is only known once they are drawn.
+func (s *Stream) SetBBox(x1, y1, x2, y2 float64) {
+	s.extra.Set("BBox", writer.Array{writer.Real(x1), writer.Real(y1), writer.Real(x2), writer.Real(y2)})
 }
 
 // AddPattern creates a colored tiling pattern (ISO 32000-1 §8.7.3) whose

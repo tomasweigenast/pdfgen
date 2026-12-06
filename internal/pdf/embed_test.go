@@ -53,3 +53,30 @@ func TestImagesFromSeparateRenderingsAreEmbedded(t *testing.T) {
 		t.Errorf("JPEG embedded %d times, want 2", n)
 	}
 }
+
+func TestSVGGradientColorOperatorsPrecedeThePath(t *testing.T) {
+	// ISO 32000-1 §8.5.2.1 forbids color operators in the path object state.
+	testutil.AssertNoLogs(t)
+	out := writePDF(t, `
+      <svg viewBox="0 0 100 10" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <linearGradient id="g">
+            <stop stop-color="transparent" offset="0"/>
+            <stop stop-color="#008dd4" offset="1"/>
+          </linearGradient>
+        </defs>
+        <path d="M 0,5 h 100" fill="none" stroke="url(#g)" stroke-width="10"/>
+      </svg>
+    `, pdf.Options{})
+	colorSpace := bytes.Index(out, []byte("/Pattern CS"))
+	if colorSpace == -1 {
+		t.Fatal("no stroke color space set")
+	}
+	lineTo := bytes.Index(out, []byte("100 5 l"))
+	if lineTo == -1 {
+		t.Fatal("no line to the end of the path")
+	}
+	if colorSpace > lineTo {
+		t.Errorf("the stroke color space is set at %d, after the path at %d", colorSpace, lineTo)
+	}
+}

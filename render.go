@@ -15,6 +15,7 @@ import (
 	"github.com/tomasweigenast/pdfgen/internal/layout"
 	"github.com/tomasweigenast/pdfgen/internal/logging"
 	"github.com/tomasweigenast/pdfgen/internal/pdf"
+	"github.com/tomasweigenast/pdfgen/internal/svg"
 )
 
 // Document is a laid-out document: its pages, ready to be written as a PDF
@@ -86,13 +87,16 @@ func (h *HTML) Render(opts Options) (*Document, error) {
 	}
 
 	logging.Progressf("Step 4 - Creating formatting structure")
+	getImage := images.NewGetter(context.Background(), h.fetcher, nil, images.Options{
+		OptimizeImages: opts.OptimizeImages,
+		JPEGQuality:    opts.JPEGQuality,
+		DPI:            opts.DPI,
+		FontConfig:     fontConfig.config,
+	})
 	builder := &boxes.Builder{
-		StyleFor: styleFor,
-		GetImage: images.NewGetter(context.Background(), h.fetcher, nil, images.Options{
-			OptimizeImages: opts.OptimizeImages,
-			JPEGQuality:    opts.JPEGQuality,
-			DPI:            opts.DPI,
-		}),
+		StyleFor:     styleFor,
+		GetImage:     getImage,
+		InlineSVG:    svg.NewInlineLoader(context.Background(), h.fetcher, getImage, fontConfig.config),
 		Targets:      collector,
 		CounterStyle: env.CounterStyle,
 	}
@@ -140,6 +144,10 @@ func metadataOf(m *html.Metadata) Metadata {
 }
 
 // WritePDF writes the document as a PDF file to w.
+//
+// A Document must not be written by several goroutines at the same time:
+// drawing its pages reuses state cached in the document. Separate documents
+// can be rendered and written concurrently.
 func (d *Document) WritePDF(w io.Writer, opts Options) error {
 	if err := opts.validateWrite(); err != nil {
 		return err

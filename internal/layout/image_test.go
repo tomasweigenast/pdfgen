@@ -49,7 +49,6 @@ func TestImagesHaveTheirIntrinsicSize(t *testing.T) {
 }
 
 func TestSVGImagesHaveTheirIntrinsicSize(t *testing.T) {
-	t.Skip("not supported: SVG images")
 	for _, source := range []string{
 		`<img src="pattern.svg">`,
 		`<img src="data:image/svg+xml,<svg width='4' height='4'></svg>">`,
@@ -67,7 +66,6 @@ func TestSVGImagesHaveTheirIntrinsicSize(t *testing.T) {
 }
 
 func TestSVGImageInPhysicalUnits(t *testing.T) {
-	t.Skip("not supported: SVG images")
 	_, img := getImg(t, `<img src="data:image/svg+xml,<svg width='2.54cm' height='0.5in'></svg>">`)
 	if img.Base().Width.V != 96 || img.Base().Height.V != 48 {
 		t.Errorf("image is %g × %g, want 96 × 48", img.Base().Width.V, img.Base().Height.V)
@@ -127,10 +125,10 @@ func TestImagesAreSniffedWhenTheirTypeIsWrong(t *testing.T) {
 }
 
 func TestSVGImagesAreSniffedWhenTheirTypeIsWrong(t *testing.T) {
-	t.Skip("not supported: SVG images")
 	for _, url := range []string{
 		`data:image/png,<svg width="1" height="1"></svg>`,
 		"really-a-svg.png",
+		"data:image/svg+xml;base64,R0lGODlhAQABAIABAP///wAAACwAAAAAAQABAAACAkQBADs=",
 	} {
 		getImg(t, fmt.Sprintf("<img src='%s'>", url))
 	}
@@ -236,7 +234,6 @@ func TestBlockImages(t *testing.T) {
 }
 
 func TestSVGImageLayout(t *testing.T) {
-	t.Skip("not supported: SVG images")
 	page := onlyPage(t, renderPages(t, `
         <body style="float: left">
         <img style="height: 200px; margin: 10px; display: block" src="
@@ -354,7 +351,6 @@ func imageMinMaxWidth(t *testing.T, images string) {
 }
 
 func TestImageMinMaxWidthWithRasterAndSVG(t *testing.T) {
-	t.Skip("not supported: SVG images")
 	imageMinMaxWidth(t, `<img src="pattern.png"><img src="pattern.svg">`)
 }
 
@@ -363,7 +359,6 @@ func TestImageMinMaxWidthWithRasterImages(t *testing.T) {
 }
 
 func TestSVGWithoutSizeTakesTheSizeOfItsRatio(t *testing.T) {
-	t.Skip("not supported: SVG images")
 	// The size is undefined when neither the width nor the height is set
 	// (CSS 2.1 §10.3.2).
 	for _, tt := range []struct {
@@ -391,7 +386,6 @@ func TestSVGWithoutSizeTakesTheSizeOfItsRatio(t *testing.T) {
 }
 
 func TestSVGWithoutSizeInTableCell(t *testing.T) {
-	t.Skip("not supported: SVG images")
 	for _, tt := range []struct {
 		css   string
 		width float64

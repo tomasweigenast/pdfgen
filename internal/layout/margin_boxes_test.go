@@ -187,8 +187,6 @@ type topMarginsCase struct {
 	name   string
 	css    func(img func(...int) string) string
 	widths []float64
-	// images tells whether the content has images.
-	images bool
 }
 
 var topMarginsCases = []topMarginsCase{
@@ -196,82 +194,82 @@ var topMarginsCases = []topMarginsCase{
 		return `@top-left { content: ` + img(50, 50) + ` }
         @top-center { content: ` + img(50, 50) + ` }
         @top-right { content: ` + img(50, 50) + ` }`
-	}, []float64{100, 100, 100}, true},
+	}, []float64{100, 100, 100}},
 	{"auto margins are zero", func(img func(...int) string) string {
 		return `@top-left { content: ` + img(50, 50) + `; margin: auto }
         @top-center { content: ` + img(50, 50) + ` }
         @top-right { content: ` + img(50, 50) + ` }`
-	}, []float64{100, 100, 100}, true},
+	}, []float64{100, 100, 100}},
 	{"at least the minimum widths, even if boxes overlap", func(img func(...int) string) string {
 		return `@top-left { content: ` + img(100, 50) + ` }
         @top-center { content: ` + img(300, 150) + ` }
         @top-right { content: 'foo'; width: 200px }`
-	}, []float64{150, 300, 200}, true},
+	}, []float64{150, 300, 200}},
 	{"remaining space is distributed proportionally", func(img func(...int) string) string {
 		return `@top-left { content: ` + img(150, 150) + ` }
         @top-center { content: ` + img(150, 150) + ` }
         @top-right { content: ` + img(150, 150) + ` }`
-	}, []float64{200, 200, 200}, true},
+	}, []float64{200, 200, 200}},
 	{"outer boxes share what the middle one leaves", func(img func(...int) string) string {
 		return `@top-left { content: ` + img(100, 100, 100) + ` }
         @top-center { content: ` + img(100, 100) + ` }
         @top-right { content: ` + img(10) + ` }`
-	}, []float64{220, 160, 10}, true},
+	}, []float64{220, 160, 10}},
 	{"a specified width", func(img func(...int) string) string {
 		return `@top-left { content: ` + img(100, 100, 100) + `; width: 205px }
         @top-center { content: ` + img(100, 100) + ` }
         @top-right { content: ` + img(10) + ` }`
-	}, []float64{205, 190, 10}, true},
+	}, []float64{205, 190, 10}},
 	{"width and the others have no effect without content", func(img func(...int) string) string {
 		return `@top-left { width: 1000px; margin: 1000px; padding: 1000px;
                     border: 1000px solid }
         @top-center { content: ` + img(100, 100) + ` }
         @top-right { content: ` + img(10) + ` }`
-	}, []float64{200, 10}, true},
+	}, []float64{200, 10}},
 	{"shrink-to-fit with 150px left", func(img func(...int) string) string {
 		return `@top-left { content: ''; width: 200px }
         @top-center { content: ''; width: 300px }
         @top-right { content: ` + img(50, 50) + ` }`
-	}, []float64{200, 300, 100}, true},
+	}, []float64{200, 300, 100}},
 	{"shrink-to-fit takes the space that is left", func(img func(...int) string) string {
 		return `@top-left { content: ''; width: 200px }
         @top-center { content: ''; width: 300px }
         @top-right { content: ` + img(100, 100, 100) + ` }`
-	}, []float64{200, 300, 150}, true},
+	}, []float64{200, 300, 150}},
 	{"shrink-to-fit beyond the space that is left", func(img func(...int) string) string {
 		return `@top-left { content: ''; width: 200px }
         @top-center { content: ''; width: 300px }
         @top-right { content: ` + img(170, 175) + ` }`
-	}, []float64{200, 300, 175}, true},
+	}, []float64{200, 300, 175}},
 	{"two boxes with a width", func(img func(...int) string) string {
 		return `@top-left { content: ''; width: 200px }
         @top-right { content: ''; width: 500px }`
-	}, []float64{200, 500}, false},
+	}, []float64{200, 500}},
 	{"one box with a width, one that grows", func(img func(...int) string) string {
 		return `@top-left { content: ''; width: 200px }
         @top-right { content: ` + img(150, 50, 150) + ` }`
-	}, []float64{200, 350}, true},
+	}, []float64{200, 350}},
 	{"one box with a width, one that is wider than the rest", func(img func(...int) string) string {
 		return `@top-left { content: ''; width: 200px }
         @top-right { content: ` + img(150, 50, 150, 200) + ` }`
-	}, []float64{200, 400}, true},
+	}, []float64{200, 400}},
 	{"the left box wider than the page", func(img func(...int) string) string {
 		return `@top-left { content: ` + img(150, 50, 450) + ` }
         @top-right { content: ''; width: 200px }`
-	}, []float64{450, 200}, true},
+	}, []float64{450, 200}},
 	{"two outer boxes share the side", func(img func(...int) string) string {
 		return `@top-left { content: ` + img(150, 100) + ` }
         @top-right { content: ` + img(10, 120) + ` }`
-	}, []float64{250, 130}, true},
+	}, []float64{250, 130}},
 	{"two outer boxes, one wider than the page", func(img func(...int) string) string {
 		return `@top-left { content: ` + img(550, 100) + ` }
         @top-right { content: ` + img(10, 120) + ` }`
-	}, []float64{550, 120}, true},
+	}, []float64{550, 120}},
 	{"the space left goes in proportion to the content", func(img func(...int) string) string {
 		// 250 + (100 * 1 / 4), 250 + (100 * 3 / 4).
 		return `@top-left { content: ` + img(250, 60) + ` }
         @top-right { content: ` + img(250, 180) + ` }`
-	}, []float64{275, 325}, true},
+	}, []float64{275, 325}},
 }
 
 // checkTopMargins renders margin boxes along the top of a page of 800px
@@ -322,9 +320,6 @@ func checkTopMargins(t *testing.T, css string, widths []float64) {
 func TestMarginBoxWidthsFromSVGContent(t *testing.T) {
 	for _, tt := range topMarginsCases {
 		t.Run(tt.name, func(t *testing.T) {
-			if tt.images {
-				t.Skip("not supported: SVG images")
-			}
 			checkTopMargins(t, tt.css(svgImages), tt.widths)
 		})
 	}
