@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/tomasweigenast/pdfgen/internal/testutil"
 )
@@ -222,6 +223,32 @@ func TestEntityAmplificationIsLimited(t *testing.T) {
 	}
 	if _, err := Parse(entityDocument(100_000, 90), "", Env{}); err != nil {
 		t.Errorf("an amplification factor of 90: %v", err)
+	}
+}
+
+// Looking an id up takes a time proportional to the size of the document,
+// even when the element is deeply nested.
+func TestDeeplyNestedIDLookupIsLinear(t *testing.T) {
+	const depth = 30000
+	data := `<svg xmlns="http://www.w3.org/2000/svg">` + strings.Repeat("<g>", depth) +
+		`<rect id="r"/>` + strings.Repeat("</g>", depth) + `</svg>`
+	start := time.Now()
+	doc, err := Parse([]byte(data), "", Env{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsing := time.Since(start)
+	start = time.Now()
+	if node := doc.tree.Child("r"); node == nil || node.Tag() != "rect" {
+		t.Fatalf("found %v", node)
+	}
+	if doc.tree.Child("missing") != nil {
+		t.Fatal("found a missing id")
+	}
+	// The parsing is linear: a quadratic lookup takes hundreds of times
+	// longer at this depth.
+	if lookup := time.Since(start); lookup > 20*parsing+100*time.Millisecond {
+		t.Errorf("lookup took %v, parsing %v", lookup, parsing)
 	}
 }
 

@@ -65,6 +65,34 @@ type element struct {
 	parent   *element
 	children []*element
 	index    int
+	// ids, shared by the elements of a parsed document, finds the
+	// elements that contain an id.
+	ids *idIndex
+}
+
+// idIndex records, for each id looked up, the elements that have a
+// descendant with that id.
+type idIndex struct {
+	root      *element
+	ancestors map[string]map[*element]bool
+}
+
+// contains reports whether a descendant of e, e excluded, has the id.
+func (x *idIndex) contains(e *element, id string) bool {
+	set, ok := x.ancestors[id]
+	if !ok {
+		set = map[*element]bool{}
+		x.root.iter(func(d *element) bool {
+			if v, ok := d.get("id"); ok && v == id {
+				for p := d.parent; p != nil && !set[p]; p = p.parent {
+					set[p] = true
+				}
+			}
+			return true
+		})
+		x.ancestors[id] = set
+	}
+	return set[e]
 }
 
 // Tag returns the tag in "{namespace}name" form, or name alone without a
@@ -163,6 +191,9 @@ func (e *element) iter(yield func(*element) bool) bool {
 
 // findID reports whether a descendant of e, e excluded, has the given id.
 func (e *element) findID(id string) bool {
+	if e.ids != nil {
+		return e.ids.contains(e, id)
+	}
 	for _, c := range e.children {
 		found := false
 		c.iter(func(d *element) bool {
@@ -356,6 +387,8 @@ func parseXML(data []byte) (*element, error) {
 	if root == nil {
 		return nil, ErrNoRoot
 	}
+	ids := &idIndex{root: root, ancestors: map[string]map[*element]bool{}}
+	root.iter(func(e *element) bool { e.ids = ids; return true })
 	return root, nil
 }
 
