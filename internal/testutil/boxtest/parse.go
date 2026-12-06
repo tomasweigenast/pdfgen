@@ -9,6 +9,7 @@ import (
 	"github.com/tomasweigenast/pdfgen/internal/css/targets"
 	"github.com/tomasweigenast/pdfgen/internal/html"
 	"github.com/tomasweigenast/pdfgen/internal/images"
+	"github.com/tomasweigenast/pdfgen/internal/svg"
 	"github.com/tomasweigenast/pdfgen/internal/testutil/csstest"
 	"github.com/tomasweigenast/pdfgen/internal/urls"
 )
@@ -72,12 +73,14 @@ func NewDocument(t testing.TB, source string, opts Options) *Document {
 	}
 
 	fetcher := urls.NewDefaultFetcher()
+	getImage := images.NewGetter(context.Background(), fetcher, nil, images.Options{})
 	return &Document{
 		HTML:     doc,
 		StyleFor: styleFor,
 		Builder: &boxes.Builder{
 			StyleFor:     styleFor,
-			GetImage:     images.NewGetter(context.Background(), fetcher, nil, images.Options{}),
+			GetImage:     getImage,
+			InlineSVG:    svg.NewInlineLoader(context.Background(), fetcher, getImage),
 			Targets:      collector,
 			CounterStyle: env.CounterStyle,
 		},

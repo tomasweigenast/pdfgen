@@ -8,6 +8,7 @@ import (
 	"github.com/tomasweigenast/pdfgen/internal/css/cascade"
 	"github.com/tomasweigenast/pdfgen/internal/css/targets"
 	"github.com/tomasweigenast/pdfgen/internal/images"
+	"github.com/tomasweigenast/pdfgen/internal/svg"
 	"github.com/tomasweigenast/pdfgen/internal/testutil"
 	"github.com/tomasweigenast/pdfgen/internal/testutil/csstest"
 	"github.com/tomasweigenast/pdfgen/internal/urls"
@@ -32,11 +33,14 @@ func paginateWithError(t testing.TB, source string) ([]*boxes.PageBox, error) {
 	env := csstest.Environment()
 	collector := targets.NewCollector()
 	styles := csstest.StyleFor(t, doc, cascade.Options{Environment: env, Targets: collector})
+	fetcher := urls.NewDefaultFetcher()
+	getImage := images.NewGetter(context.Background(), fetcher, nil, images.Options{})
 	builder := &boxes.Builder{
 		StyleFor:     styles,
 		Targets:      collector,
 		CounterStyle: env.CounterStyle,
-		GetImage:     images.NewGetter(context.Background(), urls.NewDefaultFetcher(), nil, images.Options{}),
+		GetImage:     getImage,
+		InlineSVG:    svg.NewInlineLoader(context.Background(), fetcher, getImage),
 	}
 	root, err := builder.Build(doc)
 	if err != nil {

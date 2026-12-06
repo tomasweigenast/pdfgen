@@ -15,6 +15,7 @@ import (
 	"github.com/tomasweigenast/pdfgen/internal/layout"
 	"github.com/tomasweigenast/pdfgen/internal/logging"
 	"github.com/tomasweigenast/pdfgen/internal/pdf"
+	"github.com/tomasweigenast/pdfgen/internal/svg"
 )
 
 // Document is a laid-out document: its pages, ready to be written as a PDF
@@ -86,13 +87,15 @@ func (h *HTML) Render(opts Options) (*Document, error) {
 	}
 
 	logging.Progressf("Step 4 - Creating formatting structure")
+	getImage := images.NewGetter(context.Background(), h.fetcher, nil, images.Options{
+		OptimizeImages: opts.OptimizeImages,
+		JPEGQuality:    opts.JPEGQuality,
+		DPI:            opts.DPI,
+	})
 	builder := &boxes.Builder{
-		StyleFor: styleFor,
-		GetImage: images.NewGetter(context.Background(), h.fetcher, nil, images.Options{
-			OptimizeImages: opts.OptimizeImages,
-			JPEGQuality:    opts.JPEGQuality,
-			DPI:            opts.DPI,
-		}),
+		StyleFor:     styleFor,
+		GetImage:     getImage,
+		InlineSVG:    svg.NewInlineLoader(context.Background(), h.fetcher, getImage),
 		Targets:      collector,
 		CounterStyle: env.CounterStyle,
 	}
