@@ -71,6 +71,15 @@ func NewFace(data []byte, index int) (*Face, error) {
 	if index < 0 || index >= len(loaders) {
 		return nil, fmt.Errorf("font index %d out of range (%d faces)", index, len(loaders))
 	}
+	if colr, err := loaders[index].RawTable(colrTag); err == nil && !colrSane(colr) {
+		// The table is dropped before it is parsed, which could take
+		// forever. Raw keeps the original data for hashing and embedding.
+		hidden, err := opentype.NewLoaders(bytes.NewReader(withoutTable(raw, index, "COLR")))
+		if err != nil {
+			return nil, fmt.Errorf("parsing font: %w", err)
+		}
+		loaders = hidden
+	}
 	gt, err := font.NewFont(loaders[index])
 	if err != nil {
 		return nil, fmt.Errorf("loading font: %w", err)

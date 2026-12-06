@@ -38,10 +38,13 @@ func colorTables(ld *opentype.Loader) ColorTables {
 	}
 }
 
-// colrData reports whether the face has a COLR table with color glyphs.
+var colrTag = opentype.MustNewTag("COLR")
+
+// colrData reports whether the face has a COLR table with color glyphs,
+// within the limits checked by colrSane.
 func colrData(ld *opentype.Loader) bool {
-	raw, err := ld.RawTable(opentype.MustNewTag("COLR"))
-	return err == nil && hasCOLRData(raw)
+	raw, err := ld.RawTable(colrTag)
+	return err == nil && hasCOLRData(raw) && colrSane(raw)
 }
 
 // GlyphPNG returns the PNG image of glyph gid from the largest bitmap strike

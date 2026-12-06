@@ -1,6 +1,7 @@
 package fonts
 
 import (
+	"bytes"
 	"fmt"
 	"math"
 	"os"
@@ -111,5 +112,109 @@ func TestGlyphCOLRDocumentLimit(t *testing.T) {
 	}
 	if !s.overflowed || s.size > colrMaxDocument {
 		t.Errorf("size %d, overflowed %v", s.size, s.overflowed)
+	}
+}
+
+// loadWithin loads a face, failing the test when loading takes longer than
+// limit.
+func loadWithin(t *testing.T, name string, limit time.Duration) *Face {
+	t.Helper()
+	data := readResource(t, name)
+	type result struct {
+		face *Face
+		err  error
+	}
+	done := make(chan result, 1)
+	go func() {
+		face, err := NewFace(data, 0)
+		done <- result{face, err}
+	}()
+	select {
+	case r := <-done:
+		if r.err != nil {
+			t.Fatal(r.err)
+		}
+		if !bytes.Equal(r.face.Raw, data) {
+			t.Errorf("%s: Raw is not the font data", name)
+		}
+		return r.face
+	case <-time.After(limit):
+		t.Fatalf("loading %s took more than %v", name, limit)
+		return nil
+	}
+}
+
+// A COLR table that nests paints too deeply, or shares them so much that
+// expanding them would never end, is dropped as a whole, as HarfBuzz does:
+// the font loads quickly and its glyphs are drawn as plain outlines.
+func TestCOLRTableOverLimitsIsIgnored(t *testing.T) {
+	for _, name := range []string{"colr-shared-paints.ttf", "colr-deep-paints.ttf"} {
+		t.Run(name, func(t *testing.T) {
+			face := loadWithin(t, name, time.Second)
+			if got := face.Color(); got.Any() {
+				t.Errorf("Color() = %+v, want no color tables", got)
+			}
+			if face.GoText.COLR != nil {
+				t.Error("the COLR table was parsed")
+			}
+			if _, ok := face.GlyphCOLR(1); ok {
+				t.Error("glyph 1 has a COLR document")
+			}
+			if !face.HasGlyph('A') {
+				t.Error("the font lost its cmap")
+			}
+		})
+	}
+}
+
+func TestCOLRSaneRejectsOutOfRangePaints(t *testing.T) {
+	// A version 1 header, then a base glyph list with one paint at offset
+	// 10, past the end of the table.
+	table := make([]byte, 34)
+	table[1] = 1
+	table[17] = 34
+	table = append(table, 0, 0, 0, 1, 0, 1, 0, 0, 0, 10)
+	if colrSane(table) {
+		t.Error("a paint out of the table is accepted")
+	}
+	table = append(table, 2, 0, 0, 0x40, 0)
+	if !colrSane(table) {
+		t.Error("a solid paint is rejected")
+	}
+}
+
+// Only the directory of the given face of a collection loses the table.
+func TestWithoutTableInCollection(t *testing.T) {
+	font := readResource(t, "colr-deep-paints.ttf")
+	const dir = 20
+	ttc := append([]byte("ttcf\x00\x01\x00\x00\x00\x00\x00\x02\x00\x00\x00\x00\x00\x00\x00\x14"), font...)
+	out := withoutTable(ttc, 1, "COLR")
+	listed := func(data []byte) bool {
+		n := int(data[dir+5])
+		return bytes.Contains(data[dir+12:dir+12+16*n], []byte("COLR"))
+	}
+	if listed(out) {
+		t.Error("the COLR table is still listed")
+	}
+	if !listed(ttc) {
+		t.Error("the font data was changed")
+	}
+	if !bytes.Equal(withoutTable(ttc, 0, "COLR"), ttc) {
+		t.Error("the directory of face 0 was changed")
+	}
+}
+
+// Paint graphs right at the limits keep their color glyphs.
+func TestCOLRTableAtLimitsIsKept(t *testing.T) {
+	for _, name := range []string{"colr-shared-paints-budget.ttf", "colr-deep-paints-limit.ttf"} {
+		t.Run(name, func(t *testing.T) {
+			face := loadWithin(t, name, time.Second)
+			if got := face.Color(); got != (ColorTables{COLR: true}) {
+				t.Errorf("Color() = %+v", got)
+			}
+			if _, ok := face.GlyphCOLR(1); !ok {
+				t.Error("glyph 1 has no COLR document")
+			}
+		})
 	}
 }
