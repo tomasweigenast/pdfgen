@@ -12,9 +12,10 @@ import (
 // em of 1024 units that is 4px at the sizes used here. Glyph E has a square
 // image and glyph F an image twice as wide as it is high. Fonts with several
 // bitmap sizes keep the smaller ones red and the largest blue and green.
+// testemoji-cbdt-bitmaps.ttf is testemoji-cbdt.ttf without outlines.
 
 func TestEmojiBitmapGlyphs(t *testing.T) {
-	for _, font := range []string{"testemoji-sbix.ttf", "testemoji-cbdt.ttf"} {
+	for _, font := range []string{"testemoji-sbix.ttf", "testemoji-cbdt.ttf", "testemoji-cbdt-bitmaps.ttf"} {
 		t.Run(font, func(t *testing.T) {
 			testutil.AssertNoLogs(t)
 			// The largest bitmap is drawn, as wide as the advance of the

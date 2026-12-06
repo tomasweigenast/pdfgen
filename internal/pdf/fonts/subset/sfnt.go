@@ -45,6 +45,9 @@ func Parse(data []byte, index int) (*Font, error) {
 	if _, ok := tables["CFF2"]; ok {
 		return nil, fmt.Errorf("%w: CFF2 outlines", ErrUnsupported)
 	}
+	if err := addEmptyOutlines(tables); err != nil {
+		return nil, err
+	}
 
 	// A single face parses faster and without the collection directory.
 	standalone := writeSFNT(version, tables)
@@ -315,4 +318,34 @@ func (f *Font) rewriteOutlines(tables map[string][]byte, glyphs []uint16, opts O
 		}
 		return g
 	})
+}
+
+// addEmptyOutlines gives empty glyf and loca tables to a font that has
+// neither TrueType nor CFF outlines, such as a font of bitmap glyphs only:
+// its glyphs are then subset like empty TrueType glyphs. A maxp table of
+// version 0.5, which such fonts may have, is extended to version 1.0 with
+// zero limits.
+func addEmptyOutlines(tables map[string][]byte) error {
+	_, glyf := tables["glyf"]
+	_, cff := tables["CFF "]
+	if glyf || cff {
+		return nil
+	}
+	head, maxp := tables["head"], tables["maxp"]
+	if len(head) < 54 || len(maxp) < 6 {
+		return fmt.Errorf("%w: no outlines", ErrUnsupported)
+	}
+	entry := 2
+	if binary.BigEndian.Uint16(head[50:]) != 0 {
+		entry = 4
+	}
+	if binary.BigEndian.Uint32(maxp) == 0x00005000 {
+		long := make([]byte, 32)
+		binary.BigEndian.PutUint32(long, 0x00010000)
+		copy(long[4:6], maxp[4:6])
+		tables["maxp"] = long
+	}
+	tables["glyf"] = []byte{}
+	tables["loca"] = make([]byte, (int(binary.BigEndian.Uint16(maxp[4:]))+1)*entry)
+	return nil
 }
