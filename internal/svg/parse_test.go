@@ -185,6 +185,26 @@ func TestDuplicateAttributesFail(t *testing.T) {
 	}
 }
 
+func entityDocument(valueLength, references int) []byte {
+	return []byte(`<!DOCTYPE svg [<!ENTITY a "` + strings.Repeat("a", valueLength) + `">]>` +
+		`<svg xmlns="http://www.w3.org/2000/svg"><desc>` + strings.Repeat("&a;", references) + `</desc></svg>`)
+}
+
+func TestEntityAmplificationIsLimited(t *testing.T) {
+	if _, err := Parse(entityDocument(1000, 9000), "", Env{}); err == nil {
+		t.Error("9 MB of entities from 28 kB loaded")
+	}
+	if _, err := Parse(entityDocument(100_000, 100), "", Env{}); err == nil {
+		t.Error("an amplification factor of 100 loaded")
+	}
+	if _, err := Parse(entityDocument(1000, 8000), "", Env{}); err != nil {
+		t.Errorf("8 MB of entities: %v", err)
+	}
+	if _, err := Parse(entityDocument(100_000, 90), "", Env{}); err != nil {
+		t.Errorf("an amplification factor of 90: %v", err)
+	}
+}
+
 func TestInternalEntitiesAreExpanded(t *testing.T) {
 	doc, err := Parse([]byte(`<!DOCTYPE svg [<!ENTITY e "red">]><svg xmlns="http://www.w3.org/2000/svg" fill="&e;"/>`), "", Env{})
 	if err != nil {

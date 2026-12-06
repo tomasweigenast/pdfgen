@@ -220,6 +220,39 @@ func charsetReader(label string, r io.Reader, transcoded bool) (io.Reader, error
 	return texttransform.NewReader(r, enc.NewDecoder()), nil
 }
 
+// entityReference matches a reference to a general entity.
+var entityReference = regexp.MustCompile(`&([^\s;&<>]+);`)
+
+// Documents whose entities expand to more than amplificationThreshold bytes
+// in all are refused when they are more than maxAmplification times larger
+// than the text read up to that point.
+const (
+	amplificationThreshold = 8 << 20
+	maxAmplification       = 100
+)
+
+// amplified reports whether the references to the internal entities of a
+// document expand it beyond the allowed size. References are counted
+// wherever they are, which can only overestimate the expansion.
+func amplified(input []byte, entities map[string]string) bool {
+	if len(entities) == 0 {
+		return false
+	}
+	expanded := 0
+	for _, m := range entityReference.FindAllSubmatchIndex(input, -1) {
+		value, ok := entities[string(input[m[2]:m[3]])]
+		if !ok {
+			continue
+		}
+		expanded += len(value)
+		direct := m[1]
+		if total := direct + expanded; total > amplificationThreshold && total > maxAmplification*direct {
+			return true
+		}
+	}
+	return false
+}
+
 // duplicateAttribute returns the local name of an attribute given twice,
 // attributes being identified by their namespace and local name.
 func duplicateAttribute(attrs []xml.Attr) (string, bool) {
@@ -247,8 +280,12 @@ func duplicateAttribute(attrs []xml.Attr) (string, bool) {
 // document type declaration are expanded as text. External entities are
 // never loaded: a reference to one is an error.
 func parseXML(data []byte) (*element, error) {
-	input, transcoded := decodeByteOrderMark(data)
-	d := xml.NewDecoder(input)
+	reader, transcoded := decodeByteOrderMark(data)
+	input, err := io.ReadAll(reader)
+	if err != nil {
+		return nil, err
+	}
+	d := xml.NewDecoder(bytes.NewReader(input))
 	d.Strict = true
 	d.CharsetReader = func(label string, r io.Reader) (io.Reader, error) {
 		return charsetReader(label, r, transcoded)
@@ -270,6 +307,9 @@ func parseXML(data []byte) (*element, error) {
 					if _, ok := d.Entity[string(m[1])]; !ok {
 						d.Entity[string(m[1])] = string(m[2]) + string(m[3])
 					}
+				}
+				if amplified(input, d.Entity) {
+					return nil, errors.New("limit on input amplification factor (from DTD and entities) breached")
 				}
 			}
 		case xml.StartElement:
