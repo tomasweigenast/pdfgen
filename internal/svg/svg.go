@@ -152,6 +152,9 @@ type SVG struct {
 
 	// beforeDrawNode, when set, is called before each node is drawn.
 	beforeDrawNode func(node *Node)
+
+	// depth is the number of nodes being drawn.
+	depth int
 }
 
 // Parse parses an SVG document. url is the address of the document, used to
@@ -171,6 +174,13 @@ func newSVG(root *element, url string, env Env) (*SVG, error) {
 		return nil, err
 	}
 	s := &SVG{tree: newNode(root, style), url: url, env: env, useCache: map[string]*Node{}}
+	s.initDefs()
+	s.tree.cascade(s.tree)
+	return s, nil
+}
+
+// initDefs creates the lazy definitions of the document.
+func (s *SVG) initDefs() {
 	for _, d := range []struct {
 		field **lazyDefs
 		name  string
@@ -181,8 +191,6 @@ func newSVG(root *element, url string, env Env) (*SVG, error) {
 	} {
 		*d.field = &lazyDefs{name: d.name, svg: s, data: map[string]*Node{}}
 	}
-	s.tree.cascade(s.tree)
-	return s, nil
 }
 
 // recoverError turns a renderError panic into an error.
@@ -252,6 +260,8 @@ func (s *SVG) drawNode(node *Node, fontSize float64, fillStroke bool, context *N
 	if node.Tag() == "defs" {
 		return
 	}
+	s.depth++
+	defer func() { s.depth-- }()
 
 	fontSize = size(node.Get("font-size", "1em"), fontSize, fontSize)
 
