@@ -67,15 +67,22 @@ func (s *Stream) ShowRun(run *linebreak.Run, text string, shift *float64) {
 
 		offset := toTJ(g.XOffsetPx())
 		logical := font.LogicalWidth(cid, size)
-		if color := run.Face.Color(); (color.SVG || color.PNG) && !g.Missing() {
+		if color := run.Face.Color(); color.Any() && !g.Missing() {
 			// A face with an SVG table is drawn from it alone, even for
 			// the glyphs it has no document for.
 			var e Emoji
 			var ok bool
 			if color.SVG {
 				e, ok = svgEmoji(run.Face, font, g, s.lineAdvance)
-			} else {
+			} else if color.PNG {
 				e, ok = pngEmoji(run.Face, font, g, size, logical, s.lineAdvance)
+			} else {
+				// The glyph is placed by its advance less its adjustment,
+				// which is in thousandths of an em but taken as ems. The
+				// adjustment counts the offset of the glyph in 1024ths of
+				// a px per px of font size.
+				kerning := logical + g.XOffsetPx()*1024/size - toTJ(advance)
+				e, ok = colrEmoji(run.Face, font, g, s.lineAdvance-kerning*size)
 			}
 			if ok {
 				s.emojis = append(s.emojis, e)
@@ -150,6 +157,10 @@ type Emoji struct {
 	// F the distance from the baseline to its top, both to the right and
 	// down.
 	E, F float64
+	// LineTop is set for glyphs that hang from the top of their line box:
+	// their F is then the opposite of the baseline of the line, which only
+	// the caller knows.
+	LineTop bool
 }
 
 // TakeEmojis returns the color glyphs shown since the last call and forgets
@@ -194,4 +205,15 @@ func svgEmoji(face *textfonts.Face, font *fonts.Font, g linebreak.Glyph, advance
 		return Emoji{}, false
 	}
 	return Emoji{ID: font.Hash + strconv.Itoa(int(g.ID)), SVG: doc, A: 1, D: 1, E: advance}, true
+}
+
+// colrEmoji returns the image of glyph g of a face with a COLR table, e px
+// from the origin of the line. The document fills a box of one font size by
+// one font size that hangs from the top of the line box.
+func colrEmoji(face *textfonts.Face, font *fonts.Font, g linebreak.Glyph, e float64) (Emoji, bool) {
+	doc, ok := face.GlyphCOLR(uint16(g.ID))
+	if !ok {
+		return Emoji{}, false
+	}
+	return Emoji{ID: font.Hash + strconv.Itoa(int(g.ID)), SVG: doc, A: 1, D: 1, E: e, LineTop: true}, true
 }

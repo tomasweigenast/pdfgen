@@ -830,3 +830,29 @@ func TestTextFontFamily(t *testing.T) {
       </svg>
     `)
 }
+
+func TestEmojiCOLRTextSvg(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	// The glyphs hang from the top of the line of their letter, whatever
+	// the fill of the text.
+	testutil.AssertPixels(t, `
+        ________________
+        KKKKRRRRGGBBRRRR
+        KKKKRRRRGGBBRRRR
+        KKKKBBBBGGBBRRRR
+        KKKKBBBBGGBBGGBB
+        KKKKBBBBGGBBGGBB
+        ________________
+        ________________
+    `, `
+      <style>
+        @font-face { font-family: testemoji; src: url(testemoji-colr.ttf) }
+        @page { size: 16px 8px }
+        body { margin: 0 }
+        svg { display: block }
+      </style>
+      <svg width="16px" height="8px" viewBox="0 0 16 8">
+        <text x="0" y="5" font-family="testemoji" font-size="4" fill="blue">AEFG</text>
+      </svg>
+    `)
+}

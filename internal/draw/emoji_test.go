@@ -60,3 +60,42 @@ func TestEmojiSVGGlyphs(t *testing.T) {
 		</style>
 		<p>AEF</p>`)
 }
+
+func TestEmojiCOLRGlyphs(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	// The glyphs fill a box of one font size from the top of the line, the
+	// view box of their extents centered in it. The glyph with no color
+	// layers is drawn in black, whatever the color of the text.
+	testutil.AssertPixels(t, `
+		KKKKRRRRGGBBRRRR_RR_KKKK
+		KKKKRRRRGGBBRRRR_RR_KKKK
+		KKKKBBBBGGBBGGBB_GG_KKKK
+		KKKKBBBBGGBBGGBB_GG_KKKK
+	`, `
+		<style>
+			@font-face { font-family: testemoji; src: url(testemoji-colr.ttf) }
+			@page { size: 24px 4px }
+			body { font: 4px testemoji; margin: 0; color: red }
+			p { margin: 0 }
+		</style>
+		<p>AEFGLN</p>`)
+}
+
+func TestEmojiCOLRGlyphsLetterSpacing(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	// The adjustment of the glyphs, in thousandths of an em, moves them as
+	// if it were in ems: the second glyph goes out of the page.
+	testutil.AssertPixels(t, `
+		RRRR________
+		RRRR________
+		BBBB________
+		BBBB________
+	`, `
+		<style>
+			@font-face { font-family: testemoji; src: url(testemoji-colr.ttf) }
+			@page { size: 12px 4px }
+			body { font: 4px testemoji; margin: 0; letter-spacing: 1px }
+			p { margin: 0 }
+		</style>
+		<p>EF</p>`)
+}

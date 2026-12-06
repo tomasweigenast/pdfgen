@@ -199,6 +199,7 @@ func drawText(s *SVG, node *Node, fontSize float64) {
 		xPos, yPos float64
 		angle      float64
 		x, y       float64 // the position of the letter, before offsets
+		baseline   float64
 	}
 	var layouts []laidOut
 	for i, l := range letters {
@@ -238,7 +239,7 @@ func drawText(s *SVG, node *Node, fontSize float64) {
 		node.TextBoundingBox = node.TextBoundingBox.Extend(
 			[2]float64{xPosition, yPosition - line.Baseline},
 			[2]float64{xPosition + width, yPosition - line.Baseline + line.Height})
-		layouts = append(layouts, laidOut{line.Layout, xPosition, yPosition, angle, letterX, letterY})
+		layouts = append(layouts, laidOut{line.Layout, xPosition, yPosition, angle, letterX, letterY, line.Baseline})
 	}
 
 	// Set the state once the bounding box is known for gradients and
@@ -248,8 +249,8 @@ func drawText(s *SVG, node *Node, fontSize float64) {
 	s.stream.BeginText()
 
 	type emojiLine struct {
-		x, y   float64
-		emojis []stream.Emoji
+		x, y, baseline float64
+		emojis         []stream.Emoji
 	}
 	var emojiLines []emojiLine
 	for _, l := range layouts {
@@ -264,7 +265,7 @@ func drawText(s *SVG, node *Node, fontSize float64) {
 			m = matrix.New(a, -c, c, a, 0, 0).Mul(m)
 		}
 		showFirstLine(s.stream, l.layout, fontSize, m)
-		emojiLines = append(emojiLines, emojiLine{l.x, l.y, s.stream.TakeEmojis()})
+		emojiLines = append(emojiLines, emojiLine{l.x, l.y, l.baseline, s.stream.TakeEmojis()})
 	}
 
 	s.stream.EndText()
@@ -273,7 +274,7 @@ func drawText(s *SVG, node *Node, fontSize float64) {
 	// Color glyphs are drawn at the position of their letter, without the
 	// offsets, scale and rotation of the text.
 	for _, l := range emojiLines {
-		images.DrawEmojis(s.stream, fontSize, l.x, l.y, "auto", l.emojis)
+		images.DrawEmojis(s.stream, fontSize, l.x, l.y, l.baseline, "auto", l.emojis)
 	}
 }
 
