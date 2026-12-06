@@ -11,6 +11,7 @@ import (
 
 	"github.com/tomasweigenast/pdfgen/internal/testutil"
 	"github.com/tomasweigenast/pdfgen/internal/testutil/rendertest"
+	"github.com/tomasweigenast/pdfgen/internal/urls"
 )
 
 // renderSVG renders an SVG document as an image and returns the PDF and the
@@ -240,7 +241,7 @@ func TestExponentialNestedImagesFailTheImage(t *testing.T) {
 		}
 	}
 	logs := testutil.CaptureLogs(t)
-	rendertest.PDF(t, `<style>@page { size: 100px }</style><img src="file://`+filepath.ToSlash(filepath.Join(dir, "n0.svg"))+`">`)
+	rendertest.PDF(t, `<style>@page { size: 100px }</style><img src="`+urls.PathToURL(filepath.Join(dir, "n0.svg"))+`">`)
 	for _, line := range logs.Lines() {
 		if strings.Contains(line, "Failed to render SVG image") {
 			return
