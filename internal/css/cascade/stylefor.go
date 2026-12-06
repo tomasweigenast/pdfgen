@@ -1,8 +1,10 @@
 package cascade
 
 import (
+	"encoding/binary"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/tomasweigenast/pdfgen/internal/css/computed"
@@ -179,42 +181,30 @@ func NewStyleFor(doc *html.Document, sheets []SheetEntry, presentationalHints bo
 	// Styles are computed in tree order, so that parents come before their
 	// children. Elements with the same parent style, attributes and rules
 	// share their style.
-	shared := map[string]*computed.Style{}
-	var key strings.Builder
+	c := cascader{
+		sf:       sf,
+		blockIDs: map[*ruleBlock]uint64{},
+		styleIDs: map[*computed.Style]uint64{},
+		shared:   map[string]*computed.Style{},
+		cascaded: map[string]computed.Cascaded{},
+	}
 	for _, el := range doc.Elements() {
 		parent := el.ParentElement()
-		key.Reset()
-		if parent != nil {
-			fmt.Fprintf(&key, "%p", sf.styles[styleKey{parent, ""}])
-		}
+		c.match(el)
+		c.cascade(el, withAttributes[el])
 		if withAttributes[el] {
-			fmt.Fprintf(&key, "|%p", el)
+			// The attributes of an element are its own: its style is not
+			// shared.
+			sf.setComputedStyles(el, parent, "", collector)
+			continue
 		}
-		for i := range sheets {
-			entry := &sheets[i]
-			for _, m := range entry.Sheet.Matcher.Match(el) {
-				block := m.Payload.(*ruleBlock)
-				layer := unlayered
-				if block.layered {
-					layer = float64(indexOf(entry.Sheet.Layers(), block.layer))
-				}
-				fmt.Fprintf(&key, "|%p%v%p%v", entry.Sheet, m.Specificity, block, layer)
-				specificity := m.Specificity
-				if entry.Specificity != nil {
-					specificity = *entry.Specificity
-				}
-				style := sf.cascadedFor(styleKey{el, m.PseudoElement})
-				for _, d := range block.declarations {
-					apply(style, d, computed.Weight{Precedence: precedence(entry.Origin, d.Important), Layer: layer, Specificity: specificity})
-				}
-			}
-		}
-		if s, ok := shared[key.String()]; ok {
+		key := c.styleKey(parent)
+		if s, ok := c.shared[string(key)]; ok {
 			sf.styles[styleKey{el, ""}] = s
 			continue
 		}
 		sf.setComputedStyles(el, parent, "", collector)
-		shared[key.String()] = sf.styles[styleKey{el, ""}]
+		c.shared[string(key)] = sf.styles[styleKey{el, ""}]
 	}
 
 	// Pseudo-elements inherit from their element, so they come last. Only
@@ -226,6 +216,144 @@ func NewStyleFor(doc *html.Document, sheets []SheetEntry, presentationalHints bo
 	}
 	sf.cascaded, sf.cascadedOrder = nil, nil
 	return sf
+}
+
+// step is a rule block that an element or one of its pseudo-elements
+// matches, with the weight of its declarations.
+type step struct {
+	pseudo      string
+	entry       int
+	block       *ruleBlock
+	specificity [3]int
+	layer       float64
+}
+
+// cascader cascades the rule blocks that the elements of a document match,
+// in tree order.
+//
+// The cascaded declarations of an element or pseudo-element only depend on
+// the sequence of rule blocks it matches, and the user agent stylesheet
+// gives the same pseudo-elements, such as ::marker, to every element. Equal
+// sequences share their cascaded declarations, which are not modified once
+// cascaded, so that a document does not hold one copy per element.
+type cascader struct {
+	sf *StyleFor
+	// blockIDs and styleIDs number the rule blocks and the styles, to make
+	// the keys of shared and cascaded.
+	blockIDs map[*ruleBlock]uint64
+	styleIDs map[*computed.Style]uint64
+	// shared maps the parent style and the matched rule blocks of the
+	// elements without attributes to their style.
+	shared map[string]*computed.Style
+	// cascaded maps a sequence of matched rule blocks to its declarations.
+	cascaded map[string]computed.Cascaded
+
+	steps []step
+	key   []byte
+}
+
+// match finds the rule blocks that an element and its pseudo-elements
+// match, in cascade order.
+func (c *cascader) match(el *html.Element) {
+	c.steps = c.steps[:0]
+	for i := range c.sf.sheets {
+		entry := &c.sf.sheets[i]
+		for _, m := range entry.Sheet.Matcher.Match(el) {
+			block := m.Payload.(*ruleBlock)
+			layer := math.Inf(1)
+			if block.layered {
+				layer = float64(indexOf(entry.Sheet.Layers(), block.layer))
+			}
+			c.steps = append(c.steps, step{m.PseudoElement, i, block, m.Specificity, layer})
+		}
+	}
+}
+
+// appendStep appends what identifies a matched rule block to the key. The
+// layer of a block only depends on its stylesheet.
+func (c *cascader) appendStep(s step) {
+	id, ok := c.blockIDs[s.block]
+	if !ok {
+		id = uint64(len(c.blockIDs))
+		c.blockIDs[s.block] = id
+	}
+	c.key = binary.AppendUvarint(c.key, uint64(s.entry))
+	c.key = binary.AppendUvarint(c.key, id)
+	for _, n := range s.specificity {
+		c.key = binary.AppendVarint(c.key, int64(n))
+	}
+}
+
+// styleKey returns the key of the style of an element without attributes:
+// its parent style and the rule blocks that it and its pseudo-elements
+// match.
+func (c *cascader) styleKey(parent *html.Element) []byte {
+	c.key = c.key[:0]
+	if parent != nil {
+		style := c.sf.styles[styleKey{parent, ""}]
+		id, ok := c.styleIDs[style]
+		if !ok {
+			id = uint64(len(c.styleIDs)) + 1
+			c.styleIDs[style] = id
+		}
+		c.key = binary.AppendUvarint(c.key, id)
+	}
+	for _, s := range c.steps {
+		c.appendStep(s)
+	}
+	return c.key
+}
+
+// cascade applies the matched rule blocks to the declarations of the
+// element and of its pseudo-elements, which are added in the order they
+// are first matched. The declarations of the attributes of the element,
+// if any, already are in its own cascaded declarations.
+func (c *cascader) cascade(el *html.Element, withAttributes bool) {
+	sf := c.sf
+	for i, first := range c.steps {
+		if slices.ContainsFunc(c.steps[:i], func(s step) bool { return s.pseudo == first.pseudo }) {
+			continue
+		}
+		k := styleKey{el, first.pseudo}
+		if first.pseudo == "" && withAttributes {
+			style := sf.cascaded[k]
+			for _, s := range c.steps[i:] {
+				if s.pseudo == "" {
+					c.apply(style, s)
+				}
+			}
+			continue
+		}
+		c.key = c.key[:0]
+		for _, s := range c.steps[i:] {
+			if s.pseudo == first.pseudo {
+				c.appendStep(s)
+			}
+		}
+		style, ok := c.cascaded[string(c.key)]
+		if !ok {
+			style = computed.Cascaded{}
+			for _, s := range c.steps[i:] {
+				if s.pseudo == first.pseudo {
+					c.apply(style, s)
+				}
+			}
+			c.cascaded[string(c.key)] = style
+		}
+		sf.cascaded[k] = style
+		sf.cascadedOrder = append(sf.cascadedOrder, k)
+	}
+}
+
+func (c *cascader) apply(style computed.Cascaded, s step) {
+	entry := &c.sf.sheets[s.entry]
+	specificity := s.specificity
+	if entry.Specificity != nil {
+		specificity = *entry.Specificity
+	}
+	for _, d := range s.block.declarations {
+		apply(style, d, computed.Weight{Precedence: precedence(entry.Origin, d.Important), Layer: s.layer, Specificity: specificity})
+	}
 }
 
 func (sf *StyleFor) cascadedFor(k styleKey) computed.Cascaded {
