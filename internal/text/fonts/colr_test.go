@@ -50,7 +50,9 @@ var number = regexp.MustCompile(`-?[0-9]+(\.[0-9]+)?`)
 
 // sameDocument reports whether two documents are the same, but for numbers
 // that differ in their last written decimal: the sines and cosines of sweep
-// gradients may round either way.
+// gradients may round either way, and fused multiply-adds on some
+// architectures move the float32 control points of large wedges by a few
+// hundredths of a unit.
 func sameDocument(a, b string) bool {
 	if number.ReplaceAllString(a, "#") != number.ReplaceAllString(b, "#") {
 		return false
@@ -59,7 +61,7 @@ func sameDocument(a, b string) bool {
 	for i := range na {
 		x, _ := strconv.ParseFloat(na[i], 64)
 		y, _ := strconv.ParseFloat(nb[i], 64)
-		if math.Abs(x-y) > 0.0101 {
+		if math.Abs(x-y) > 0.05 {
 			return false
 		}
 	}
