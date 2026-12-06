@@ -55,10 +55,14 @@ func (r *Registry) Build(pdf *writer.PDF, o BuildOptions) (*writer.Dict, error) 
 
 // fontFile returns the font program to embed.
 func (f *Font) fontFile(o BuildOptions) ([]byte, error) {
+	blank := f.Face.Color().Any()
 	if f.identity {
+		if blank {
+			return subset.FullBlank(f.Face.Raw, f.Face.Index)
+		}
 		return subset.Full(f.Face.Raw, f.Face.Index)
 	}
-	return f.parsed.Subset(f.order, subset.Options{KeepNotdef: len(f.missing) > 0, Hinting: o.Hinting})
+	return f.parsed.Subset(f.order, subset.Options{KeepNotdef: len(f.missing) > 0, Hinting: o.Hinting, Blank: blank})
 }
 
 // tables returns the advances and the texts to write: those of the glyphs

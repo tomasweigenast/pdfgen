@@ -23,6 +23,10 @@ type Options struct {
 	// Hinting keeps the hinting programs (cvt, fpgm, prep) of TrueType
 	// fonts.
 	Hinting bool
+	// Blank empties every outline, .notdef included. It is for fonts whose
+	// glyphs are drawn from images: the text stays in the document for
+	// selection and search, but shows nothing.
+	Blank bool
 }
 
 // Font is a parsed font. Subsetting does not change it, so a Font can be
@@ -93,6 +97,22 @@ func Full(data []byte, index int) ([]byte, error) {
 	return writeSFNT(version, tables), nil
 }
 
+// FullBlank returns the face at index as a standalone sfnt with all its
+// glyphs empty and without the tables that hold color glyph data.
+func FullBlank(data []byte, index int) ([]byte, error) {
+	tables, version, err := readTables(data, index)
+	if err != nil {
+		return nil, err
+	}
+	for _, tag := range []string{"CBDT", "CBLC", "SVG ", "COLR", "CPAL", "sbix"} {
+		delete(tables, tag)
+	}
+	if err := blankOutlines(tables); err != nil {
+		return nil, fmt.Errorf("blanking outlines: %w", err)
+	}
+	return writeSFNT(version, tables), nil
+}
+
 // Subset returns an sfnt that contains only glyphs. Glyph i of the result is
 // glyphs[i] of the font, and glyphs[0] must be 0 (.notdef). Glyph 0 may be
 // repeated, which gives several .notdef glyphs; any other glyph may appear
@@ -137,12 +157,16 @@ func (f *Font) Subset(glyphs []uint16, opts Options) ([]byte, error) {
 	}
 
 	tables := sub.Tables
-	if opts.KeepNotdef {
+	if opts.Blank {
+		if err := blankOutlines(tables); err != nil {
+			return nil, fmt.Errorf("blanking outlines: %w", err)
+		}
+	} else if opts.KeepNotdef {
 		if err := f.restoreNotdef(tables, glyphs); err != nil {
 			return nil, fmt.Errorf("restoring .notdef: %w", err)
 		}
 	}
-	if sub.IsTrueType {
+	if sub.IsTrueType && !opts.Blank {
 		if err := f.rewriteOutlines(tables, glyphs, opts); err != nil {
 			return nil, fmt.Errorf("rewriting outlines: %w", err)
 		}
