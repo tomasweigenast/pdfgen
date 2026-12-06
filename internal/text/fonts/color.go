@@ -34,8 +34,14 @@ func colorTables(ld *opentype.Loader) ColorTables {
 	return ColorTables{
 		PNG:  (has(tag("CBDT")) && has(tag("CBLC"))) || has(tag("sbix")),
 		SVG:  has(tag("SVG ")),
-		COLR: has(tag("COLR")),
+		COLR: colrData(ld),
 	}
+}
+
+// colrData reports whether the face has a COLR table with color glyphs.
+func colrData(ld *opentype.Loader) bool {
+	raw, err := ld.RawTable(opentype.MustNewTag("COLR"))
+	return err == nil && hasCOLRData(raw)
 }
 
 // GlyphPNG returns the PNG image of glyph gid from the largest bitmap strike
