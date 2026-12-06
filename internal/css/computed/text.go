@@ -8,7 +8,17 @@ import (
 // LineBreakStyle copies the properties used to measure and break text into
 // lines. Math functions with percentages retain the style to resolve their
 // units when the line width and page dimensions are known.
+//
+// Every text box of a style lays its text out with it, so it is made once
+// and shared until a value of the style is set; callers must not modify it.
 func (s *Style) LineBreakStyle() *linebreak.Style {
+	if s.lineBreak == nil {
+		s.lineBreak = s.newLineBreakStyle()
+	}
+	return s.lineBreak
+}
+
+func (s *Style) newLineBreakStyle() *linebreak.Style {
 	spec := s.FontSpec()
 	return &linebreak.Style{
 		Font:             spec.Font,

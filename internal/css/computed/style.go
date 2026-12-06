@@ -8,6 +8,7 @@ import (
 	"github.com/tomasweigenast/pdfgen/internal/css/props"
 	"github.com/tomasweigenast/pdfgen/internal/css/syntax"
 	"github.com/tomasweigenast/pdfgen/internal/css/validation"
+	"github.com/tomasweigenast/pdfgen/internal/text/linebreak"
 )
 
 // Weight orders the declarations of a property in the cascade (CSS Cascade
@@ -83,6 +84,8 @@ type Style struct {
 	baseURL      string
 	ctx          *Context
 	anonymous    *Style
+	// lineBreak caches LineBreakStyle until a value is set.
+	lineBreak *linebreak.Style
 }
 
 // chunkSize is the number of properties of a valueChunk.
@@ -240,7 +243,10 @@ func (s *Style) BaseURL() string { return s.baseURL }
 func (s *Style) Cascaded() Cascaded { return s.cascaded }
 
 // Set stores the computed value of a property, replacing any other.
-func (s *Style) Set(id props.PropID, v props.Value) { s.store(id, v) }
+func (s *Style) Set(id props.PropID, v props.Value) {
+	s.store(id, v)
+	s.lineBreak = nil
+}
 
 // Specified returns the specified value of position, float or display, set
 // once the property has been computed, or nil.
