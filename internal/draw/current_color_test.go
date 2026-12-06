@@ -69,7 +69,7 @@ func TestCurrentColorCollapsedBorder(t *testing.T) {
 }
 
 func TestCurrentColorSVGFill(t *testing.T) {
-	t.Skip("not supported: SVG images")
+	testutil.AssertNoLogs(t)
 	testutil.AssertPixels(t, `
 		KK
 		KK
@@ -86,7 +86,8 @@ func TestCurrentColorSVGFill(t *testing.T) {
 }
 
 func TestCurrentColorSVGInherited(t *testing.T) {
-	t.Skip("not supported: currentColor inherited into SVG fill")
+	t.Skip("not supported: currentColor in SVG does not inherit the color of the document")
+	testutil.AssertNoLogs(t)
 	testutil.AssertPixels(t, `
 		GG
 		GG
