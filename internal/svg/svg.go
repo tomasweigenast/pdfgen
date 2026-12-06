@@ -265,6 +265,9 @@ func (s *SVG) drawNode(node *Node, fontSize float64, fillStroke bool, context *N
 	}
 	s.depth++
 	defer func() { s.depth-- }()
+	if s.depth > maxDrawDepth {
+		fail("nodes nested too deeply")
+	}
 
 	fontSize = size(node.Get("font-size", "1em"), fontSize, fontSize)
 

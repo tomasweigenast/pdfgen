@@ -6,10 +6,11 @@ func init() {
 	tags["use"] = drawUse
 }
 
-// maxUseDepth is the nesting depth of drawn nodes at which a use element
-// stops the drawing of the document, as a use element that directly or
-// indirectly references itself would otherwise be expanded forever.
-const maxUseDepth = 900
+// maxDrawDepth is the nesting depth of drawn nodes at which the drawing of
+// the document stops. Elements that directly or indirectly reference
+// themselves, such as use elements, clip paths, masks and markers, would
+// otherwise be expanded until the stack is exhausted.
+const maxDrawDepth = 900
 
 // urlParts are the components of a URL that identify a document, and its
 // fragment.
@@ -74,9 +75,6 @@ func useTree(s *SVG, node *Node) *Node {
 // child, moved by x and y. Referenced svg and symbol elements are drawn as
 // nested svg elements, sized by the use element or by their content.
 func drawUse(s *SVG, node *Node, fontSize float64) {
-	if s.depth > maxUseDepth {
-		fail("use elements nested too deeply")
-	}
 	tree := useTree(s, node)
 	if tree == nil {
 		return

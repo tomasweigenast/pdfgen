@@ -1,0 +1,58 @@
+package svg_test
+
+import (
+	"encoding/base64"
+	"strings"
+	"testing"
+
+	"github.com/tomasweigenast/pdfgen/internal/testutil"
+	"github.com/tomasweigenast/pdfgen/internal/testutil/rendertest"
+)
+
+// renderSVG renders an SVG document as an image and returns the PDF and the
+// messages logged while doing so.
+func renderSVG(t *testing.T, svg string) ([]byte, []string) {
+	t.Helper()
+	logs := testutil.CaptureLogs(t)
+	data := base64.StdEncoding.EncodeToString([]byte(svg))
+	pdf := rendertest.PDF(t, `<style>@page { size: 100px }</style><img width="100" height="100" src="data:image/svg+xml;base64,`+data+`">`)
+	return pdf, logs.Lines()
+}
+
+func assertRenderFails(t *testing.T, svg string) {
+	t.Helper()
+	_, lines := renderSVG(t, svg)
+	for _, line := range lines {
+		if strings.Contains(line, "Failed to render SVG image") {
+			return
+		}
+	}
+	t.Errorf("rendering did not fail, logs: %q", lines)
+}
+
+func TestRecursiveReferencesFailTheImage(t *testing.T) {
+	const head = `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">`
+	for name, svg := range map[string]string{
+		"clip path in itself": head + `<clipPath id="c" clip-path="url(#c)"><rect width="50" height="50"/></clipPath>
+			<rect width="100" height="100" clip-path="url(#c)"/></svg>`,
+		"clip paths in each other": head + `<clipPath id="a" clip-path="url(#b)"><rect width="50" height="50"/></clipPath>
+			<clipPath id="b" clip-path="url(#a)"><rect width="50" height="50"/></clipPath>
+			<rect width="100" height="100" clip-path="url(#a)"/></svg>`,
+		"clip path child using the clip path": head + `<clipPath id="a"><rect width="50" height="50" clip-path="url(#a)"/></clipPath>
+			<rect width="100" height="100" clip-path="url(#a)"/></svg>`,
+		"mask in itself": head + `<mask id="m" mask="url(#m)"><rect width="50" height="50" fill="white"/></mask>
+			<rect width="100" height="100" mask="url(#m)"/></svg>`,
+		"mask child using the mask": head + `<mask id="m"><rect width="50" height="50" fill="white" mask="url(#m)"/></mask>
+			<rect width="100" height="100" mask="url(#m)"/></svg>`,
+		"marker on its own content": head + `<marker id="m" markerWidth="10" markerHeight="10"><path d="M0 0L5 5" stroke="red" marker-end="url(#m)"/></marker>
+			<path d="M10 10L50 50" stroke="blue" marker-start="url(#m)" marker-end="url(#m)"/></svg>`,
+	} {
+		t.Run(name, func(t *testing.T) { assertRenderFails(t, svg) })
+	}
+}
+
+func TestNestingTooDeepFailsTheImage(t *testing.T) {
+	svg := `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">` +
+		strings.Repeat("<g>", 3000) + `<rect width="10" height="10"/>` + strings.Repeat("</g>", 3000) + `</svg>`
+	assertRenderFails(t, svg)
+}
