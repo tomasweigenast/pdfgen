@@ -1797,7 +1797,6 @@ func TestFlexRowItemFlex0(t *testing.T) {
 
 func TestFlexItemIntrinsicWidth(t *testing.T) {
 	noLogs(t)
-	t.Skip("not supported: SVG images")
 	page := onlyPage(t, paginate(t, `
       <div style="width: 100px; height: 100px;
                   display: flex; flex-direction: column; align-items: center">
@@ -1853,7 +1852,6 @@ func TestFlexShrink(t *testing.T) {
 
 func TestFlexItemIntrinsicWidthShrink(t *testing.T) {
 	noLogs(t)
-	t.Skip("not supported: SVG images")
 	page := onlyPage(t, paginate(t, `
       <div style="width: 10px; height: 100px; display: flex; flex-direction: column">
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100">
@@ -1869,7 +1867,6 @@ func TestFlexItemIntrinsicWidthShrink(t *testing.T) {
 
 func TestFlexItemIntrinsicHeightShrink(t *testing.T) {
 	noLogs(t)
-	t.Skip("not supported: SVG images")
 	page := onlyPage(t, paginate(t, `
       <div style="width: 100px; height: 10px; display: flex; line-height: 0">
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" height="100">
@@ -2031,7 +2028,6 @@ func TestFlex1ItemPaddingDirectionColumn(t *testing.T) {
 
 func TestFlexItemReplaced(t *testing.T) {
 	noLogs(t)
-	t.Skip("not supported: SVG images")
 	page := onlyPage(t, paginate(t, `
       <div style="display: flex">
         <svg style="display: block" height="100" width="100" xmlns="http://www.w3.org/2000/svg">

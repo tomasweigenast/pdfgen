@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="-217 -1853 1241 2208" width="1241" height="2208">
+<g transform="scale(1,-1)">
+<g style="mix-blend-mode:normal">
+<path d="M0,0Q512,819 1024,0L0,0Z" fill="#0F0"/>
+<g style="mix-blend-mode:multiply">
+<path d="M0,-205L0,819L1024,819L1024,-205L0,-205Z" fill="#000" fill-opacity="0.502"/>
+</g>
+</g>
+<g style="mix-blend-mode:normal">
+<path d="M0,0Q512,819 1024,0L0,0Z" fill="#0F0"/>
+<path d="M0,-205L0,819L1024,819L1024,-205L0,-205Z" fill="#F00"/>
+</g>
+<g transform="matrix(0.7071068,0.7071068,-0.7071068,0.7071068,362.09,-274.17)">
+<path d="M0,307L0,819L1024,819L1024,307L0,307Z" fill="#00F"/>
+</g>
+<g transform="matrix(1,-0.3638737,-0.176283,1,8.81,36.39)">
+<path d="M0,-205L0,819L512,819L512,-205L0,-205Z" fill="#000" fill-opacity="0.502"/>
+</g>
+<g transform="matrix(0.5,0,0,1.5,0,-150)">
+<g transform="matrix(1,0.5,0.25,1,3,4)">
+<path d="M0,0Q512,819 1024,0L0,0Z" fill="#0F0"/>
+</g>
+</g>
+</g>
+</svg>

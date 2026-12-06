@@ -32,7 +32,8 @@ func FindStylesheets(doc *html.Document, env *Environment) []*Stylesheet {
 	var sheets []*Stylesheet
 	for _, el := range doc.Elements() {
 		tag := el.LocalName()
-		if tag != "style" && tag != "link" {
+		// The style elements of SVG content are for that content only.
+		if (tag != "style" && tag != "link") || el.Namespace() != html.XHTMLNamespace {
 			continue
 		}
 		mimeType := "text/css"

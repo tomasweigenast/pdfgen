@@ -2,11 +2,13 @@ package computed
 
 import (
 	"cmp"
+	"maps"
 	"strings"
 
 	"github.com/tomasweigenast/pdfgen/internal/css/props"
 	"github.com/tomasweigenast/pdfgen/internal/css/syntax"
 	"github.com/tomasweigenast/pdfgen/internal/css/validation"
+	"github.com/tomasweigenast/pdfgen/internal/text/linebreak"
 )
 
 // Weight orders the declarations of a property in the cascade (CSS Cascade
@@ -63,11 +65,16 @@ const (
 // pseudo-element, a page or an anonymous box. Values are computed the first
 // time they are read, from the cascaded values, the parent style and the
 // initial values. The typed getters in style_gen.go read from it.
+//
+// A document has a style for every element and for every pseudo-element
+// that a rule matches, and the user agent stylesheet gives pseudo-elements,
+// such as ::marker, to every element. Most of these styles only ever compute
+// a handful of properties, so the values are stored in chunks that are
+// allocated when one of their properties is first computed, and the maps
+// when they are first written.
 type Style struct {
 	kind      styleKind
-	values    []props.Value
-	computed  bitset
-	computing bitset
+	chunks    []*valueChunk
 	custom    map[string]props.Tokens
 	specified map[props.PropID]props.Value
 
@@ -77,15 +84,53 @@ type Style struct {
 	baseURL      string
 	ctx          *Context
 	anonymous    *Style
+	// lineBreak caches LineBreakStyle until a value is set.
+	lineBreak *linebreak.Style
 }
 
-func (s *Style) init() {
-	n := props.NumProps()
-	s.values = make([]props.Value, n)
-	s.computed = newBitset(n)
-	s.computing = newBitset(n)
-	s.custom = map[string]props.Tokens{}
-	s.specified = map[props.PropID]props.Value{}
+// chunkSize is the number of properties of a valueChunk.
+const chunkSize = 16
+
+// valueChunk holds the values of chunkSize consecutive properties, with
+// the properties whose value is computed and those being computed.
+type valueChunk struct {
+	computed, computing uint16
+	values              [chunkSize]props.Value
+}
+
+// numChunks is the number of chunks that hold every property.
+var numChunks = (props.NumProps() + chunkSize - 1) / chunkSize
+
+// lookup returns the computed value of a property, if it is stored.
+func (s *Style) lookup(id props.PropID) (props.Value, bool) {
+	if s.chunks == nil {
+		return nil, false
+	}
+	c := s.chunks[id/chunkSize]
+	if c == nil || c.computed&(1<<(id%chunkSize)) == 0 {
+		return nil, false
+	}
+	return c.values[id%chunkSize], true
+}
+
+// chunk returns the chunk of a property, allocating it when needed.
+func (s *Style) chunk(id props.PropID) *valueChunk {
+	if s.chunks == nil {
+		s.chunks = make([]*valueChunk, numChunks)
+	}
+	c := s.chunks[id/chunkSize]
+	if c == nil {
+		c = &valueChunk{}
+		s.chunks[id/chunkSize] = c
+	}
+	return c
+}
+
+func (s *Style) setCustom(name string, v props.Tokens) {
+	if s.custom == nil {
+		s.custom = map[string]props.Tokens{}
+	}
+	s.custom[name] = v
 }
 
 // NewStyle returns the style of an element or pseudo-element whose
@@ -106,7 +151,6 @@ func NewStyle(ctx *Context, parent, root *Style, cascaded Cascaded, pseudoType, 
 		baseURL:    baseURL,
 		ctx:        ctx,
 	}
-	s.init()
 	return s
 }
 
@@ -132,7 +176,6 @@ func (s *Style) Anonymous() *Style {
 			baseURL: s.baseURL,
 			ctx:     s.ctx,
 		}
-		a.init()
 		// Borders and outlines have no style, so their widths compute to
 		// zero; the other properties that need computing do not apply.
 		for _, id := range []props.PropID{
@@ -158,15 +201,16 @@ func (s *Style) Copy() *Style {
 		pseudoType: s.pseudoType,
 		baseURL:    s.baseURL,
 		ctx:        s.ctx,
+		custom:     maps.Clone(s.custom),
+		specified:  maps.Clone(s.specified),
 	}
-	c.init()
-	copy(c.values, s.values)
-	copy(c.computed, s.computed)
-	for k, v := range s.custom {
-		c.custom[k] = v
-	}
-	for k, v := range s.specified {
-		c.specified[k] = v
+	if s.chunks != nil {
+		c.chunks = make([]*valueChunk, numChunks)
+		for i, chunk := range s.chunks {
+			if chunk != nil {
+				c.chunks[i] = &valueChunk{computed: chunk.computed, values: chunk.values}
+			}
+		}
 	}
 	return c
 }
@@ -199,7 +243,10 @@ func (s *Style) BaseURL() string { return s.baseURL }
 func (s *Style) Cascaded() Cascaded { return s.cascaded }
 
 // Set stores the computed value of a property, replacing any other.
-func (s *Style) Set(id props.PropID, v props.Value) { s.store(id, v) }
+func (s *Style) Set(id props.PropID, v props.Value) {
+	s.store(id, v)
+	s.lineBreak = nil
+}
 
 // Specified returns the specified value of position, float or display, set
 // once the property has been computed, or nil.
@@ -223,13 +270,17 @@ func (s *Style) ParentValue(id props.PropID) props.Value {
 }
 
 func (s *Style) store(id props.PropID, v props.Value) {
-	s.values[id] = v
-	s.computed.set(id)
+	c := s.chunk(id)
+	c.values[id%chunkSize] = v
+	c.computed |= 1 << (id % chunkSize)
 }
 
 func (s *Style) unstore(id props.PropID) {
-	s.values[id] = nil
-	s.computed.clear(id)
+	if _, ok := s.lookup(id); ok {
+		c := s.chunks[id/chunkSize]
+		c.values[id%chunkSize] = nil
+		c.computed &^= 1 << (id % chunkSize)
+	}
 }
 
 // value is read by the generated getters.
@@ -244,8 +295,8 @@ func get[T props.Value](s *Style, id props.PropID) T {
 
 // Get returns the computed value of a property, computing it on first use.
 func (s *Style) Get(id props.PropID) props.Value {
-	if s.computed.has(id) {
-		return s.values[id]
+	if v, ok := s.lookup(id); ok {
+		return v
 	}
 	switch s.kind {
 	case initialStyle:
@@ -292,11 +343,12 @@ func (s *Style) fallback(id props.PropID) props.Value {
 // compute finds the specified value of a property from the cascade, the
 // parent style or the initial value, and computes it (CSS Cascade 5 §4).
 func (s *Style) compute(id props.PropID) props.Value {
-	if s.computing.has(id) {
+	c, bit := s.chunk(id), uint16(1)<<(id%chunkSize)
+	if c.computing&bit != 0 {
 		return s.fallback(id)
 	}
-	s.computing.set(id)
-	defer s.computing.clear(id)
+	c.computing |= bit
+	defer func() { c.computing &^= bit }()
 
 	// The computed values of float and display depend on the specified
 	// values of position and float (CSS 2.1 §9.7).
@@ -375,6 +427,9 @@ func (s *Style) compute(id props.PropID) props.Value {
 		}
 		s.unstore(id)
 	case id == props.PropPosition || id == props.PropFloat || id == props.PropDisplay:
+		if s.specified == nil {
+			s.specified = map[props.PropID]props.Value{}
+		}
 		s.specified[id] = value
 	}
 
@@ -382,8 +437,8 @@ func (s *Style) compute(id props.PropID) props.Value {
 		value = v
 	}
 
-	if s.computed.has(id) {
-		return s.values[id]
+	if v, ok := s.lookup(id); ok {
+		return v
 	}
 	value = s.computeValue(id, value)
 	s.store(id, value)
@@ -451,7 +506,7 @@ func (s *Style) Custom(name string) props.Tokens {
 		return nil
 	case anonymousStyle:
 		v := s.parent.Custom(name)
-		s.custom[name] = v
+		s.setCustom(name, v)
 		return v
 	}
 
@@ -469,7 +524,7 @@ func (s *Style) Custom(name string) props.Tokens {
 	case *props.Pending:
 		// The property is invalid while its own value is resolved, which
 		// breaks dependency cycles.
-		s.custom[name] = nil
+		s.setCustom(name, nil)
 		tokens := s.substitute(v.Tokens)
 		delete(s.custom, name)
 		if solved, err := validation.Solve(v, tokens, name, s.baseURL); err == nil {
@@ -484,7 +539,7 @@ func (s *Style) Custom(name string) props.Tokens {
 			result = props.Tokens{}
 		}
 	}
-	s.custom[name] = result
+	s.setCustom(name, result)
 	return result
 }
 
@@ -501,13 +556,3 @@ func (s *Style) substitute(tokens []syntax.Node) []syntax.Node {
 	}
 	return out
 }
-
-type bitset []uint64
-
-func newBitset(n int) bitset { return make(bitset, (n+63)/64) }
-
-func (b bitset) has(id props.PropID) bool { return b[id/64]&(1<<(id%64)) != 0 }
-
-func (b bitset) set(id props.PropID) { b[id/64] |= 1 << (id % 64) }
-
-func (b bitset) clear(id props.PropID) { b[id/64] &^= 1 << (id % 64) }

@@ -23,6 +23,10 @@ type Options struct {
 	// Hinting keeps the hinting programs (cvt, fpgm, prep) of TrueType
 	// fonts.
 	Hinting bool
+	// Blank empties every outline, .notdef included. It is for fonts whose
+	// glyphs are drawn from images: the text stays in the document for
+	// selection and search, but shows nothing.
+	Blank bool
 }
 
 // Font is a parsed font. Subsetting does not change it, so a Font can be
@@ -40,6 +44,9 @@ func Parse(data []byte, index int) (*Font, error) {
 	}
 	if _, ok := tables["CFF2"]; ok {
 		return nil, fmt.Errorf("%w: CFF2 outlines", ErrUnsupported)
+	}
+	if err := addEmptyOutlines(tables); err != nil {
+		return nil, err
 	}
 
 	// A single face parses faster and without the collection directory.
@@ -93,6 +100,22 @@ func Full(data []byte, index int) ([]byte, error) {
 	return writeSFNT(version, tables), nil
 }
 
+// FullBlank returns the face at index as a standalone sfnt with all its
+// glyphs empty and without the tables that hold color glyph data.
+func FullBlank(data []byte, index int) ([]byte, error) {
+	tables, version, err := readTables(data, index)
+	if err != nil {
+		return nil, err
+	}
+	for _, tag := range []string{"CBDT", "CBLC", "SVG ", "COLR", "CPAL", "sbix"} {
+		delete(tables, tag)
+	}
+	if err := blankOutlines(tables); err != nil {
+		return nil, fmt.Errorf("blanking outlines: %w", err)
+	}
+	return writeSFNT(version, tables), nil
+}
+
 // Subset returns an sfnt that contains only glyphs. Glyph i of the result is
 // glyphs[i] of the font, and glyphs[0] must be 0 (.notdef). Glyph 0 may be
 // repeated, which gives several .notdef glyphs; any other glyph may appear
@@ -137,12 +160,16 @@ func (f *Font) Subset(glyphs []uint16, opts Options) ([]byte, error) {
 	}
 
 	tables := sub.Tables
-	if opts.KeepNotdef {
+	if opts.Blank {
+		if err := blankOutlines(tables); err != nil {
+			return nil, fmt.Errorf("blanking outlines: %w", err)
+		}
+	} else if opts.KeepNotdef {
 		if err := f.restoreNotdef(tables, glyphs); err != nil {
 			return nil, fmt.Errorf("restoring .notdef: %w", err)
 		}
 	}
-	if sub.IsTrueType {
+	if sub.IsTrueType && !opts.Blank {
 		if err := f.rewriteOutlines(tables, glyphs, opts); err != nil {
 			return nil, fmt.Errorf("rewriting outlines: %w", err)
 		}
@@ -291,4 +318,34 @@ func (f *Font) rewriteOutlines(tables map[string][]byte, glyphs []uint16, opts O
 		}
 		return g
 	})
+}
+
+// addEmptyOutlines gives empty glyf and loca tables to a font that has
+// neither TrueType nor CFF outlines, such as a font of bitmap glyphs only:
+// its glyphs are then subset like empty TrueType glyphs. A maxp table of
+// version 0.5, which such fonts may have, is extended to version 1.0 with
+// zero limits.
+func addEmptyOutlines(tables map[string][]byte) error {
+	_, glyf := tables["glyf"]
+	_, cff := tables["CFF "]
+	if glyf || cff {
+		return nil
+	}
+	head, maxp := tables["head"], tables["maxp"]
+	if len(head) < 54 || len(maxp) < 6 {
+		return fmt.Errorf("%w: no outlines", ErrUnsupported)
+	}
+	entry := 2
+	if binary.BigEndian.Uint16(head[50:]) != 0 {
+		entry = 4
+	}
+	if binary.BigEndian.Uint32(maxp) == 0x00005000 {
+		long := make([]byte, 32)
+		binary.BigEndian.PutUint32(long, 0x00010000)
+		copy(long[4:6], maxp[4:6])
+		tables["maxp"] = long
+	}
+	tables["glyf"] = []byte{}
+	tables["loca"] = make([]byte, (int(binary.BigEndian.Uint16(maxp[4:]))+1)*entry)
+	return nil
 }

@@ -150,3 +150,18 @@ func stripInstructions(g []byte) []byte {
 	}
 	return out[:off]
 }
+
+// blankOutlines empties the outline of every glyph in tables.
+func blankOutlines(tables map[string][]byte) error {
+	if _, ok := tables["glyf"]; ok {
+		return rewriteGlyf(tables, func(int, []byte) []byte { return nil })
+	}
+	if cff, ok := tables["CFF "]; ok {
+		blank, err := blankCFF(cff)
+		if err != nil {
+			return err
+		}
+		tables["CFF "] = blank
+	}
+	return nil
+}

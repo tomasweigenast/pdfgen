@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/go-text/typesetting/font"
 	"github.com/go-text/typesetting/font/opentype"
@@ -49,6 +50,11 @@ type Face struct {
 	loader *opentype.Loader
 	axes   []Axis
 	hb     map[int32]*harfbuzz.Font
+	// buffers holds shaping buffers, which keep the shape plans made for
+	// the face: making a plan costs far more than shaping a short run.
+	buffers *sync.Pool
+
+	color ColorTables
 }
 
 // NewFace parses a font from raw bytes. WOFF and WOFF2 data is decompressed,
@@ -64,6 +70,15 @@ func NewFace(data []byte, index int) (*Face, error) {
 	}
 	if index < 0 || index >= len(loaders) {
 		return nil, fmt.Errorf("font index %d out of range (%d faces)", index, len(loaders))
+	}
+	if colr, err := loaders[index].RawTable(colrTag); err == nil && !colrSane(colr) {
+		// The table is dropped before it is parsed, which could take
+		// forever. Raw keeps the original data for hashing and embedding.
+		hidden, err := opentype.NewLoaders(bytes.NewReader(withoutTable(raw, index, "COLR")))
+		if err != nil {
+			return nil, fmt.Errorf("parsing font: %w", err)
+		}
+		loaders = hidden
 	}
 	gt, err := font.NewFont(loaders[index])
 	if err != nil {
@@ -84,7 +99,9 @@ func newFace(raw []byte, index int, ld *opentype.Loader, gt *font.Font) *Face {
 		loader: ld,
 		hb:     map[int32]*harfbuzz.Font{},
 	}
+	f.buffers = newBufferPool()
 	f.axes = readAxes(ld)
+	f.color = colorTables(ld)
 	return f
 }
 
@@ -151,6 +168,7 @@ func (f *Face) Instance(vars []font.Variation) *Face {
 	inst.GoText.SetVariations(vars)
 	inst.Variations = vars
 	inst.hb = map[int32]*harfbuzz.Font{}
+	inst.buffers = newBufferPool()
 	inst.ID = f.baseID() + variationsKey(vars)
 	return &inst
 }
@@ -177,6 +195,31 @@ func variationsKey(vars []font.Variation) string {
 		b.WriteString(strconv.FormatFloat(float64(v.Value), 'g', -1, 32))
 	}
 	return b.String()
+}
+
+func newBufferPool() *sync.Pool {
+	return &sync.Pool{New: func() any { return harfbuzz.NewBuffer() }}
+}
+
+// Buffer returns an empty HarfBuzz buffer to shape text with the face,
+// which may hold the shape plans of earlier runs. Give it back with
+// ReleaseBuffer once its glyphs are read. It is safe to call from several
+// goroutines.
+func (f *Face) Buffer() *harfbuzz.Buffer {
+	if f.buffers == nil {
+		return harfbuzz.NewBuffer()
+	}
+	return f.buffers.Get().(*harfbuzz.Buffer)
+}
+
+// ReleaseBuffer clears a buffer returned by Buffer and keeps it, with its
+// shape plans, for the next run shaped with the face.
+func (f *Face) ReleaseBuffer(b *harfbuzz.Buffer) {
+	if f.buffers == nil {
+		return
+	}
+	b.Clear()
+	f.buffers.Put(b)
 }
 
 // HB returns a HarfBuzz font scaled to size, given in 1/1024 px. The same

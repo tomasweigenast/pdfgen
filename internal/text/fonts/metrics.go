@@ -147,7 +147,8 @@ func roundHalfEven(x float64, n int) float64 {
 // the baseline and its advance, in 1/1024 px.
 func (f *Face) measureRune(r rune, size int32, lang string, features []Feature) (ink, advance int32) {
 	h := f.HB(size)
-	buf := harfbuzz.NewBuffer()
+	buf := f.Buffer()
+	defer f.ReleaseBuffer(buf)
 	buf.AddRunes([]rune{r}, 0, 1)
 	buf.ClusterLevel = harfbuzz.MonotoneCharacters
 	buf.Props.Script = language.LookupScript(r)

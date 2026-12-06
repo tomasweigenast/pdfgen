@@ -306,3 +306,16 @@ func replaceCFFGlyphs(table []byte, indices []int, charString []byte) ([]byte, e
 func fixedInt(dst []byte, v int) []byte {
 	return binary.BigEndian.AppendUint32(append(dst, 29), uint32(int32(v)))
 }
+
+// blankCFF returns table with every glyph reduced to an endchar operator.
+func blankCFF(table []byte) ([]byte, error) {
+	l, err := parseCFFLayout(table)
+	if err != nil {
+		return nil, err
+	}
+	indices := make([]int, len(l.items))
+	for i := range indices {
+		indices[i] = i
+	}
+	return replaceCFFGlyphs(table, indices, []byte{14})
+}

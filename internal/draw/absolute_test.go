@@ -779,7 +779,6 @@ func TestFixedInInline(t *testing.T) {
 }
 
 func TestAbsoluteImageBackground(t *testing.T) {
-	t.Skip("not supported: SVG images")
 	testutil.AssertNoLogs(t)
 	testutil.AssertPixels(t, `
 		____

@@ -2,15 +2,12 @@ package draw_test
 
 import (
 	"bytes"
+	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/tomasweigenast/pdfgen/internal/testutil"
 	"github.com/tomasweigenast/pdfgen/internal/testutil/rendertest"
-)
-
-const (
-	skipSVG = "not supported: SVG images"
 )
 
 const resizedImage = `
@@ -113,9 +110,6 @@ const borderedImage = `
 func TestResizedImages(t *testing.T) {
 	for _, filename := range []string{"pattern.svg", "pattern.png", "pattern.palette.png", "pattern.gif"} {
 		t.Run(filename, func(t *testing.T) {
-			if strings.HasSuffix(filename, ".svg") {
-				t.Skip(skipSVG)
-			}
 			testutil.AssertNoLogs(t)
 			testutil.AssertPixels(t, resizedImage, `
 				<style>
@@ -129,20 +123,143 @@ func TestResizedImages(t *testing.T) {
 	}
 }
 
+const centeredImageOverflow = `
+	________
+	________
+	__rBBBBB
+	__BBBBBB
+	__BBBBBB
+	__BBBBBB
+	__BBBBBB
+	__BBBBBB
+`
+
+const smallResizedImage = `
+	____________
+	____________
+	__rBBB______
+	__BBBB______
+	__BBBB______
+	__BBBB______
+	____________
+	____________
+	____________
+	____________
+	____________
+	____________
+`
+
 func TestImageOverflow(t *testing.T) {
-	t.Skip(skipSVG)
+	testutil.AssertNoLogs(t)
+	testutil.AssertPixels(t, centeredImageOverflow, `
+		<style>
+			@page { size: 8px }
+			body { margin: 2px 0 0 2px; font-size: 0 }
+		</style>
+		<div><img src="pattern.svg"></div>`)
+}
+
+// svgSizeAttributes formats the attributes of an inline SVG like the markup
+// of the sizing tests does.
+func svgSizeAttributes(viewbox string, width, height int) (string, string, string) {
+	var w, h, v string
+	if width != 0 {
+		w = fmt.Sprintf(`width="%d"`, width)
+	}
+	if height != 0 {
+		h = fmt.Sprintf(`height="%dpx"`, height)
+	}
+	if viewbox != "" {
+		v = fmt.Sprintf(`viewbox="%s"`, viewbox)
+	}
+	return w, h, v
 }
 
 func TestSVGSizing(t *testing.T) {
-	t.Skip(skipSVG)
+	tests := []struct {
+		viewbox       string
+		width, height int
+	}{
+		{"", 0, 0},
+		{"", 4, 0},
+		{"", 0, 4},
+		{"", 4, 4},
+		{"0 0 4 4", 4, 0},
+		{"0 0 4 4", 0, 4},
+		{"0 0 4 4", 4, 4},
+	}
+	for _, tt := range tests {
+		t.Run(fmt.Sprintf("%q %d %d", tt.viewbox, tt.width, tt.height), func(t *testing.T) {
+			testutil.AssertNoLogs(t)
+			w, h, v := svgSizeAttributes(tt.viewbox, tt.width, tt.height)
+			testutil.AssertPixels(t, centeredImage, fmt.Sprintf(`
+				<style>
+					@page { size: 8px }
+					body { margin: 2px 0 0 2px; font-size: 0 }
+					svg { display: block }
+				</style>
+				<svg %s %s %s>
+					<rect width="4px" height="4px" fill="#00f" />
+					<rect width="1px" height="1px" fill="#f00" />
+				</svg>`, w, h, v))
+		})
+	}
 }
 
 func TestSVGSizingPercentage(t *testing.T) {
-	t.Skip(skipSVG)
+	for _, attributes := range []string{
+		`style="width: 100%; height: 100%"`,
+		`width="100%" height="100%"`,
+	} {
+		t.Run(attributes, func(t *testing.T) {
+			testutil.AssertNoLogs(t)
+			testutil.AssertPixels(t, centeredImage, `
+				<style>
+					@page { size: 8px }
+					body { margin: 2px 0 0 0; font-size: 0 }
+					svg { display: block }
+				</style>
+				<div style="height: 4px">
+					<svg viewBox="0 0 8 8" `+attributes+`>
+						<rect width="8" height="8" fill="#00f" />
+						<rect width="2" height="2" fill="#f00" />
+					</svg>
+				</div>`)
+		})
+	}
 }
 
 func TestSVGResizing(t *testing.T) {
-	t.Skip(skipSVG)
+	tests := []struct {
+		viewbox       string
+		width, height int
+		image         string
+	}{
+		{"", 0, 0, smallResizedImage},
+		{"", 8, 0, smallResizedImage},
+		{"", 0, 8, smallResizedImage},
+		{"", 8, 8, smallResizedImage},
+		{"0 0 4 4", 0, 0, resizedImage},
+		{"0 0 4 4", 8, 0, resizedImage},
+		{"0 0 4 4", 0, 8, resizedImage},
+		{"0 0 4 4", 8, 8, resizedImage},
+	}
+	for _, tt := range tests {
+		t.Run(fmt.Sprintf("%q %d %d", tt.viewbox, tt.width, tt.height), func(t *testing.T) {
+			testutil.AssertNoLogs(t)
+			w, h, v := svgSizeAttributes(tt.viewbox, tt.width, tt.height)
+			testutil.AssertPixels(t, tt.image, fmt.Sprintf(`
+				<style>
+					@page { size: 12px }
+					body { margin: 2px 0 0 2px; font-size: 0 }
+					svg { display: block; width: 8px }
+				</style>
+				<svg %s %s %s>
+					<rect width="4" height="4" fill="#00f" />
+					<rect width="1" height="1" fill="#f00" />
+				</svg>`, w, h, v))
+		})
+	}
 }
 
 func TestImagesInBlock(t *testing.T) {
@@ -196,6 +313,7 @@ func TestAlternativeTextRendersLikeText(t *testing.T) {
 		`Hello`,
 		`<img src="inexistent2.png" alt="Hello">`,
 		`<img alt="Hello">`,
+		`<img src="data:image/svg+xml,<svg></svg>" alt="Hello">`,
 	} {
 		documents = append(documents, `
 			<style>
@@ -212,10 +330,6 @@ func TestAlternativeTextRendersLikeText(t *testing.T) {
 	if !strings.Contains(lines[0], "ERROR: Failed to load image") || !strings.Contains(lines[0], "inexistent2.png") {
 		t.Errorf("unexpected log line %q", lines[0])
 	}
-}
-
-func TestAlternativeTextForEmptySVG(t *testing.T) {
-	t.Skip(skipSVG)
 }
 
 func TestTransparentBackgroundImageRepeats(t *testing.T) {
@@ -477,9 +591,6 @@ func TestBackgroundImageAfterTranslucentBorder(t *testing.T) {
 	for _, filename := range []string{"pattern.svg", "pattern.png"} {
 		for _, border := range []string{"1px solid #1111", "1px dotted #1111"} {
 			t.Run(filename+"/"+border, func(t *testing.T) {
-				if strings.HasSuffix(filename, ".svg") {
-					t.Skip(skipSVG)
-				}
 				testutil.AssertNoLogs(t)
 				testutil.AssertPixels(t, centeredImage, `
 					<style>

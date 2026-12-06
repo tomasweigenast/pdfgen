@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/tomasweigenast/pdfgen/internal/pdf/stream"
+	"github.com/tomasweigenast/pdfgen/internal/text/fonts"
 	"github.com/tomasweigenast/pdfgen/internal/units"
 )
 
@@ -49,4 +50,7 @@ type Options struct {
 	// DPI is the highest resolution, in dots per inch of the printed page,
 	// that images keep; larger ones are scaled down. Zero means no limit.
 	DPI int
+	// FontConfig holds the fonts of the document, used by the text of SVG
+	// images and extended by their @font-face rules.
+	FontConfig *fonts.FontConfiguration
 }

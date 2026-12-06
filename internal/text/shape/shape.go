@@ -91,7 +91,8 @@ func (GoText) Shape(r Run) []Glyph {
 	}
 	runes := r.Text[r.Start:r.End]
 
-	buf := harfbuzz.NewBuffer()
+	buf := face.Buffer()
+	defer face.ReleaseBuffer(buf)
 	buf.AddRunes(r.Text, r.Start, r.End-r.Start)
 	if r.Hyphen {
 		// AddRune drops the text after the run from the shaping context,
