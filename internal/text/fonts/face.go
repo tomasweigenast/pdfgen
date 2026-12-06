@@ -53,6 +53,8 @@ type Face struct {
 	// buffers holds shaping buffers, which keep the shape plans made for
 	// the face: making a plan costs far more than shaping a short run.
 	buffers *sync.Pool
+
+	color ColorTables
 }
 
 // NewFace parses a font from raw bytes. WOFF and WOFF2 data is decompressed,
@@ -90,6 +92,7 @@ func newFace(raw []byte, index int, ld *opentype.Loader, gt *font.Font) *Face {
 	}
 	f.buffers = newBufferPool()
 	f.axes = readAxes(ld)
+	f.color = colorTables(ld)
 	return f
 }
 
