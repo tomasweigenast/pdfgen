@@ -115,6 +115,24 @@ func TestInvalidNestedTextRotationFailsBeforeSiblings(t *testing.T) {
 	}
 }
 
+// An image whose children fail to be prepared fails each time it is drawn,
+// instead of drawing the children prepared before the failure.
+func TestImageFailingInItsChildrenFailsEachTimeItIsDrawn(t *testing.T) {
+	logs := testutil.CaptureLogs(t)
+	svg := base64.StdEncoding.EncodeToString([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4">
+		<rect width="4" height="4" fill="red"/><text y="2">a<tspan rotate="7px">b</tspan></text></svg>`))
+	testutil.AssertPixels(t, `
+		________
+		________
+		________
+		________
+	`, `<style>@page { size: 8px 4px } img { float: left }</style>
+		<img src="data:image/svg+xml;base64,`+svg+`"><img src="data:image/svg+xml;base64,`+svg+`">`)
+	if lines := logs.Lines(); len(lines) != 2 {
+		t.Errorf("logged %q", lines)
+	}
+}
+
 func TestRepeatedRadialGradientWithInfiniteRadiusFailsTheImage(t *testing.T) {
 	assertRenderFails(t, `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
 		<radialGradient id="g" r="5" spreadMethod="reflect">

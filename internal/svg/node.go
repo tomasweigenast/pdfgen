@@ -450,18 +450,21 @@ func (n *Node) Display() bool { return n.Get("display", "") != "none" }
 // Visible reports whether the node is displayed and visible.
 func (n *Node) Visible() bool { return n.Display() && n.Get("visibility", "") != "hidden" }
 
-// Children returns the child nodes, cascaded on first call.
+// Children returns the child nodes, cascaded on first call. They are only
+// kept once all of them are cascaded: a cascade that fails is tried again
+// on the next call.
 func (n *Node) Children() []*Node {
 	if n.childrenOverride != nil {
 		return n.childrenOverride()
 	}
 	if !n.hasChildren {
-		n.hasChildren = true
+		var children []*Node
 		for _, el := range n.elementChildren() {
 			child := newNode(el, n.style)
 			n.cascade(child)
-			n.children = append(n.children, child)
+			children = append(children, child)
 		}
+		n.children, n.hasChildren = children, true
 	}
 	return n.children
 }
