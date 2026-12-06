@@ -263,6 +263,10 @@ type Node struct {
 
 	children    []*Node
 	hasChildren bool
+	// childElements, when set, replaces the child elements of el as the
+	// source of the children, as text nodes do once their text is fixed.
+	childElements    []*element
+	hasChildElements bool
 	// childrenOverride, when set, replaces the children of the node.
 	childrenOverride func() []*Node
 
@@ -285,7 +289,20 @@ func newNode(el *element, style *styleRules) *Node {
 
 // Copy returns a new node made from the same element, as it was before the
 // cascade.
-func (n *Node) Copy() *Node { return newNode(n.el, n.style) }
+func (n *Node) Copy() *Node {
+	c := newNode(n.el, n.style)
+	c.childElements, c.hasChildElements = n.childElements, n.hasChildElements
+	return c
+}
+
+// elementChildren returns the elements the children of the node are made
+// from.
+func (n *Node) elementChildren() []*element {
+	if n.hasChildElements {
+		return n.childElements
+	}
+	return n.el.children
+}
 
 // Get returns an attribute, or def when it is not set.
 func (n *Node) Get(key, def string) string {
@@ -332,7 +349,7 @@ func (n *Node) Children() []*Node {
 	}
 	if !n.hasChildren {
 		n.hasChildren = true
-		for _, el := range n.el.children {
+		for _, el := range n.elementChildren() {
 			child := newNode(el, n.style)
 			n.cascade(child)
 			n.children = append(n.children, child)

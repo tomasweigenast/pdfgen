@@ -6,6 +6,7 @@ import (
 
 	"github.com/tomasweigenast/pdfgen/internal/images"
 	"github.com/tomasweigenast/pdfgen/internal/pdf/stream"
+	"github.com/tomasweigenast/pdfgen/internal/text/linebreak"
 )
 
 // tagFunc draws the content of an element. The graphics state, the
@@ -149,6 +150,8 @@ type SVG struct {
 	cursorPosition  [2]float64
 	cursorDPosition [2]float64
 	textPathWidth   float64
+	// text lays out the text, see textContext.
+	text *linebreak.Context
 
 	// beforeDrawNode, when set, is called before each node is drawn.
 	beforeDrawNode func(node *Node)
