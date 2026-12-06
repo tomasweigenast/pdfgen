@@ -1,6 +1,8 @@
 package svg
 
 import (
+	"bytes"
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -9,6 +11,8 @@ import (
 	"time"
 
 	"github.com/tomasweigenast/pdfgen/internal/testutil"
+	"github.com/tomasweigenast/pdfgen/internal/text/fonts"
+	"github.com/tomasweigenast/pdfgen/internal/urls"
 )
 
 func TestExternalEntitiesAreNotResolved(t *testing.T) {
@@ -259,5 +263,28 @@ func TestInternalEntitiesAreExpanded(t *testing.T) {
 	}
 	if got := doc.tree.Get("fill", ""); got != "red" {
 		t.Errorf("fill = %q", got)
+	}
+}
+
+func TestFontFaceRulesAddTheirFontsToTheConfiguration(t *testing.T) {
+	dir, err := filepath.Abs(filepath.Join("..", "..", "testdata", "resources"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := os.ReadFile(filepath.Join(dir, "testfont.otf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	config := fonts.NewFontConfiguration()
+	env := Env{Context: context.Background(), Fetcher: urls.NewDefaultFetcher(), FontConfig: config}
+	_, err = Parse([]byte(`<svg xmlns="http://www.w3.org/2000/svg"><style>
+		@font-face { font-family: "SVGFont"; src: url(testfont.otf) }
+	</style></svg>`), urls.PathToURL(filepath.Join(dir, "font.svg")), env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	face := config.Query(fonts.Description{Families: []string{"SVGFont"}}, "", 'A')
+	if face == nil || !bytes.Equal(face.Raw, want) {
+		t.Error("the font of the @font-face rule is not used for its family")
 	}
 }
