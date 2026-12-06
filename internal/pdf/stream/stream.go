@@ -306,6 +306,12 @@ func (s *Stream) AddGroup(x, y, width, height float64) *Stream {
 	return group
 }
 
+// SetBBox changes the bounding box of a form XObject or pattern, for groups
+// whose extent is only known once they are drawn.
+func (s *Stream) SetBBox(x1, y1, x2, y2 float64) {
+	s.extra.Set("BBox", writer.Array{writer.Real(x1), writer.Real(y1), writer.Real(x2), writer.Real(y2)})
+}
+
 // AddPattern creates a colored tiling pattern (ISO 32000-1 §8.7.3) whose
 // cell is the given box, repeated every repeatWidth by repeatHeight, and
 // returns its stream.
