@@ -1,0 +1,107 @@
+package svg
+
+import (
+	"context"
+
+	"github.com/tomasweigenast/pdfgen/internal/html"
+	"github.com/tomasweigenast/pdfgen/internal/images"
+	"github.com/tomasweigenast/pdfgen/internal/logging"
+	"github.com/tomasweigenast/pdfgen/internal/pdf/stream"
+	"github.com/tomasweigenast/pdfgen/internal/units"
+	"github.com/tomasweigenast/pdfgen/internal/urls"
+)
+
+func init() {
+	images.RegisterSVGDecoder(func(data []byte, url string, env images.SVGEnv) (images.Image, error) {
+		return NewImage(data, url, env)
+	})
+}
+
+// Image is an SVG document used as an image.
+type Image struct {
+	svg     *SVG
+	baseURL string
+}
+
+// NewImage parses an SVG document found at url as an image.
+func NewImage(data []byte, url string, env Env) (*Image, error) {
+	doc, err := Parse(data, url, env)
+	if err != nil {
+		return nil, err
+	}
+	return &Image{svg: doc, baseURL: url}, nil
+}
+
+// NewInlineLoader returns the function that makes the image of an svg
+// element of an HTML document, for boxes.Builder.InlineSVG.
+func NewInlineLoader(ctx context.Context, fetcher urls.Fetcher, getImage images.Getter) func(el *html.Element) (images.Image, error) {
+	env := Env{Context: ctx, Fetcher: fetcher, GetImage: getImage}
+	return func(el *html.Element) (images.Image, error) {
+		baseURL := ""
+		if doc := el.Document(); doc != nil {
+			baseURL = doc.BaseURL
+		}
+		img, err := NewImage([]byte(el.SVGMarkup()), baseURL, env)
+		if err != nil {
+			return nil, err
+		}
+		return img, nil
+	}
+}
+
+// IntrinsicSize returns the width and height attributes of the document,
+// and the ratio given by them or by the viewBox.
+func (i *Image) IntrinsicSize(_, fontSize float64) (w, h, ratio units.MaybeFloat) {
+	auto := units.MaybeFloat{Auto: true}
+	defer func() {
+		if r := recover(); r != nil {
+			logging.Errorf("Failed to compute the size of SVG image %s", i.baseURL)
+			logging.Debugf("Error while computing the size of SVG image: %v", r)
+			w, h, ratio = auto, auto, auto
+		}
+	}()
+	width, height := i.svg.intrinsicSize(fontSize)
+	maybe := func(f *float64) units.MaybeFloat {
+		if f == nil {
+			return auto
+		}
+		return units.F(*f)
+	}
+	switch {
+	case width == nil || height == nil:
+		viewbox := i.svg.tree.Viewbox()
+		if len(viewbox) > 0 {
+			if len(viewbox) < 4 {
+				fail("viewBox must have 4 values, not %d", len(viewbox))
+			}
+		}
+		if len(viewbox) > 0 && viewbox[2] != 0 && viewbox[3] != 0 {
+			r := viewbox[2] / viewbox[3]
+			if width != nil && *width != 0 {
+				v := *width / r
+				height = &v
+			} else if height != nil && *height != 0 {
+				v := *height * r
+				width = &v
+			}
+			return maybe(width), maybe(height), units.F(r)
+		}
+		return maybe(width), maybe(height), auto
+	case *width != 0 && *height != 0:
+		return units.F(*width), units.F(*height), units.F(*width / *height)
+	default:
+		return units.F(*width), units.F(*height), units.F(1)
+	}
+}
+
+// Draw draws the document into a w×h box. A document that fails to draw is
+// reported and left out.
+func (i *Image) Draw(s *stream.Stream, w, h float64, _ string) {
+	defer func() {
+		if r := recover(); r != nil {
+			logging.Errorf("Failed to render SVG image %s", i.baseURL)
+			logging.Debugf("Error while rendering SVG image: %v", r)
+		}
+	}()
+	i.svg.Draw(s, w, h, i.baseURL)
+}
