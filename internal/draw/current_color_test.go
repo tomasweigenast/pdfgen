@@ -105,7 +105,7 @@ func TestCurrentColorSVGInherited(t *testing.T) {
 }
 
 func TestCurrentColorVariable(t *testing.T) {
-	t.Skip("not supported: text is not drawn yet")
+	testutil.AssertNoLogs(t)
 	testutil.AssertPixels(t, `
 		GG
 		GG
