@@ -399,14 +399,15 @@ func (s *Stylesheet) fontFace(rule *syntax.AtRule) {
 	if s.env.FontConfig == nil {
 		return
 	}
-	face := fontFaceRule(descriptors)
+	face := FontFaceRule(descriptors)
 	if err := s.env.FontConfig.AddFontFace(face, s.env.fetchBytes); err != nil {
 		logging.Warnf("Font-face %s cannot be loaded", logging.Repr(face.Family))
 	}
 }
 
-// fontFaceRule converts validated descriptors into a font-face rule.
-func fontFaceRule(descriptors map[string]any) fonts.FontFaceRule {
+// FontFaceRule converts the validated descriptors of an @font-face rule,
+// keyed by name, into a font-face rule.
+func FontFaceRule(descriptors map[string]any) fonts.FontFaceRule {
 	var rule fonts.FontFaceRule
 	rule.Family, _ = descriptors["font-family"].(string)
 	sources, _ := descriptors["src"].([]validation.FontSource)

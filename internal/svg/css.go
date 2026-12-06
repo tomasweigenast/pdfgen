@@ -1,11 +1,15 @@
 package svg
 
 import (
+	"context"
 	"errors"
+	"io"
 	"strings"
 
+	"github.com/tomasweigenast/pdfgen/internal/css/cascade"
 	"github.com/tomasweigenast/pdfgen/internal/css/selector"
 	"github.com/tomasweigenast/pdfgen/internal/css/syntax"
+	"github.com/tomasweigenast/pdfgen/internal/css/validation"
 	"github.com/tomasweigenast/pdfgen/internal/logging"
 )
 
@@ -57,8 +61,9 @@ func parseDeclarations[T syntax.Input](input T) (normal, important []declaration
 }
 
 // stylesheetRules returns the qualified rules of a style sheet. An @import
-// rule with a URL is an error.
-func stylesheetRules(rules []syntax.Node) ([]*syntax.QualifiedRule, error) {
+// rule with a URL is an error. The fonts of @font-face rules are added to
+// the font configuration of env, their URLs resolved against url.
+func stylesheetRules(rules []syntax.Node, url string, env Env) ([]*syntax.QualifiedRule, error) {
 	var out []*syntax.QualifiedRule
 	for _, rule := range rules {
 		switch r := rule.(type) {
@@ -68,6 +73,8 @@ func stylesheetRules(rules []syntax.Node) ([]*syntax.QualifiedRule, error) {
 				case *syntax.StringToken, *syntax.URLToken:
 					return nil, errImport
 				}
+			} else if r.LowerAtKeyword == "font-face" {
+				addFontFace(r, url, env)
 			}
 		case *syntax.QualifiedRule:
 			out = append(out, r)
@@ -77,7 +84,7 @@ func stylesheetRules(rules []syntax.Node) ([]*syntax.QualifiedRule, error) {
 }
 
 // parseStylesheets collects the rules of the style elements of a document.
-func parseStylesheets(root *element) (*styleRules, error) {
+func parseStylesheets(root *element, url string, env Env) (*styleRules, error) {
 	rules := &styleRules{}
 	var sheets [][]syntax.Node
 	root.iter(func(e *element) bool {
@@ -90,7 +97,7 @@ func parseStylesheets(root *element) (*styleRules, error) {
 	})
 
 	for _, sheet := range sheets {
-		qualified, err := stylesheetRules(sheet)
+		qualified, err := stylesheetRules(sheet, url, env)
 		if err != nil {
 			return nil, err
 		}
@@ -115,4 +122,40 @@ func parseStylesheets(root *element) (*styleRules, error) {
 		}
 	}
 	return rules, nil
+}
+
+// addFontFace adds the font of an @font-face rule to the font configuration
+// of env, when there is one and a fetcher to load the font.
+func addFontFace(rule *syntax.AtRule, url string, env Env) {
+	if env.FontConfig == nil || env.Fetcher == nil {
+		return
+	}
+	content := syntax.ParseBlocksContents(rule.Content, false, false)
+	descriptors := map[string]any{}
+	for _, d := range validation.PreprocessDescriptors("font-face", url, content) {
+		descriptors[d.Name] = d.Value
+	}
+	for _, key := range []string{"src", "font-family"} {
+		if _, ok := descriptors[key]; !ok {
+			line, column := rule.Pos()
+			logging.Warnf("Missing %s descriptor in '@font-face' rule at %d:%d", key, line, column)
+			return
+		}
+	}
+	face := cascade.FontFaceRule(descriptors)
+	fetch := func(url string) ([]byte, error) {
+		ctx := env.Context
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		resp, err := env.Fetcher.Fetch(ctx, url, nil)
+		if err != nil {
+			return nil, err
+		}
+		defer resp.Body.Close()
+		return io.ReadAll(resp.Body)
+	}
+	if err := env.FontConfig.AddFontFace(face, fetch); err != nil {
+		logging.Warnf("Font-face %s cannot be loaded", logging.Repr(face.Family))
+	}
 }

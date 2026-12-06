@@ -172,7 +172,7 @@ func Parse(data []byte, url string, env Env) (doc *SVG, err error) {
 }
 
 func newSVG(root *element, url string, env Env) (*SVG, error) {
-	style, err := parseStylesheets(root)
+	style, err := parseStylesheets(root, url, env)
 	if err != nil {
 		return nil, err
 	}
