@@ -349,7 +349,7 @@ func spreadRadialGradient(spread string, positions []float64, colors []syntax.Co
 		fail("gradient matrix is not invertible")
 	}
 	tw, th := inverse.TransformPoint(width, height)
-	maxDistance := math.Hypot(math.Max(math.Abs(fx), math.Abs(tw-fx)), math.Max(math.Abs(fy), math.Abs(th-fy)))
+	maxDistance := math.Hypot(nanMax(math.Abs(fx), math.Abs(tw-fx)), nanMax(math.Abs(fy), math.Abs(th-fy)))
 	gradientLength := r - fr
 	if gradientLength == 0 {
 		fail("cannot spread a gradient whose circles have the same radius")

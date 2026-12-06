@@ -82,8 +82,8 @@ func boundingBoxEllipse(s *SVG, node *Node, fontSize float64) BoundingBox {
 func boundingBoxLine(s *SVG, node *Node, fontSize float64) BoundingBox {
 	x1, y1 := s.point(node.Get("x1", ""), node.Get("y1", ""), fontSize)
 	x2, y2 := s.point(node.Get("x2", ""), node.Get("y2", ""), fontSize)
-	x, y := math.Min(x1, x2), math.Min(y1, y2)
-	return BoundingBox{x, y, math.Max(x1, x2) - x, math.Max(y1, y2) - y}
+	x, y := nanMin(x1, x2), nanMin(y1, y2)
+	return BoundingBox{x, y, nanMax(x1, x2) - x, nanMax(y1, y2) - y}
 }
 
 // extendPoints extends a box to include points, which must not be empty.
@@ -341,7 +341,7 @@ func transformBoundingBox(s *SVG, node *Node, fontSize float64, box BoundingBox)
 func ellipticalArcBoundingBox(x1, y1, rx, ry, phi float64, large, sweep bool, x, y float64) (float64, float64, float64, float64) {
 	rx, ry = math.Abs(rx), math.Abs(ry)
 	endpoints := func() (float64, float64, float64, float64) {
-		return math.Min(x, x1), math.Min(y, y1), math.Abs(x - x1), math.Abs(y - y1)
+		return nanMin(x, x1), nanMin(y, y1), math.Abs(x - x1), math.Abs(y - y1)
 	}
 	if rx == 0 || ry == 0 {
 		return endpoints()
@@ -438,16 +438,16 @@ func ellipticalArcBoundingBox(x1, y1, rx, ry, phi float64, large, sweep bool, x,
 		return out
 	}
 	if outside(tminX) {
-		minX = math.Min(x, x1)
+		minX = nanMin(x, x1)
 	}
 	if outside(tmaxX) {
-		maxX = math.Max(x, x1)
+		maxX = nanMax(x, x1)
 	}
 	if outside(tminY) {
-		minY = math.Min(y, y1)
+		minY = nanMin(y, y1)
 	}
 	if outside(tmaxY) {
-		maxY = math.Max(y, y1)
+		maxY = nanMax(y, y1)
 	}
 	return minX, minY, maxX - minX, maxY - minY
 }

@@ -303,9 +303,9 @@ func preserveRatio(s *SVG, node *Node, fontSize, width, height float64, viewbox 
 	if align == "none" {
 		xPosition, yPosition = "min", "min"
 	} else {
-		scale := math.Min(scaleX, scaleY)
+		scale := nanMin(scaleX, scaleY)
 		if len(aspectRatio) > 1 && aspectRatio[1] == "slice" {
-			scale = math.Max(scaleX, scaleY)
+			scale = nanMax(scaleX, scaleY)
 		}
 		scaleX, scaleY = scale, scale
 		xPosition = strings.ToLower(clampSlice(align, 1, 4))
