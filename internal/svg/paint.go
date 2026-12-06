@@ -25,7 +25,7 @@ func (n *Node) Paint(attribute string, context *Node) (source, color string) {
 		if context == nil {
 			return "", ""
 		}
-		return context.Paint(strings.TrimPrefix(value, "context-"), context)
+		return context.Paint(strings.TrimPrefix(value, "context-"), nil)
 	}
 	if m := paintURLPattern.FindStringSubmatch(value); m != nil {
 		return fragment(m[1]), m[2]
