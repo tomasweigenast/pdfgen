@@ -102,6 +102,58 @@ func TestImportRuleFailsTheDocument(t *testing.T) {
 	}
 }
 
+func TestDocumentWithByteOrderMark(t *testing.T) {
+	doc, err := Parse([]byte("\xef\xbb\xbf<?xml version=\"1.0\"?><svg xmlns=\"http://www.w3.org/2000/svg\" fill=\"red\"/>"), "", Env{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := doc.tree.Get("fill", ""); got != "red" {
+		t.Errorf("fill = %q", got)
+	}
+}
+
+func TestDocumentEncodings(t *testing.T) {
+	utf16 := func(s string, order func(uint16) []byte) []byte {
+		out := order(0xfeff)
+		for _, r := range s {
+			out = append(out, order(uint16(r))...)
+		}
+		return out
+	}
+	big := func(u uint16) []byte { return []byte{byte(u >> 8), byte(u)} }
+	little := func(u uint16) []byte { return []byte{byte(u), byte(u >> 8)} }
+	const body = `<?xml version="1.0" encoding="UTF-16"?><svg xmlns="http://www.w3.org/2000/svg" id="café"/>`
+	for name, data := range map[string][]byte{
+		"ISO-8859-1":   []byte("<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><svg xmlns=\"http://www.w3.org/2000/svg\" id=\"caf\xe9\"/>"),
+		"windows-1252": []byte("<?xml version=\"1.0\" encoding=\"windows-1252\"?><svg xmlns=\"http://www.w3.org/2000/svg\" id=\"caf\xe9\"/>"),
+		"UTF-16BE":     utf16(body, big),
+		"UTF-16LE":     utf16(body, little),
+	} {
+		t.Run(name, func(t *testing.T) {
+			doc, err := Parse(data, "", Env{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := doc.tree.Get("id", ""); got != "café" {
+				t.Errorf("id = %q", got)
+			}
+		})
+	}
+}
+
+func TestUnusableEncodingsFail(t *testing.T) {
+	for name, doc := range map[string]string{
+		"unknown":         `<?xml version="1.0" encoding="no-such-encoding"?><svg xmlns="http://www.w3.org/2000/svg"/>`,
+		"UTF-16 as UTF-8": `<?xml version="1.0" encoding="UTF-16"?><svg xmlns="http://www.w3.org/2000/svg"/>`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := Parse([]byte(doc), "", Env{}); err == nil {
+				t.Fatal("document loaded")
+			}
+		})
+	}
+}
+
 func TestInternalEntitiesAreExpanded(t *testing.T) {
 	doc, err := Parse([]byte(`<!DOCTYPE svg [<!ENTITY e "red">]><svg xmlns="http://www.w3.org/2000/svg" fill="&e;"/>`), "", Env{})
 	if err != nil {

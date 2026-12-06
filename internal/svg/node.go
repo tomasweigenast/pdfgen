@@ -9,6 +9,10 @@ import (
 	"regexp"
 	"strings"
 
+	"golang.org/x/text/encoding/ianaindex"
+	"golang.org/x/text/encoding/unicode"
+	texttransform "golang.org/x/text/transform"
+
 	"github.com/tomasweigenast/pdfgen/internal/css/selector"
 )
 
@@ -182,12 +186,50 @@ var ErrNoRoot = errors.New("no element found")
 // a document type declaration.
 var internalEntity = regexp.MustCompile(`<!ENTITY\s+([^\s%"'>]+)\s+(?:"([^"]*)"|'([^']*)')\s*>`)
 
+// decodeByteOrderMark returns the document as UTF-8: a UTF-8 mark is removed,
+// and UTF-16 text, which a mark identifies, is converted. The boolean reports
+// the conversion, after which the declared encoding is already applied.
+func decodeByteOrderMark(data []byte) (r io.Reader, transcoded bool) {
+	switch {
+	case bytes.HasPrefix(data, []byte{0xef, 0xbb, 0xbf}):
+		return bytes.NewReader(data[3:]), false
+	case bytes.HasPrefix(data, []byte{0xfe, 0xff}):
+		dec := unicode.UTF16(unicode.BigEndian, unicode.UseBOM).NewDecoder()
+		return texttransform.NewReader(bytes.NewReader(data), dec), true
+	case bytes.HasPrefix(data, []byte{0xff, 0xfe}):
+		dec := unicode.UTF16(unicode.LittleEndian, unicode.UseBOM).NewDecoder()
+		return texttransform.NewReader(bytes.NewReader(data), dec), true
+	}
+	return bytes.NewReader(data), false
+}
+
+// charsetReader converts a document declared in a single-byte encoding to
+// UTF-8. A declaration of UTF-16 or UTF-32 is only accepted for text that was
+// converted from it, as the bytes would not be that encoding otherwise.
+func charsetReader(label string, r io.Reader, transcoded bool) (io.Reader, error) {
+	enc, err := ianaindex.IANA.Encoding(label)
+	if err != nil || enc == nil {
+		return nil, fmt.Errorf("unsupported encoding %q", label)
+	}
+	if name, _ := ianaindex.IANA.Name(enc); strings.HasPrefix(name, "UTF-16") || strings.HasPrefix(name, "UTF-32") {
+		if transcoded {
+			return r, nil
+		}
+		return nil, fmt.Errorf("encoding %q does not match the document", label)
+	}
+	return texttransform.NewReader(r, enc.NewDecoder()), nil
+}
+
 // parseXML parses an XML document. Internal entities declared in the
 // document type declaration are expanded as text. External entities are
 // never loaded: a reference to one is an error.
 func parseXML(data []byte) (*element, error) {
-	d := xml.NewDecoder(bytes.NewReader(data))
+	input, transcoded := decodeByteOrderMark(data)
+	d := xml.NewDecoder(input)
 	d.Strict = true
+	d.CharsetReader = func(label string, r io.Reader) (io.Reader, error) {
+		return charsetReader(label, r, transcoded)
+	}
 	d.Entity = map[string]string{}
 	var root, current *element
 	for {
