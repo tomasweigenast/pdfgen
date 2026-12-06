@@ -66,6 +66,17 @@ func TestFindStylesheetsInTreeOrder(t *testing.T) {
 	}
 }
 
+func TestFindStylesheetsLeavesOutSVGStyleElements(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	doc, err := html.Parse(strings.NewReader(`<style>p{color:red}</style><svg><style>body{background:red}</style></svg>`), "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sheets := cascade.FindStylesheets(doc, nil); len(sheets) != 1 {
+		t.Errorf("found %d stylesheets, want 1", len(sheets))
+	}
+}
+
 func TestAnnotateDocument(t *testing.T) {
 	testutil.AssertNoLogs(t)
 	doc := parseFile(t, "doc1.html")
