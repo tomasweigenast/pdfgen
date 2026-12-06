@@ -167,7 +167,6 @@ func TestHorizontalRuleHintsGiveItsGeometry(t *testing.T) {
 }
 
 func TestEmbeddedContentHints(t *testing.T) {
-	t.Skip("not supported: SVG images")
 	testutil.AssertNoLogs(t)
 	_, body := renderWithHints(t, `
       <object data="data:image/svg+xml,<svg></svg>"
