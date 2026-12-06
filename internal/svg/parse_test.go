@@ -168,6 +168,23 @@ func TestUnusableEncodingsFail(t *testing.T) {
 	}
 }
 
+func TestDuplicateAttributesFail(t *testing.T) {
+	for name, doc := range map[string]string{
+		"same name":                `<svg xmlns="http://www.w3.org/2000/svg" width="1" width="2"/>`,
+		"same namespace":           `<svg xmlns="http://www.w3.org/2000/svg" xmlns:p="u" xmlns:q="u" p:a="1" q:a="2"/>`,
+		"namespace declared twice": `<svg xmlns="http://www.w3.org/2000/svg" xmlns="http://www.w3.org/2000/svg"/>`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := Parse([]byte(doc), "", Env{}); err == nil {
+				t.Fatal("document loaded")
+			}
+		})
+	}
+	if _, err := Parse([]byte(`<svg xmlns="http://www.w3.org/2000/svg" xmlns:p="u" p:a="1" a="2"/>`), "", Env{}); err != nil {
+		t.Errorf("attributes in different namespaces: %v", err)
+	}
+}
+
 func TestInternalEntitiesAreExpanded(t *testing.T) {
 	doc, err := Parse([]byte(`<!DOCTYPE svg [<!ENTITY e "red">]><svg xmlns="http://www.w3.org/2000/svg" fill="&e;"/>`), "", Env{})
 	if err != nil {

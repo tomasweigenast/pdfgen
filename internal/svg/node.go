@@ -220,6 +220,29 @@ func charsetReader(label string, r io.Reader, transcoded bool) (io.Reader, error
 	return texttransform.NewReader(r, enc.NewDecoder()), nil
 }
 
+// duplicateAttribute returns the local name of an attribute given twice,
+// attributes being identified by their namespace and local name.
+func duplicateAttribute(attrs []xml.Attr) (string, bool) {
+	if len(attrs) <= 16 {
+		for i, a := range attrs {
+			for _, b := range attrs[:i] {
+				if a.Name == b.Name {
+					return a.Name.Local, true
+				}
+			}
+		}
+		return "", false
+	}
+	seen := make(map[xml.Name]bool, len(attrs))
+	for _, a := range attrs {
+		if seen[a.Name] {
+			return a.Name.Local, true
+		}
+		seen[a.Name] = true
+	}
+	return "", false
+}
+
 // parseXML parses an XML document. Internal entities declared in the
 // document type declaration are expanded as text. External entities are
 // never loaded: a reference to one is an error.
@@ -254,6 +277,9 @@ func parseXML(data []byte) (*element, error) {
 				return nil, errors.New("junk after document element")
 			}
 			e := &element{Space: t.Name.Space, Local: t.Name.Local, parent: current}
+			if name, ok := duplicateAttribute(t.Attr); ok {
+				return nil, fmt.Errorf("duplicate attribute %s", name)
+			}
 			for _, a := range t.Attr {
 				if a.Name.Space == "xmlns" || (a.Name.Space == "" && a.Name.Local == "xmlns") {
 					continue
