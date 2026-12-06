@@ -170,15 +170,24 @@ func needFontSize(fontSize float64, s string) float64 {
 // suffixes, longest first.
 var angleUnits = []string{"turn", "grad", "rad", "deg"}
 
-// angle computes an angle in radians, in degrees when it has no unit.
+// angle computes an angle in radians, in degrees when it has no unit. The
+// angle is only used by trigonometric functions, which are not defined for
+// infinities.
 func angle(s string) float64 {
 	s, _, _ = strings.Cut(normalize(s), " ")
 	for _, unit := range angleUnits {
 		if strings.HasSuffix(s, unit) {
-			return mustFloat(s[:len(s)-len(unit)]) * units.AngleToRadians[unit]
+			return finiteAngle(mustFloat(s[:len(s)-len(unit)]) * units.AngleToRadians[unit])
 		}
 	}
-	return mustFloat(s) * units.AngleToRadians["deg"]
+	return finiteAngle(mustFloat(s) * units.AngleToRadians["deg"])
+}
+
+func finiteAngle(a float64) float64 {
+	if math.IsInf(a, 0) {
+		fail("math domain error: angle is infinite")
+	}
+	return a
 }
 
 // alphaValue returns an opacity between 0 and 1 from a number or a

@@ -342,7 +342,7 @@ func spreadRadialGradient(spread string, positions []float64, colors []syntax.Co
 	if gradientLength == 0 {
 		fail("cannot spread a gradient whose circles have the same radius")
 	}
-	repeatAfter := int(math.Ceil((maxDistance - r) / gradientLength))
+	repeatAfter := mustInt(math.Ceil((maxDistance - r) / gradientLength))
 	if repeatAfter > 0 {
 		// Repeat colors and extrapolate positions.
 		repeat := 1 + repeatAfter
@@ -379,7 +379,7 @@ func spreadRadialGradient(spread string, positions []float64, colors []syntax.Co
 	fr = 0
 
 	// Find how many times the whole gradient can be repeated.
-	fullRepeat := int(repeatBefore)
+	fullRepeat := mustInt(repeatBefore)
 	if fullRepeat != 0 {
 		// Repeat colors and extrapolate positions.
 		if spread == "repeat" {
@@ -457,4 +457,13 @@ func reversedIf(colors []syntax.Color, reverse bool) []syntax.Color {
 		slices.Reverse(out)
 	}
 	return out
+}
+
+// mustInt converts a whole number to an int, failing for NaN and infinities,
+// which have no integer value.
+func mustInt(f float64) int {
+	if math.IsNaN(f) || math.IsInf(f, 0) {
+		fail("cannot convert float %v to integer", f)
+	}
+	return int(f)
 }

@@ -58,6 +58,23 @@ func TestNestingTooDeepFailsTheImage(t *testing.T) {
 	assertRenderFails(t, svg)
 }
 
+func TestNonFiniteAnglesFailTheImage(t *testing.T) {
+	for _, transform := range []string{"rotate(1e400)", "skewX(1e400)", "skewY(1e400)"} {
+		t.Run(transform, func(t *testing.T) {
+			assertRenderFails(t, `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+				<rect width="10" height="10" transform="`+transform+`"/></svg>`)
+		})
+	}
+}
+
+func TestRepeatedRadialGradientWithInfiniteRadiusFailsTheImage(t *testing.T) {
+	assertRenderFails(t, `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+		<radialGradient id="g" r="5" spreadMethod="reflect">
+			<stop offset="1" stop-color="red"/><stop offset="1e400" stop-color="blue"/>
+		</radialGradient>
+		<rect width="100" height="100" fill="url(#g)"/></svg>`)
+}
+
 // An arc whose end point is exactly twice the radius away has a center on
 // the chord: the square root of its offset must not go below zero, whether or
 // not the platform fuses multiplications and subtractions.
