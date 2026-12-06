@@ -30,7 +30,6 @@ func NewContext(fc *fonts.FontConfiguration) *Context {
 	}
 	c := &Context{FontConfig: fc}
 	c.initial = &Style{kind: initialStyle, ctx: c}
-	c.initial.init()
 	return c
 }
 
