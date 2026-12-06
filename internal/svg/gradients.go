@@ -10,6 +10,12 @@ import (
 	"github.com/tomasweigenast/pdfgen/internal/pdf/stream"
 )
 
+// maxGradientStops is the number of color stops at which a repeated or
+// reflected gradient stops the drawing of the document. A vector or a radius
+// much smaller than the painted area would otherwise repeat its colors
+// millions of times and exhaust the memory of the process.
+const maxGradientStops = 10000
+
 func init() {
 	drawGradient = drawGradientNode
 }
@@ -293,6 +299,9 @@ func spreadLinearGradient(spread string, positions []float64, colors []syntax.Co
 
 		// Add colors after last step.
 		for i := 0; last < maxVector; i++ {
+			if len(colors) > maxGradientStops {
+				fail("gradient repeated too many times")
+			}
 			step := nextSteps[i%len(nextSteps)]
 			colors = append(colors, nextColors[i%len(nextColors)])
 			positions = append(positions, positions[len(positions)-1]+step)
@@ -301,6 +310,9 @@ func spreadLinearGradient(spread string, positions []float64, colors []syntax.Co
 
 		// Add colors before first step.
 		for i := 0; first > minVector; i++ {
+			if len(colors) > maxGradientStops {
+				fail("gradient repeated too many times")
+			}
 			step := previousSteps[i%len(previousSteps)]
 			colors = slices.Insert(colors, 0, previousColors[i%len(previousColors)])
 			positions = slices.Insert(positions, 0, positions[0]-step)
@@ -342,7 +354,11 @@ func spreadRadialGradient(spread string, positions []float64, colors []syntax.Co
 	if gradientLength == 0 {
 		fail("cannot spread a gradient whose circles have the same radius")
 	}
-	repeatAfter := mustInt(math.Ceil((maxDistance - r) / gradientLength))
+	repeatAfterFloat := math.Ceil((maxDistance - r) / gradientLength)
+	if (repeatAfterFloat+1)*float64(len(originalColors)) > maxGradientStops {
+		fail("gradient repeated too many times")
+	}
+	repeatAfter := mustInt(repeatAfterFloat)
 	if repeatAfter > 0 {
 		// Repeat colors and extrapolate positions.
 		repeat := 1 + repeatAfter
@@ -379,6 +395,9 @@ func spreadRadialGradient(spread string, positions []float64, colors []syntax.Co
 	fr = 0
 
 	// Find how many times the whole gradient can be repeated.
+	if repeatBefore*float64(len(originalColors))+float64(len(colors)) > maxGradientStops {
+		fail("gradient repeated too many times")
+	}
 	fullRepeat := mustInt(repeatBefore)
 	if fullRepeat != 0 {
 		// Repeat colors and extrapolate positions.

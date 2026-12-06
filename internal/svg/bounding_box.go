@@ -40,6 +40,7 @@ func nodeBoundingBox(s *SVG, node *Node, fontSize float64, stroke bool) Bounding
 	if s.boxDepth > maxDrawDepth {
 		fail("bounding boxes nested too deeply")
 	}
+	s.visit()
 	method := boundingBoxMethods[node.Tag()]
 	if method == nil {
 		return emptyBoundingBox

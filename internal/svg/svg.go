@@ -159,6 +159,25 @@ type SVG struct {
 	// depth is the number of nodes being drawn, and boxDepth the number of
 	// nodes whose bounding box is being computed.
 	depth, boxDepth int
+
+	// visited counts the nodes drawn or measured by the current drawing,
+	// shared with the documents of its patterns.
+	visited *int
+
+	// elements is the number of elements of the document.
+	elements int
+}
+
+// visit counts a node drawn or measured, and stops the drawing when the
+// document has expanded too many nodes.
+func (s *SVG) visit() {
+	if s.visited == nil {
+		s.visited = new(int)
+	}
+	*s.visited++
+	if *s.visited > s.elements+maxExpandedNodes {
+		fail("too many nodes drawn")
+	}
 }
 
 // Parse parses an SVG document. url is the address of the document, used to
@@ -178,6 +197,7 @@ func newSVG(root *element, url string, env Env) (*SVG, error) {
 		return nil, err
 	}
 	s := &SVG{tree: newNode(root, style), url: url, env: env, useCache: map[string]*Node{}}
+	root.iter(func(*element) bool { s.elements++; return true })
 	s.initDefs()
 	s.tree.cascade(s.tree)
 	return s, nil
@@ -253,6 +273,7 @@ func (s *SVG) Draw(st *stream.Stream, concreteWidth, concreteHeight float64, bas
 	s.stream = st
 	s.setSVGSize(s.tree, concreteWidth, concreteHeight)
 	s.baseURL = baseURL
+	s.visited = new(int)
 	s.drawNode(s.tree, size("12pt", none, none), true, nil)
 }
 
@@ -269,6 +290,7 @@ func (s *SVG) drawNode(node *Node, fontSize float64, fillStroke bool, context *N
 	if s.depth > maxDrawDepth {
 		fail("nodes nested too deeply")
 	}
+	s.visit()
 
 	fontSize = size(node.Get("font-size", "1em"), fontSize, fontSize)
 

@@ -13,6 +13,13 @@ func init() {
 // little less than a thousand levels deep still draw.
 const maxDrawDepth = 975
 
+// maxExpandedNodes is the number of nodes, drawn or measured, beyond the
+// number of elements of a document at which its drawing stops. Use elements
+// referencing groups of use elements expand exponentially, and markers are
+// drawn again at each vertex: a document of a few lines would otherwise
+// exhaust the memory of the process.
+const maxExpandedNodes = 1 << 17
+
 // urlParts are the components of a URL that identify a document, and its
 // fragment.
 type urlParts struct {

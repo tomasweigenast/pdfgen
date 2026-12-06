@@ -3,6 +3,7 @@ package svg_test
 import (
 	"bytes"
 	"encoding/base64"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -111,4 +112,46 @@ func TestArcWithRadiusEqualToHalfChordHasFiniteCurves(t *testing.T) {
 	if bytes.Contains(bytes.ToLower(pdf), []byte("nan")) {
 		t.Error("the content stream has NaN coordinates")
 	}
+}
+
+func TestRepeatedLinearGradientWithTinyVectorFailsTheImage(t *testing.T) {
+	assertRenderFails(t, `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+		<linearGradient id="g" x2="0.0000001" gradientUnits="userSpaceOnUse" spreadMethod="repeat">
+			<stop offset="0" stop-color="red"/><stop offset="1" stop-color="blue"/>
+		</linearGradient>
+		<rect width="100" height="100" fill="url(#g)"/></svg>`)
+}
+
+func TestRepeatedRadialGradientWithTinyRadiusFailsTheImage(t *testing.T) {
+	for _, spread := range []string{"repeat", "reflect"} {
+		t.Run(spread, func(t *testing.T) {
+			assertRenderFails(t, `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+				<radialGradient id="g" r="0.0000001" gradientUnits="userSpaceOnUse" spreadMethod="`+spread+`">
+					<stop offset="0" stop-color="red"/><stop offset="1" stop-color="blue"/>
+				</radialGradient>
+				<rect width="100" height="100" fill="url(#g)"/></svg>`)
+		})
+	}
+}
+
+func TestRadialGradientRepeatedInsideTooManyTimesFailsTheImage(t *testing.T) {
+	assertRenderFails(t, `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+		<radialGradient id="g" r="1" fr="0.9999999" gradientUnits="userSpaceOnUse" spreadMethod="repeat">
+			<stop offset="0" stop-color="red"/><stop offset="1" stop-color="blue"/>
+		</radialGradient>
+		<rect width="100" height="100" fill="url(#g)"/></svg>`)
+}
+
+func TestExponentialUseExpansionFailsTheImage(t *testing.T) {
+	var b strings.Builder
+	b.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><defs><rect id="l0" width="1" height="1"/>`)
+	for i := 1; i <= 12; i++ {
+		fmt.Fprintf(&b, `<g id="l%d">`, i)
+		for range 10 {
+			fmt.Fprintf(&b, `<use href="#l%d"/>`, i-1)
+		}
+		b.WriteString(`</g>`)
+	}
+	b.WriteString(`</defs><use href="#l12"/><use href="#l12" opacity="0.5"/></svg>`)
+	assertRenderFails(t, b.String())
 }
