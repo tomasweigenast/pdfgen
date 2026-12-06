@@ -92,6 +92,29 @@ func TestInfiniteTextRotationFailsTheImage(t *testing.T) {
 		<text y="20" rotate="1e400">a</text></svg>`)
 }
 
+// The text of the children of an element is fixed before any of them is
+// drawn: an invalid rotation in nested text stops the drawing before the
+// siblings that precede the text.
+func TestInvalidNestedTextRotationFailsBeforeSiblings(t *testing.T) {
+	for _, element := range []string{"tspan", "a"} {
+		t.Run(element, func(t *testing.T) {
+			logs := testutil.CaptureLogs(t)
+			testutil.AssertPixels(t, `
+				____
+				____
+				____
+				____
+			`, `<style>@page { size: 4px } svg { display: block }</style>
+				<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4">
+				<rect width="4" height="4" fill="red"/>
+				<text y="2">a<`+element+` rotate="7px">b</`+element+`></text></svg>`)
+			if lines := logs.Lines(); len(lines) != 1 || !strings.Contains(lines[0], "Failed to render SVG image") {
+				t.Errorf("logged %q", lines)
+			}
+		})
+	}
+}
+
 func TestRepeatedRadialGradientWithInfiniteRadiusFailsTheImage(t *testing.T) {
 	assertRenderFails(t, `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
 		<radialGradient id="g" r="5" spreadMethod="reflect">

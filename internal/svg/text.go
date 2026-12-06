@@ -319,15 +319,16 @@ func textChildren(node *Node, childElements []*element, trailingSpace, textRoot 
 		node.SetText(strings.TrimLeft(node.Text(), " "))
 	}
 
-	// Only the rotations of the text root are kept, given for each of its
-	// own letters.
-	if textRoot {
-		var originalRotate []float64
-		for _, v := range strings.Split(strings.TrimFunc(normalize(node.Get("rotate", "")), isSpace), " ") {
-			if v != "" {
-				originalRotate = append(originalRotate, mustFloat(v))
-			}
+	// The rotations of every node are read, so that invalid ones fail the
+	// document before anything is drawn, but only those of the text root
+	// are kept, given for each of its own letters.
+	var originalRotate []float64
+	for _, v := range strings.Split(strings.TrimFunc(normalize(node.Get("rotate", "")), isSpace), " ") {
+		if v != "" {
+			originalRotate = append(originalRotate, mustFloat(v))
 		}
+	}
+	if textRoot {
 		if len(originalRotate) > 0 {
 			rotations := make([]string, utf8.RuneCountInString(node.Text()))
 			for i := range rotations {
