@@ -97,6 +97,26 @@ func TestNormalize(t *testing.T) {
 	}
 }
 
+func TestNumbersWithDecimalDigitsOfAnyScript(t *testing.T) {
+	for in, want := range map[string]float64{
+		"١٢":   12,
+		"𝟏𝟐":   12,
+		"١.٥":  1.5,
+		"١e٢":  100,
+		"-٣":   -3,
+		"12":   12,
+		"1_0":  10,
+		"१०px": 10,
+	} {
+		if got := size(in, none, none); got != want {
+			t.Errorf("size(%q) = %v, want %v", in, got, want)
+		}
+	}
+	if _, ok := parseFloat("٣x"); ok {
+		t.Error("parsed a number followed by a letter")
+	}
+}
+
 func TestImportRuleFailsTheDocument(t *testing.T) {
 	_, err := Parse([]byte(`<svg xmlns="http://www.w3.org/2000/svg"><style>@import "x.css"; rect{fill:red}</style><rect/></svg>`), "", Env{})
 	if err == nil {

@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/tomasweigenast/pdfgen/internal/css/syntax"
 	"github.com/tomasweigenast/pdfgen/internal/html"
@@ -46,6 +48,7 @@ var none = math.NaN()
 // white space and digit separators are allowed, hexadecimal is not.
 func parseFloat(s string) (float64, bool) {
 	s = strings.TrimFunc(s, isSpace)
+	s = asciiDigits(s)
 	if s == "" || strings.ContainsAny(s, "xXpP") {
 		return 0, false
 	}
@@ -68,6 +71,32 @@ func parseFloat(s string) (float64, bool) {
 }
 
 func isDigit(c byte) bool { return '0' <= c && c <= '9' }
+
+// asciiDigits replaces the decimal digits of other scripts by ASCII digits,
+// as numbers may be written with the digits of any script.
+func asciiDigits(s string) string {
+	ascii := true
+	for i := 0; i < len(s); i++ {
+		if s[i] >= utf8.RuneSelf {
+			ascii = false
+			break
+		}
+	}
+	if ascii {
+		return s
+	}
+	return strings.Map(func(r rune) rune {
+		if r < utf8.RuneSelf || !unicode.Is(unicode.Nd, r) {
+			return r
+		}
+		// Decimal digits come in runs of ten starting with zero.
+		zero := r
+		for unicode.Is(unicode.Nd, zero-1) {
+			zero--
+		}
+		return '0' + (r-zero)%10
+	}, s)
+}
 
 // mustFloat parses a number or fails.
 func mustFloat(s string) float64 {
