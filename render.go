@@ -91,11 +91,12 @@ func (h *HTML) Render(opts Options) (*Document, error) {
 		OptimizeImages: opts.OptimizeImages,
 		JPEGQuality:    opts.JPEGQuality,
 		DPI:            opts.DPI,
+		FontConfig:     fontConfig.config,
 	})
 	builder := &boxes.Builder{
 		StyleFor:     styleFor,
 		GetImage:     getImage,
-		InlineSVG:    svg.NewInlineLoader(context.Background(), h.fetcher, getImage),
+		InlineSVG:    svg.NewInlineLoader(context.Background(), h.fetcher, getImage, fontConfig.config),
 		Targets:      collector,
 		CounterStyle: env.CounterStyle,
 	}

@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/tomasweigenast/pdfgen/internal/logging"
+	"github.com/tomasweigenast/pdfgen/internal/text/fonts"
 	"github.com/tomasweigenast/pdfgen/internal/urls"
 )
 
@@ -59,7 +60,7 @@ func NewGetter(ctx context.Context, fetcher urls.Fetcher, cache *Cache, opts Opt
 		if img, ok := cache.get(key); ok {
 			return img, nil
 		}
-		env := SVGEnv{Context: ctx, Fetcher: fetcher, GetImage: getter}
+		env := SVGEnv{Context: ctx, Fetcher: fetcher, GetImage: getter, FontConfig: opts.FontConfig}
 		img, err := load(env, url, forcedMIME, orientation, opts)
 		if err != nil {
 			if urls.IsFatal(err) {
@@ -112,11 +113,14 @@ func load(env SVGEnv, url, forcedMIME string, orientation Orientation, opts Opti
 }
 
 // SVGEnv is what an SVG image needs from the document that embeds it: the
-// fetcher for the resources it references and the getter for its images.
+// fetcher for the resources it references, the getter for its images and
+// the font configuration for its text.
 type SVGEnv struct {
 	Context  context.Context
 	Fetcher  urls.Fetcher
 	GetImage Getter
+	// FontConfig may be nil, the SVG text then using the system fonts.
+	FontConfig *fonts.FontConfiguration
 }
 
 // SVGDecoder makes an image from an SVG document found at url.
