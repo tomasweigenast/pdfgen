@@ -60,30 +60,34 @@ func parseDeclarations[T syntax.Input](input T) (normal, important []declaration
 	return normal, important
 }
 
-// stylesheetRules returns the qualified rules of a style sheet. An @import
-// rule with a URL is an error. The fonts of @font-face rules are added to
-// the font configuration of env, their URLs resolved against url.
-func stylesheetRules(rules []syntax.Node, url string, env Env) ([]*syntax.QualifiedRule, error) {
-	var out []*syntax.QualifiedRule
+// stylesheetRules calls yield with the qualified rules of a style sheet,
+// in order, until yield returns false. Rules are read lazily: an @import
+// rule with a URL is an error only when it is reached, and the fonts of
+// @font-face rules are added to the font configuration of env, their URLs
+// resolved against url, only when they are reached.
+func stylesheetRules(rules []syntax.Node, url string, env Env, yield func(*syntax.QualifiedRule) bool) error {
 	for _, rule := range rules {
 		switch r := rule.(type) {
 		case *syntax.AtRule:
 			if r.LowerAtKeyword == "import" && r.Content == nil {
 				switch syntax.ParseOneComponentValue(r.Prelude, false).(type) {
 				case *syntax.StringToken, *syntax.URLToken:
-					return nil, errImport
+					return errImport
 				}
 			} else if r.LowerAtKeyword == "font-face" {
 				addFontFace(r, url, env)
 			}
 		case *syntax.QualifiedRule:
-			out = append(out, r)
+			if !yield(r) {
+				return nil
+			}
 		}
 	}
-	return out, nil
+	return nil
 }
 
 // parseStylesheets collects the rules of the style elements of a document.
+// An invalid selector stops reading the rest of its style sheet.
 func parseStylesheets(root *element, url string, env Env) (*styleRules, error) {
 	rules := &styleRules{}
 	var sheets [][]syntax.Node
@@ -97,16 +101,12 @@ func parseStylesheets(root *element, url string, env Env) (*styleRules, error) {
 	})
 
 	for _, sheet := range sheets {
-		qualified, err := stylesheetRules(sheet, url, env)
-		if err != nil {
-			return nil, err
-		}
-		for _, rule := range qualified {
+		err := stylesheetRules(sheet, url, env, func(rule *syntax.QualifiedRule) bool {
 			normal, important := parseDeclarations(rule.Content)
 			selectors, err := selector.Compile(rule.Prelude, nil)
 			if err != nil {
 				logging.Warnf("Failed to apply CSS rule in SVG rule: %s", err)
-				break
+				return false
 			}
 			for _, sel := range selectors {
 				if sel.PseudoElement != "" || sel.NeverMatches() {
@@ -119,6 +119,10 @@ func parseStylesheets(root *element, url string, env Env) (*styleRules, error) {
 					rules.important.m.Add(sel, important)
 				}
 			}
+			return true
+		})
+		if err != nil {
+			return nil, err
 		}
 	}
 	return rules, nil

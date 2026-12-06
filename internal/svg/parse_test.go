@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/tomasweigenast/pdfgen/internal/testutil"
 )
 
 func TestExternalEntitiesAreNotResolved(t *testing.T) {
@@ -99,6 +101,18 @@ func TestImportRuleFailsTheDocument(t *testing.T) {
 	_, err := Parse([]byte(`<svg xmlns="http://www.w3.org/2000/svg"><style>@import "x.css"; rect{fill:red}</style><rect/></svg>`), "", Env{})
 	if err == nil {
 		t.Fatal("document with @import loaded")
+	}
+}
+
+func TestImportRuleAfterAnInvalidSelectorIsNotRead(t *testing.T) {
+	logs := testutil.CaptureLogs(t)
+	_, err := Parse([]byte(`<svg xmlns="http://www.w3.org/2000/svg"><style>a:foo(){x:y}
+@import "x.css";</style><rect/></svg>`), "", Env{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(logs.Messages()) != 1 {
+		t.Errorf("logs = %q", logs.Messages())
 	}
 }
 
