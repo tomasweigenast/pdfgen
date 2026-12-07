@@ -378,7 +378,7 @@ func TestSubsetCIDKeyedWritesSharedSubroutinesOnce(t *testing.T) {
 	c, _ := cidTable(t, cidFontData(t))
 	// Font DICTs 1 and 2 share the Private DICT and subroutines of 0.
 	for _, i := range []int{1, 2} {
-		c.fds[i].private, c.fds[i].privateAt = c.fds[0].private, c.fds[0].privateAt
+		c.fds[i].private, c.fds[i].privateAt, c.fds[i].privateSize = c.fds[0].private, c.fds[0].privateAt, c.fds[0].privateSize
 		c.fds[i].local, c.fds[i].localAt = c.fds[0].local, c.fds[0].localAt
 	}
 	out, err := c.subset([]uint16{0, 3, 5}, Options{KeepCharStrings: true})
@@ -548,5 +548,44 @@ func TestCIDsOfRangeCharsets(t *testing.T) {
 		if want := []uint16{0, 300, 301, 302, 7, 8, 9, 10}; err != nil || !reflect.DeepEqual(cids, want) {
 			t.Errorf("%s: CIDs %v (%v), want %v", name, cids, err, want)
 		}
+	}
+}
+
+func TestCIDsOfDataThatIsNotAFont(t *testing.T) {
+	if cids, err := CIDs([]byte("not a font"), 0); cids != nil || err != nil {
+		t.Errorf("CIDs %v, err %v", cids, err)
+	}
+}
+
+func TestCIDsBeyondTheLastCIDAreRejected(t *testing.T) {
+	data := cidFontData(t)
+	tables, version, _ := readTables(data, 0)
+	c, table := cidTable(t, data)
+	off, _ := topValue(c, cffOpCharset)
+	bad := bytes.Clone(table)
+	copy(bad[off:], []byte{2, 0xFF, 0xF0, 0, 100}) // CIDs 65520 to 65620
+	tables["CFF "] = bad
+	if _, err := CIDs(writeSFNT(version, tables), 0); err == nil {
+		t.Error("a charset beyond CID 65535 was accepted")
+	}
+}
+
+func TestSubsetCIDKeyedKeepsPrivateDictsOfDifferentSizes(t *testing.T) {
+	c, _ := cidTable(t, cidFontData(t))
+	// Font DICT 1 reads fewer bytes from the offset of the Private DICT of
+	// Font DICT 0: the two stay distinct.
+	c.fds[1].privateAt = c.fds[0].privateAt
+	c.fds[1].privateSize = c.fds[0].privateSize - 1
+	c.fds[1].private = c.fds[0].private[:len(c.fds[0].private)-1]
+	out, err := c.subset([]uint16{0, 3}, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub, err := parseCIDCFF(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sub.fds) != 2 || sub.fds[0].privateAt == sub.fds[1].privateAt {
+		t.Errorf("the two Private DICTs were merged")
 	}
 }

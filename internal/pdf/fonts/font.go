@@ -213,6 +213,10 @@ func (f *Font) MissingCID(r rune, width float64) uint16 {
 			if next > maxCID {
 				logging.Warnf("Too many glyphs missing from %q, expect text selection problems", f.Family)
 				next = maxCID
+				if next < f.fullCodes() {
+					// No code is free: .notdef itself stands in.
+					next = 0
+				}
 			}
 			cid = uint16(next)
 		case len(f.order) > maxCID:

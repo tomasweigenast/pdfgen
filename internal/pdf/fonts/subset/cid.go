@@ -25,7 +25,7 @@ type cidFontDict struct {
 	// privateAt and localAt are the offsets of the Private DICT and of the
 	// local subroutines (-1 without) in the table. Font DICTs may share
 	// them, and so do the Font DICTs of a subset.
-	privateAt, localAt int
+	privateAt, privateSize, localAt int
 }
 
 // cidCFF is a parsed CID-keyed CFF table.
@@ -119,7 +119,7 @@ func parseCIDFontDict(b, dict []byte, locals map[int][][]byte) (cidFontDict, err
 		if size < 0 || off < 0 || off > len(b) || size > len(b)-off {
 			return fd, errors.New("private DICT outside the table")
 		}
-		fd.privateAt = off
+		fd.privateAt, fd.privateSize = off, size
 		if fd.private, err = parseDict(b[off : off+size]); err != nil {
 			return fd, fmt.Errorf("private DICT: %w", err)
 		}
@@ -277,13 +277,14 @@ func (c *cidCFF) write(glyphs []uint16, opts Options, charset []byte, cidCount i
 	privateOf := make([]int, len(used))
 	localOf := make([]int, len(used))
 	var privateSrc, localSrc []int
-	privateIndex, localIndex := map[int]int{}, map[int]int{}
+	type span struct{ at, size int }
+	privateIndex, localIndex := map[span]int{}, map[int]int{}
 	for j, old := range used {
 		fd := c.fds[old]
-		pi, ok := privateIndex[fd.privateAt]
+		pi, ok := privateIndex[span{fd.privateAt, fd.privateSize}]
 		if !ok {
 			pi = len(privateSrc)
-			privateIndex[fd.privateAt] = pi
+			privateIndex[span{fd.privateAt, fd.privateSize}] = pi
 			privateSrc = append(privateSrc, old)
 		}
 		privateOf[j] = pi
@@ -468,7 +469,8 @@ func placeholderCFF(n int) []byte {
 func CIDs(data []byte, index int) ([]uint16, error) {
 	tables, _, err := readTables(data, index)
 	if err != nil {
-		return nil, err
+		// Not an sfnt this package reads, let alone a CID-keyed one.
+		return nil, nil
 	}
 	table, ok := tables["CFF "]
 	if !ok || !isCIDKeyed(table) {
@@ -519,6 +521,9 @@ func cidCharset(table []byte) ([]uint16, error) {
 			left := int(raw[i+2])
 			if size == 4 {
 				left = int(binary.BigEndian.Uint16(raw[i+2:]))
+			}
+			if first+left > 0xFFFF {
+				return nil, errors.New("bad charset")
 			}
 			for cid := first; cid <= first+left && len(cids) < len(items); cid++ {
 				cids = append(cids, uint16(cid))
