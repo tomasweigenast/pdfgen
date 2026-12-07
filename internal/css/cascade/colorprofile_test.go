@@ -2,6 +2,8 @@ package cascade
 
 import (
 	"encoding/binary"
+	"os"
+	"path/filepath"
 	"testing"
 	"unicode/utf16"
 )
@@ -153,4 +155,28 @@ func TestColorProfilesKeepDeclarationOrder(t *testing.T) {
 	if profiles.Get("--b") != a || profiles.Get("--none") != nil || (*ColorProfiles)(nil).Len() != 0 {
 		t.Error("lookup of replaced, missing or nil profiles is wrong")
 	}
+}
+
+func FuzzColorProfile(f *testing.F) {
+	f.Add(colorProfileData("dmdd", "desc", "name"), true)
+	f.Add(colorProfileData("desc", "mluc", "Gráficos"), false)
+	f.Add(colorProfileWithHeader(132, 132, "acsp"), true)
+	for _, name := range []string{"cmyk.icc"} {
+		if data, err := os.ReadFile(filepath.Join("..", "..", "..", "testdata", "resources", name)); err == nil {
+			f.Add(data[:4096], false)
+		}
+	}
+	f.Fuzz(func(t *testing.T, data []byte, withComponents bool) {
+		var components [][]string
+		if withComponents {
+			components = [][]string{{"a"}}
+		}
+		profile, err := NewColorProfile(data, "", "", components)
+		if err != nil {
+			return
+		}
+		if len(profile.Content) > len(data) || len(profile.Content) > maxProfileSize || profile.Channels < 0 {
+			t.Fatalf("profile of %d bytes with %d channels from %d bytes", len(profile.Content), profile.Channels, len(data))
+		}
+	})
 }
