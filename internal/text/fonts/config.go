@@ -2,13 +2,16 @@ package fonts
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/md5"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/go-text/typesetting/font"
 	"github.com/go-text/typesetting/font/opentype"
@@ -44,10 +47,16 @@ func WithoutSystemFonts() Option {
 // FontConfiguration holds the fonts available to a document: the installed
 // fonts and the fonts declared by @font-face rules.
 //
-// A FontConfiguration is not safe for concurrent use.
+// A FontConfiguration is not safe for concurrent use: code that may use it
+// while other goroutines do holds its lock (see Lock).
 type FontConfiguration struct {
 	cacheDir string
 	noSystem bool
+
+	// use is the lock of Lock, and order the rank of the configuration in
+	// LockAll.
+	use   sync.Mutex
+	order uint64
 
 	systemOnce sync.Once
 	fontMap    *fontscan.FontMap
@@ -80,11 +89,43 @@ func NewFontConfiguration(opts ...Option) *FontConfiguration {
 		instances: map[string]*Face{},
 		metrics:   map[string]Metrics{},
 		ratios:    map[string]float64{},
+		order:     configurations.Add(1),
 	}
 	for _, o := range opts {
 		o(fc)
 	}
 	return fc
+}
+
+// configurations counts the configurations made, to rank them.
+var configurations atomic.Uint64
+
+// Lock gives the caller the use of the configuration until Unlock. Its
+// faces cache what they measure, and the documents laid out with it keep
+// styles, text layouts and SVG images whose state changes as they are
+// drawn, so the goroutines that draw them at the same time, such as those
+// writing the same document, take turns with the lock.
+func (fc *FontConfiguration) Lock() { fc.use.Lock() }
+
+// Unlock ends the use that Lock gave.
+func (fc *FontConfiguration) Unlock() { fc.use.Unlock() }
+
+// LockAll locks each distinct configuration of fcs, ignoring nil ones, and
+// returns the function that unlocks them. Configurations are always locked
+// in the same order, so that goroutines locking overlapping sets do not wait
+// for each other forever.
+func LockAll(fcs []*FontConfiguration) (unlock func()) {
+	fcs = slices.DeleteFunc(slices.Clone(fcs), func(fc *FontConfiguration) bool { return fc == nil })
+	slices.SortFunc(fcs, func(a, b *FontConfiguration) int { return cmp.Compare(a.order, b.order) })
+	fcs = slices.Compact(fcs)
+	for _, fc := range fcs {
+		fc.Lock()
+	}
+	return func() {
+		for _, fc := range slices.Backward(fcs) {
+			fc.Unlock()
+		}
+	}
 }
 
 type debugLogger struct{}
