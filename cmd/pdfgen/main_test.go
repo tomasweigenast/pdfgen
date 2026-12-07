@@ -405,6 +405,18 @@ func TestPresentationalHintsOption(t *testing.T) {
 	}
 }
 
+func TestOutputIntentOption(t *testing.T) {
+	res := runCmd(t, `<div style="color: red">test`, "--uncompressed-pdf", "--output-intent=srgb", "-", "-")
+	if res.exit != 0 {
+		t.Fatalf("exit %d, stderr %q", res.exit, res.stderr)
+	}
+	for _, want := range []string{"sRGB", "/OutputIntents", "/GTS_PDFX"} {
+		if !bytes.Contains(res.stdout, []byte(want)) {
+			t.Errorf("PDF has no %q", want)
+		}
+	}
+}
+
 func TestOptionsOfLaterMilestonesExitWithStatusOne(t *testing.T) {
 	tests := []struct {
 		args  []string
@@ -413,7 +425,6 @@ func TestOptionsOfLaterMilestonesExitWithStatusOne(t *testing.T) {
 		{[]string{"--pdf-variant", "pdf/a-3b"}, "PDFVariant"},
 		{[]string{"--pdf-forms"}, "PDFForms"},
 		{[]string{"--pdf-tags"}, "PDFTags"},
-		{[]string{"--output-intent", "srgb"}, "OutputIntent"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.field, func(t *testing.T) {

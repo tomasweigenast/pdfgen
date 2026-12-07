@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"github.com/tomasweigenast/pdfgen/internal/boxes"
+	"github.com/tomasweigenast/pdfgen/internal/css/cascade"
 	"github.com/tomasweigenast/pdfgen/internal/draw"
 	"github.com/tomasweigenast/pdfgen/internal/html"
 	"github.com/tomasweigenast/pdfgen/internal/matrix"
@@ -50,6 +51,9 @@ func (p *Page) Paint(s *stream.Stream, scale float64) {
 type Document struct {
 	Pages    []*Page
 	Metadata *html.Metadata
+	// ColorProfiles are the profiles declared by the @color-profile rules
+	// of the source, which become color spaces of the file. It may be nil.
+	ColorProfiles *cascade.ColorProfiles
 }
 
 // NewDocument returns the document made of pages. meta may be nil.
@@ -68,7 +72,7 @@ func (d *Document) Copy(pages []*Page) *Document {
 	if pages == nil {
 		pages = d.Pages
 	}
-	return &Document{Pages: slices.Clone(pages), Metadata: d.Metadata}
+	return &Document{Pages: slices.Clone(pages), Metadata: d.Metadata, ColorProfiles: d.ColorProfiles}
 }
 
 // BookmarkNode is an entry of the outline of the document. Page is the

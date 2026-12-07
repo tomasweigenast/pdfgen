@@ -161,9 +161,12 @@ func (d *Document) fontConfigurations() []*textfonts.FontConfiguration {
 // variant, if any. xmp holds the XMP metadata fragments of the options.
 func paintDocument(file *writer.PDF, doc *Document, scale float64, compress bool, opts Options,
 	variant *variants.Variant, xmp [][]byte) error {
-	colorSpaces := file.Add(stream.LabColorSpaces())
+	spaces, err := newColorSpaces(file, doc.ColorProfiles, opts.OutputIntent, compress)
+	if err != nil {
+		return err
+	}
 	resourcesRef := file.Reserve()
-	res := stream.NewResources(colorSpaces)
+	res := stream.NewResources(spaces.dict)
 	res.Fonts = fonts.NewRegistry(opts.FullFonts)
 
 	data := make([]*anchors.Data, len(doc.Pages))
@@ -181,7 +184,7 @@ func paintDocument(file *writer.PDF, doc *Document, scale float64, compress bool
 			marks = &stream.Tags{}
 			pageTags = append(pageTags, marks)
 		}
-		s, dict, contents := newPage(file, page, res, resourcesRef, scale, compress, marks)
+		s, dict, contents := newPage(file, page, res, resourcesRef, scale, compress, marks, spaces)
 		if marks != nil {
 			tags.SetPageEntries(dict, i)
 		}
@@ -236,7 +239,7 @@ func paintDocument(file *writer.PDF, doc *Document, scale float64, compress bool
 	}
 
 	// The output intent is chosen from the color profiles of the document.
-	variants.SetOutputIntent(file.Catalog(), opts.Variant, nil)
+	spaces.setOutputIntent(file.Catalog(), opts.Variant)
 
 	if variant != nil {
 		variant.Apply(file, variants.Context{
@@ -253,9 +256,10 @@ func paintDocument(file *writer.PDF, doc *Document, scale float64, compress bool
 // reference reserved for the stream, to be set once it is drawn. The
 // MediaBox of the page is the bleed area, its TrimBox the page box and its
 // BleedBox a margin of at most 10 points around the TrimBox. marks records
-// the marked content of a tagged page; it is nil otherwise.
+// the marked content of a tagged page; it is nil otherwise. spaces gives the
+// color spaces of the page.
 func newPage(file *writer.PDF, page *Page, res *stream.Resources, resourcesRef writer.Ref,
-	scale float64, compress bool, marks *stream.Tags) (*stream.Stream, *writer.Dict, writer.Ref) {
+	scale float64, compress bool, marks *stream.Tags, spaces *colorSpaces) (*stream.Stream, *writer.Dict, writer.Ref) {
 	bleed := page.Bleed
 	left, top := -scale*bleed.Left, -scale*bleed.Top
 	right := left + scale*(page.Width+bleed.Left+bleed.Right)
@@ -263,6 +267,8 @@ func newPage(file *writer.PDF, page *Page, res *stream.Resources, resourcesRef w
 
 	s := stream.New(res, stream.Options{
 		PageRectangle: [4]float64{left / scale, top / scale, (right - left) / scale, (bottom - top) / scale},
+		ColorSpace:    spaces.defaultSpace(),
+		ColorProfiles: spaces.profileNames(),
 		Compress:      compress,
 		Tags:          marks,
 	})
