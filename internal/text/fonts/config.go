@@ -66,6 +66,9 @@ type FontConfiguration struct {
 	rules     map[[16]byte]bool
 	systemSet map[fontscan.Location]*Face
 	instances map[string]*Face
+	// files holds the data of the installed font files read, which the
+	// faces of a collection share.
+	files map[string][]byte
 
 	// metrics and ratios keep the measures of Strut and CharacterRatio.
 	metrics map[string]Metrics
@@ -87,6 +90,7 @@ func NewFontConfiguration(opts ...Option) *FontConfiguration {
 		rules:     map[[16]byte]bool{},
 		systemSet: map[fontscan.Location]*Face{},
 		instances: map[string]*Face{},
+		files:     map[string][]byte{},
 		metrics:   map[string]Metrics{},
 		ratios:    map[string]float64{},
 		order:     configurations.Add(1),
@@ -407,7 +411,13 @@ func (fc *FontConfiguration) wrapSystem(fm *fontscan.FontMap, gt *font.Face) *Fa
 }
 
 func (fc *FontConfiguration) openSystem(loc fontscan.Location, gt *font.Face) *Face {
-	data, err := os.ReadFile(loc.File)
+	data, ok := fc.files[loc.File]
+	var err error
+	if !ok {
+		if data, err = os.ReadFile(loc.File); err == nil {
+			fc.files[loc.File] = data
+		}
+	}
 	if err == nil {
 		var loaders []*opentype.Loader
 		if loaders, err = opentype.NewLoaders(bytes.NewReader(data)); err == nil && int(loc.Index) < len(loaders) {
