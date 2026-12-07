@@ -1,8 +1,10 @@
 package variants
 
 import (
-	"crypto/rand"
+	"crypto/sha256"
+	"encoding/binary"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -78,10 +80,13 @@ func applyPDFX(file *writer.PDF, ctx Context, part int, suffix string) {
 	if part >= 4 {
 		id.Elements = append(id.Elements,
 			metadata.Property{Name: "xmp:MetadataDate", Value: *m.Modified},
-			metadata.Property{Name: "xmpMM:DocumentID", Value: "xmp.did:" + uuid()},
 			metadata.Property{Name: "xmpMM:RenditionClass", Value: "proof:pdf"},
 			metadata.Property{Name: "xmpMM:VersionID", Value: "1"},
 		)
+		// The identifier of the document is derived from the rest of the
+		// metadata, so that the same document gives the same file.
+		documentID := metadata.Property{Name: "xmpMM:DocumentID", Value: "xmp.did:" + uuid(append([][]byte{metadata.RDF(&m, id)}, ctx.XMP...)...)}
+		id.Elements = slices.Insert(id.Elements, len(id.Elements)-2, documentID)
 		// PDF/X-4 forbids compressing the metadata stream.
 		compress = false
 	}
@@ -111,11 +116,16 @@ func offset(t time.Time, sep string) string {
 	return fmt.Sprintf("%c%02d%s%02d", sign, seconds/3600, sep, seconds%3600/60)
 }
 
-// uuid returns a random UUID (RFC 9562 §5.4).
-func uuid() string {
-	var b [16]byte
-	// crypto/rand.Read never fails (it crashes the program instead).
-	_, _ = rand.Read(b[:])
+// uuid returns a UUID derived from the SHA-256 digest of parts, shaped as
+// a version 4 UUID (RFC 9562 §5.4), whose bits are otherwise arbitrary.
+func uuid(parts ...[]byte) string {
+	h := sha256.New()
+	for _, part := range parts {
+		// The length keeps the boundaries of the parts in the digest.
+		_ = binary.Write(h, binary.BigEndian, uint64(len(part)))
+		h.Write(part)
+	}
+	b := h.Sum(nil)[:16]
 	b[6] = b[6]&0x0f | 0x40
 	b[8] = b[8]&0x3f | 0x80
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])

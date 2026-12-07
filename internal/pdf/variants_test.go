@@ -265,6 +265,28 @@ func TestPDFXKeepsTheDatesOfTheDocument(t *testing.T) {
 	}
 }
 
+func TestPDFXDocumentIDIsReproducible(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	now := func() time.Time { return time.Date(2024, 5, 6, 7, 8, 9, 0, time.UTC) }
+	documentID := regexp.MustCompile(`<xmpMM:DocumentID>xmp.did:[0-9a-f-]{36}</xmpMM:DocumentID>`)
+	write := func(source string) []byte {
+		out := writePDF(t, source, pdf.Options{Variant: "pdf/x-4", Now: now})
+		xmp, _ := metadataStream(t, out)
+		id := documentID.Find(xmp)
+		if id == nil {
+			t.Fatal("XMP has no document identifier")
+		}
+		return id
+	}
+	first := write(`<title>A</title>test`)
+	if second := write(`<title>A</title>test`); !bytes.Equal(first, second) {
+		t.Errorf("the same document has the identifiers %s and %s", first, second)
+	}
+	if other := write(`<title>B</title>test`); bytes.Equal(first, other) {
+		t.Error("documents of different titles have the same identifier")
+	}
+}
+
 func TestPDFX4MetadataIsNotCompressed(t *testing.T) {
 	testutil.AssertNoLogs(t)
 	doc := renderDocument(t, `test`)

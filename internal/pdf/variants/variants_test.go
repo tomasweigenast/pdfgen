@@ -74,12 +74,15 @@ func TestDates(t *testing.T) {
 	}
 }
 
-func TestUUIDIsRandomVersion4(t *testing.T) {
-	a, b := uuid(), uuid()
-	if a == b {
-		t.Error("two UUIDs are equal")
+func TestUUIDIsDerivedFromItsParts(t *testing.T) {
+	a := uuid([]byte("ab"), []byte("c"))
+	if again := uuid([]byte("ab"), []byte("c")); again != a {
+		t.Errorf("uuid gives %q then %q for the same parts", a, again)
+	}
+	if other := uuid([]byte("a"), []byte("bc")); other == a {
+		t.Error("parts with other boundaries give the same UUID")
 	}
 	if len(a) != 36 || a[14] != '4' || !slices.Contains([]byte("89ab"), a[19]) {
-		t.Errorf("uuid() = %q, not a version 4 UUID", a)
+		t.Errorf("uuid() = %q, not shaped as a version 4 UUID", a)
 	}
 }
