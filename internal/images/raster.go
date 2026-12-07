@@ -364,9 +364,53 @@ func toNRGBA(img image.Image) *image.NRGBA {
 		return n
 	}
 	b := img.Bounds()
-	dst := image.NewNRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
-	draw.Draw(dst, dst.Bounds(), img, b.Min, draw.Src)
+	w, h := b.Dx(), b.Dy()
+	dst := image.NewNRGBA(image.Rect(0, 0, w, h))
+	// The decoded types get the pixels draw.Draw gives, which converts each
+	// one through a 16-bit color, without its per-pixel interface calls.
+	switch src := img.(type) {
+	case *image.YCbCr:
+		for y := range h {
+			out := dst.Pix[y*dst.Stride : y*dst.Stride+4*w]
+			for x := range w {
+				r, g, bl, _ := src.YCbCrAt(b.Min.X+x, b.Min.Y+y).RGBA()
+				out[4*x], out[4*x+1], out[4*x+2], out[4*x+3] = uint8(r>>8), uint8(g>>8), uint8(bl>>8), 0xff
+			}
+		}
+	case *image.RGBA:
+		for y := range h {
+			in := src.Pix[src.PixOffset(b.Min.X, b.Min.Y+y):][:4*w]
+			out := dst.Pix[y*dst.Stride : y*dst.Stride+4*w]
+			for i := 0; i < len(in); i += 4 {
+				c := unpremultiply(uint32(in[i])*0x101, uint32(in[i+1])*0x101, uint32(in[i+2])*0x101, uint32(in[i+3])*0x101)
+				copy(out[i:i+4], c[:])
+			}
+		}
+	case *image.Paletted:
+		colors := make([][4]byte, len(src.Palette))
+		for i, c := range src.Palette {
+			colors[i] = unpremultiply(c.RGBA())
+		}
+		for y := range h {
+			in := src.Pix[src.PixOffset(b.Min.X, b.Min.Y+y):][:w]
+			out := dst.Pix[y*dst.Stride : y*dst.Stride+4*w]
+			for x, index := range in {
+				copy(out[4*x:4*x+4], colors[index][:])
+			}
+		}
+	default:
+		draw.Draw(dst, dst.Bounds(), img, b.Min, draw.Src)
+	}
 	return dst
+}
+
+// unpremultiply returns the 8-bit non-premultiplied color of a 16-bit
+// premultiplied one, as image.NRGBA stores it.
+func unpremultiply(r, g, b, a uint32) [4]byte {
+	if a != 0 && a != 0xffff {
+		r, g, b = r*0xffff/a, g*0xffff/a, b*0xffff/a
+	}
+	return [4]byte{uint8(r >> 8), uint8(g >> 8), uint8(b >> 8), uint8(a >> 8)}
 }
 
 // encodeJPEG compresses gray or RGB samples. CMYK is not supported by the
