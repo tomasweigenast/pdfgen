@@ -75,7 +75,29 @@ func computeLogAttrs(text []rune) []logAttr {
 	return attrs
 }
 
+// commonClasses caches the classification of the characters most text is
+// made of. It holds the word break class in the low bits and isWhite in the
+// high one.
+var commonClasses = func() (t [0x800]uint8) {
+	for r := range t {
+		t[r] = uint8(classifyWordBreak(rune(r), wbOther))
+		if classifyWhite(rune(r)) {
+			t[r] |= whiteBit
+		}
+	}
+	return t
+}()
+
+const whiteBit = 0x80
+
 func isWhite(r rune) bool {
+	if r >= 0 && r < rune(len(commonClasses)) {
+		return commonClasses[r]&whiteBit != 0
+	}
+	return classifyWhite(r)
+}
+
+func classifyWhite(r rune) bool {
 	switch r {
 	case '\t', '\n', '\r', '\f':
 		return true
@@ -132,6 +154,15 @@ func isIdeographicException(r rune) bool {
 }
 
 func wordBreakClassOf(r rune, prev wordBreakClass) wordBreakClass {
+	// The previous class only matters for regional indicators, which are
+	// not in the table.
+	if r >= 0 && r < rune(len(commonClasses)) {
+		return wordBreakClass(commonClasses[r] &^ whiteBit)
+	}
+	return classifyWordBreak(r, prev)
+}
+
+func classifyWordBreak(r rune, prev wordBreakClass) wordBreakClass {
 	script := language.LookupScript(r)
 	if script == language.Katakana {
 		return wbKatakana

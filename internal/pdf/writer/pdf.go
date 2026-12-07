@@ -30,11 +30,10 @@ func New() *PDF {
 	return p
 }
 
-// Add appends o to the document and returns its reference.
+// Add appends o to the document and returns its reference. A nil o, or a
+// nil *Stream, is written as null.
 func (p *PDF) Add(o Object) Ref {
-	if o == nil {
-		o = Null{}
-	}
+	o = orNull(o)
 	p.objects = append(p.objects, o)
 	return Ref{Num: len(p.objects) - 1}
 }
@@ -53,10 +52,7 @@ func (p *PDF) Set(r Ref, o Object) error {
 	if r.Num < firstUserObject || r.Num >= len(p.objects) {
 		return fmt.Errorf("writer: cannot set object %d", r.Num)
 	}
-	if o == nil {
-		o = Null{}
-	}
-	p.objects[r.Num] = o
+	p.objects[r.Num] = orNull(o)
 	return nil
 }
 
@@ -111,3 +107,12 @@ func (p *PDF) PagesRef() Ref { return Ref{Num: 1} }
 // Info returns the document information dictionary. It is written, as the
 // last object, only when it has entries.
 func (p *PDF) Info() *Dict { return p.info }
+
+// orNull returns o, or Null for a nil object or a nil stream, which are
+// written as null.
+func orNull(o Object) Object {
+	if s, ok := o.(*Stream); o == nil || ok && s == nil {
+		return Null{}
+	}
+	return o
+}

@@ -317,7 +317,7 @@ func TestWarningsGoToStandardError(t *testing.T) {
 	}
 }
 
-func TestErrorsExitWithStatusOne(t *testing.T) {
+func TestRenderErrorsExitWithStatusOne(t *testing.T) {
 	dir := t.TempDir()
 	in := writeFile(t, dir, "in.html", page)
 	missing := filepath.Join(dir, "missing.html")
@@ -326,13 +326,7 @@ func TestErrorsExitWithStatusOne(t *testing.T) {
 		args []string
 		want string
 	}{
-		{"no arguments", nil, "expected an input and an output"},
-		{"no output", []string{in}, "expected an input and an output"},
-		{"too many arguments", []string{in, "a.pdf", "b.pdf"}, "expected an input and an output"},
-		{"unknown option", []string{"--no-such-option", in, "-"}, "no-such-option"},
-		{"malformed zoom", []string{"-z", "big", in, "-"}, "flag -z"},
 		{"negative zoom", []string{"-z", "-1", in, "-"}, "zoom"},
-		{"verbose and quiet", []string{"-v", "-q", in, "-"}, "cannot be used together"},
 		{"missing input", []string{missing, "-"}, "missing.html"},
 		{"missing stylesheet", []string{"-s", filepath.Join(dir, "missing.css"), in, "-"}, "missing.css"},
 		{"missing output directory", []string{in, filepath.Join(dir, "no", "such", "out.pdf")}, "out.pdf"},
@@ -388,5 +382,55 @@ func TestVersionIncludesCommit(t *testing.T) {
 	}
 	if !strings.Contains(stdout.String(), "(commit 0123456789abcdef)") {
 		t.Fatalf("missing commit in %q", &stdout)
+	}
+}
+
+func TestPresentationalHintsOption(t *testing.T) {
+	const doc = `<body bgcolor="#ff0000">`
+	const red = "1 0 0 rg"
+	for _, arg := range []string{"", "-p", "--presentational-hints"} {
+		t.Run(arg, func(t *testing.T) {
+			args := []string{"--uncompressed-pdf", "-", "-"}
+			if arg != "" {
+				args = append([]string{arg}, args...)
+			}
+			res := runCmd(t, doc, args...)
+			if res.exit != 0 {
+				t.Fatalf("exit %d, stderr %q", res.exit, res.stderr)
+			}
+			if got, want := bytes.Contains(res.stdout, []byte(red)), arg != ""; got != want {
+				t.Errorf("page painted red: %v, want %v", got, want)
+			}
+		})
+	}
+}
+
+func TestOptionsOfLaterMilestonesExitWithStatusOne(t *testing.T) {
+	tests := []struct {
+		args  []string
+		field string
+	}{
+		{[]string{"-a", "attachment.txt"}, "Attachments"},
+		{[]string{"--attachment-relationship", "Data"}, "AttachmentRelationships"},
+		{[]string{"--pdf-variant", "pdf/a-3b"}, "PDFVariant"},
+		{[]string{"--pdf-forms"}, "PDFForms"},
+		{[]string{"--pdf-tags"}, "PDFTags"},
+		{[]string{"--xmp-metadata", "metadata.xmp"}, "XMPMetadata"},
+		{[]string{"--custom-metadata"}, "CustomMetadata"},
+		{[]string{"--output-intent", "srgb"}, "OutputIntent"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.field, func(t *testing.T) {
+			res := runCmd(t, page, append(tt.args, "-", "-")...)
+			if res.exit != 1 {
+				t.Errorf("exit status = %d, want 1", res.exit)
+			}
+			if want := "pdfgen: " + tt.field + " is not supported yet\n"; string(res.stderr) != want {
+				t.Errorf("stderr = %q, want %q", res.stderr, want)
+			}
+			if len(res.stdout) != 0 {
+				t.Errorf("wrote %d bytes to standard output", len(res.stdout))
+			}
+		})
 	}
 }

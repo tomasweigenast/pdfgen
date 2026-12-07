@@ -1,0 +1,210 @@
+package pdfgen
+
+import (
+	"bufio"
+	"fmt"
+	"io"
+	"os"
+
+	"github.com/tomasweigenast/pdfgen/internal/html"
+	"github.com/tomasweigenast/pdfgen/internal/logging"
+	"github.com/tomasweigenast/pdfgen/internal/pdf"
+	"github.com/tomasweigenast/pdfgen/internal/pdf/writer"
+)
+
+// Document is a laid-out document: its pages, ready to be written as a PDF
+// file as many times as needed.
+type Document struct {
+	// Pages are the pages of the document, in order.
+	Pages []*Page
+	// Metadata is the information in the head of the HTML source.
+	Metadata Metadata
+
+	doc *pdf.Document
+	// fetcher is the fetcher of the HTML source, which opens the files
+	// named by the options when writing.
+	fetcher Fetcher
+}
+
+// Metadata is the document information found in the head of an HTML
+// document. Fields the document does not set are empty.
+type Metadata struct {
+	Title       string
+	Description string
+	Generator   string
+	Lang        string
+	Authors     []string
+	Keywords    []string
+	// Created and Modified are W3C date-time strings.
+	Created  string
+	Modified string
+}
+
+func newDocument(doc *pdf.Document) *Document {
+	d := &Document{Pages: make([]*Page, len(doc.Pages)), Metadata: metadataOf(doc.Metadata), doc: doc}
+	for i, p := range doc.Pages {
+		d.Pages[i] = newPage(p)
+	}
+	return d
+}
+
+// Copy returns a document made of a subset of the pages of d, in the given
+// order and with the metadata, options and fetcher of d. A nil pages means
+// every page, while an empty one means none, which gives a valid PDF file
+// without pages.
+//
+// The pages may come from other documents, which combines them in the
+// document that Copy is called on:
+//
+//	var all []*pdfgen.Page
+//	for _, doc := range documents {
+//		all = append(all, doc.Pages...)
+//	}
+//	combined := documents[0].Copy(all)
+//
+// A page appears as many times as it is listed. Nil pages, and pages that
+// were not obtained from the Pages of a document, are ignored.
+func (d *Document) Copy(pages []*Page) *Document {
+	if pages == nil {
+		pages = d.Pages
+	}
+	kept := make([]*Page, 0, len(pages))
+	inner := make([]*pdf.Page, 0, len(pages))
+	for _, p := range pages {
+		if p == nil || p.page == nil {
+			continue
+		}
+		kept = append(kept, p)
+		inner = append(inner, p.page)
+	}
+	return &Document{Pages: kept, Metadata: d.Metadata, doc: d.doc.Copy(inner), fetcher: d.fetcher}
+}
+
+// BookmarkNode is an entry of the outline of a document.
+type BookmarkNode struct {
+	Label string
+	// Page is the index, from zero, of the page that holds the position
+	// (X, Y) of the entry.
+	Page int
+	X, Y float64
+	// Children are the entries below this one.
+	Children []BookmarkNode
+	// State is "open" or "closed", as the entry is shown when the document
+	// opens.
+	State string
+}
+
+// BookmarkTree returns the outline of the document: its bookmarks nested
+// by level. Positions are scaled by scale, where 0 means 1. They are in CSS
+// pixels from the top-left corner of the page, unless transformPages is set:
+// then the origin is the bottom-left corner of the page, as in the PDF user
+// space.
+func (d *Document) BookmarkTree(scale float64, transformPages bool) []BookmarkNode {
+	if scale == 0 {
+		scale = 1
+	}
+	return bookmarkNodes(d.doc.BookmarkTree(scale, transformPages))
+}
+
+func bookmarkNodes(nodes []pdf.BookmarkNode) []BookmarkNode {
+	if len(nodes) == 0 {
+		return nil
+	}
+	out := make([]BookmarkNode, len(nodes))
+	for i, n := range nodes {
+		out[i] = BookmarkNode{
+			Label: n.Label, Page: n.Page, X: n.X, Y: n.Y,
+			Children: bookmarkNodes(n.Children), State: n.State,
+		}
+	}
+	return out
+}
+
+func metadataOf(m *html.Metadata) Metadata {
+	if m == nil {
+		return Metadata{}
+	}
+	deref := func(s *string) string {
+		if s == nil {
+			return ""
+		}
+		return *s
+	}
+	return Metadata{
+		Title:       deref(m.Title),
+		Description: deref(m.Description),
+		Generator:   deref(m.Generator),
+		Lang:        deref(m.Lang),
+		Authors:     m.Authors,
+		Keywords:    m.Keywords,
+		Created:     deref(m.Created),
+		Modified:    deref(m.Modified),
+	}
+}
+
+// WritePDF writes the document as a PDF file to w.
+//
+// A Document can be written by several goroutines at the same time, and
+// each file is the same as when it is written alone. The writes take turns
+// to draw the pages and embed their fonts and images, which use state that
+// the document and its fonts keep, and run in parallel while they assemble
+// and compress their files. Separate documents can be rendered and written
+// concurrently, as long as they share no FontConfiguration with a rendering
+// running at the same time.
+func (d *Document) WritePDF(w io.Writer, opts Options) error {
+	if err := opts.validateWrite(); err != nil {
+		return err
+	}
+	logging.Progressf("Step 6 - Drawing pages and generating PDF")
+	pdfOpts := pdf.Options{
+		Zoom:         opts.Zoom,
+		Uncompressed: opts.UncompressedPDF,
+		PDFVersion:   opts.PDFVersion,
+		Identifier:   opts.PDFIdentifier,
+
+		Fetcher:                 d.fetcher,
+		Attachments:             attachmentsOf(opts.Attachments),
+		AttachmentRelationships: opts.AttachmentRelationships,
+		Variant:                 opts.PDFVariant,
+		Forms:                   opts.PDFForms,
+		Tags:                    opts.PDFTags,
+		XMPMetadata:             opts.XMPMetadata,
+		CustomMetadata:          opts.CustomMetadata,
+		OutputIntent:            opts.OutputIntent,
+		FullFonts:               opts.FullFonts,
+		Hinting:                 opts.Hinting,
+	}
+	if opts.Finisher != nil {
+		pdfOpts.Finisher = func(p *writer.PDF) error { return opts.Finisher(d, p) }
+	}
+	err := d.doc.WritePDF(w, pdfOpts)
+	if err != nil {
+		return fmt.Errorf("write PDF: %w", err)
+	}
+	return nil
+}
+
+// WriteFile writes the document as a PDF file at path. A partial file is
+// removed when writing fails.
+func (d *Document) WriteFile(path string, opts Options) (err error) {
+	if err := opts.validateWrite(); err != nil {
+		return err
+	}
+	f, err := os.Create(path)
+	if err != nil {
+		return fmt.Errorf("create PDF file: %w", err)
+	}
+	defer func() {
+		if err != nil {
+			_ = os.Remove(path)
+		}
+	}()
+	out := bufio.NewWriter(f)
+	if err = d.WritePDF(out, opts); err == nil {
+		err = out.Flush()
+	}
+	if cerr := f.Close(); err == nil && cerr != nil {
+		err = fmt.Errorf("close PDF file: %w", cerr)
+	}
+	return err
+}

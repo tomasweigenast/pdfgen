@@ -7,6 +7,7 @@ import (
 	"image/draw"
 	"image/jpeg"
 	"math"
+	"os"
 
 	xdraw "golang.org/x/image/draw"
 
@@ -51,6 +52,14 @@ type Raster struct {
 	id    string
 	ratio float64
 	opts  Options
+	// unchanged reports that the JPEG data is the file as it was loaded.
+	unchanged bool
+	// store, when set, holds the bytes of the pixmap, which then has none:
+	// the image data is kept under its source key, or read from localPath.
+	store     Store
+	localPath string
+	isJPEG    bool
+	hasAlpha  bool
 }
 
 // NewRaster decodes an image file. id names the image's XObject, so it must
@@ -92,7 +101,7 @@ func NewRaster(id string, data []byte, orientation Orientation, opts Options) (*
 			jpeg: data, invert: info.components == 4 && info.adobe,
 		}
 		if !transformed && !opts.OptimizeImages && opts.JPEGQuality == 0 {
-			r.pixmap = passthrough
+			r.pixmap, r.unchanged = passthrough, true
 			return r.finish()
 		}
 	}
@@ -105,8 +114,19 @@ func NewRaster(id string, data []byte, orientation Orientation, opts Options) (*
 		// The decoder covers fewer JPEG variants than the PDF does, so the
 		// file is still embedded as it is.
 		logging.Warnf("Cannot decode JPEG image %s to rewrite it, embedding it unchanged: %s", id, err)
-		r.pixmap = passthrough
+		r.pixmap, r.unchanged = passthrough, true
 		return r.finish()
+	}
+	if isJPEG {
+		quality := cmpOr(opts.JPEGQuality, defaultJPEGQuality)
+		pm, ok, err := reencodeJPEG(img, angle, flip, quality)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			r.pixmap = pm
+			return r.finish()
+		}
 	}
 	pm := extract(img, format == "png")
 	pm.samples, pm.width, pm.height = orient(pm.samples, pm.width, pm.height, pm.components, angle, flip)
@@ -134,6 +154,128 @@ func (r *Raster) finish() (*Raster, error) {
 		r.ratio = float64(r.width) / float64(r.height)
 	}
 	return r, nil
+}
+
+// moveTo moves the bytes of the image to store, under keys named after the
+// image ID. When the image is the unchanged content of the local file at
+// localPath, nothing is stored: the file is read again when it is written.
+func (r *Raster) moveTo(store Store, localPath string) error {
+	if store == nil {
+		return nil
+	}
+	isJPEG, hasAlpha := r.jpeg != nil, r.alpha != nil
+	if !(r.unchanged && localPath != "" && isRegularFile(localPath)) {
+		localPath = ""
+		source := r.samples
+		if isJPEG {
+			source = r.jpeg
+		}
+		if err := store.Put(storeKey(r.id, "source", r.opts.DPI), source); err != nil {
+			return err
+		}
+		if hasAlpha {
+			if err := store.Put(storeKey(r.id, "sourcealpha", r.opts.DPI), r.alpha); err != nil {
+				return err
+			}
+		}
+	}
+	r.store, r.localPath, r.isJPEG, r.hasAlpha = store, localPath, isJPEG, hasAlpha
+	r.jpeg, r.samples, r.alpha = nil, nil, nil
+	return nil
+}
+
+func isRegularFile(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.Mode().IsRegular()
+}
+
+// load returns the pixmap with its bytes, read from the store or the local
+// file when they were moved there.
+func (r *Raster) load() (pixmap, error) {
+	pm := r.pixmap
+	if r.store == nil {
+		return pm, nil
+	}
+	var data []byte
+	var err error
+	if r.localPath != "" {
+		data, err = os.ReadFile(r.localPath)
+	} else {
+		data, err = r.store.Get(storeKey(r.id, "source", r.opts.DPI))
+	}
+	if err != nil {
+		return pm, fmt.Errorf("read image %s: %w", r.id, err)
+	}
+	if r.isJPEG {
+		pm.jpeg = data
+	} else {
+		pm.samples = data
+	}
+	if r.hasAlpha {
+		if pm.alpha, err = r.store.Get(storeKey(r.id, "sourcealpha", r.opts.DPI)); err != nil {
+			return pm, fmt.Errorf("read image %s: %w", r.id, err)
+		}
+	}
+	return pm, nil
+}
+
+// samplesStream and alphaStream return the compressed samples and opacity
+// of pm, the image reduced by dpiRatio.
+func (r *Raster) samplesStream(pm pixmap, dpiRatio float64) ([]byte, error) {
+	return r.stream("stream", dpiRatio, func() []byte {
+		return deflate(predictorFilter(pm.samples, pm.width, pm.height, pm.components), r.opts.OptimizeImages)
+	})
+}
+
+func (r *Raster) alphaStream(pm pixmap, dpiRatio float64) ([]byte, error) {
+	return r.stream("streamalpha", dpiRatio, func() []byte {
+		return deflate(predictorFilter(pm.alpha, pm.width, pm.height, 1), r.opts.OptimizeImages)
+	})
+}
+
+// Prepare compresses in advance the data that Embed writes for dpiRatio,
+// when the image keeps it in a store. Different images can be prepared at
+// the same time, so that the images of a document are compressed in
+// parallel and then embedded in order. Embed reports the errors again.
+func (r *Raster) Prepare(dpiRatio float64) error {
+	if r.store == nil || r.isJPEG {
+		return nil
+	}
+	pm, err := r.load()
+	if err != nil {
+		return err
+	}
+	if dpiRatio < 1 {
+		pm = r.reduced(pm, dpiRatio)
+	}
+	if _, err := r.samplesStream(pm, dpiRatio); err != nil {
+		return err
+	}
+	if pm.alpha != nil {
+		_, err = r.alphaStream(pm, dpiRatio)
+	}
+	return err
+}
+
+// stream returns the encoded data of slot, computed by encode the first
+// time and kept in the store for the next embeddings of the image. The data
+// only depends on the image, its options (part of its ID) and dpiRatio.
+func (r *Raster) stream(slot string, dpiRatio float64, encode func() []byte) ([]byte, error) {
+	if r.store == nil {
+		return encode(), nil
+	}
+	key := storeKey(r.id, slot, r.opts.DPI)
+	if dpiRatio < 1 {
+		key += fmt.Sprintf("-%g", dpiRatio)
+	}
+	if data, err := r.store.Get(key); err == nil {
+		return data, nil
+	}
+	data := encode()
+	if err := r.store.Put(key, data); err != nil {
+		return nil, err
+	}
+	return data, nil
 }
 
 func cmpOr(v, def int) int {
@@ -233,9 +375,91 @@ func toNRGBA(img image.Image) *image.NRGBA {
 		return n
 	}
 	b := img.Bounds()
-	dst := image.NewNRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
-	draw.Draw(dst, dst.Bounds(), img, b.Min, draw.Src)
+	w, h := b.Dx(), b.Dy()
+	dst := image.NewNRGBA(image.Rect(0, 0, w, h))
+	// The decoded types get the pixels draw.Draw gives, which converts each
+	// one through a 16-bit color, without its per-pixel interface calls.
+	switch src := img.(type) {
+	case *image.YCbCr:
+		for y := range h {
+			out := dst.Pix[y*dst.Stride : y*dst.Stride+4*w]
+			for x := range w {
+				r, g, bl, _ := src.YCbCrAt(b.Min.X+x, b.Min.Y+y).RGBA()
+				out[4*x], out[4*x+1], out[4*x+2], out[4*x+3] = uint8(r>>8), uint8(g>>8), uint8(bl>>8), 0xff
+			}
+		}
+	case *image.RGBA:
+		for y := range h {
+			in := src.Pix[src.PixOffset(b.Min.X, b.Min.Y+y):][:4*w]
+			out := dst.Pix[y*dst.Stride : y*dst.Stride+4*w]
+			for i := 0; i < len(in); i += 4 {
+				c := unpremultiply(uint32(in[i])*0x101, uint32(in[i+1])*0x101, uint32(in[i+2])*0x101, uint32(in[i+3])*0x101)
+				copy(out[i:i+4], c[:])
+			}
+		}
+	case *image.Paletted:
+		colors := make([][4]byte, len(src.Palette))
+		for i, c := range src.Palette {
+			colors[i] = unpremultiply(c.RGBA())
+		}
+		for y := range h {
+			in := src.Pix[src.PixOffset(b.Min.X, b.Min.Y+y):][:w]
+			out := dst.Pix[y*dst.Stride : y*dst.Stride+4*w]
+			for x, index := range in {
+				copy(out[4*x:4*x+4], colors[index][:])
+			}
+		}
+	default:
+		draw.Draw(dst, dst.Bounds(), img, b.Min, draw.Src)
+	}
 	return dst
+}
+
+// unpremultiply returns the 8-bit non-premultiplied color of a 16-bit
+// premultiplied one, as image.NRGBA stores it.
+func unpremultiply(r, g, b, a uint32) [4]byte {
+	if a != 0 && a != 0xffff {
+		r, g, b = r*0xffff/a, g*0xffff/a, b*0xffff/a
+	}
+	return [4]byte{uint8(r >> 8), uint8(g >> 8), uint8(b >> 8), uint8(a >> 8)}
+}
+
+// reencodeJPEG compresses a decoded JPEG that becomes RGB again, oriented,
+// with the data that compressing its RGB samples gives. ok is false for the
+// gray and CMYK images, which extract keeps as they are.
+func reencodeJPEG(img image.Image, angle int, flip bool, quality int) (pm pixmap, ok bool, err error) {
+	switch img.(type) {
+	case *image.Gray, *image.Gray16, *image.CMYK:
+		return pixmap{}, false, nil
+	}
+	b := img.Bounds()
+	w, h := b.Dx(), b.Dy()
+	pix := make([]byte, 4*w*h)
+	if src, ok := img.(*image.YCbCr); ok {
+		// As toNRGBA converts it, without the intermediate image.
+		for y := range h {
+			out := pix[4*w*y : 4*w*(y+1)]
+			for x := range w {
+				r, g, bl, _ := src.YCbCrAt(b.Min.X+x, b.Min.Y+y).RGBA()
+				out[4*x], out[4*x+1], out[4*x+2], out[4*x+3] = uint8(r>>8), uint8(g>>8), uint8(bl>>8), 0xff
+			}
+		}
+	} else {
+		nrgba := toNRGBA(img)
+		for y := range h {
+			in := nrgba.Pix[y*nrgba.Stride : y*nrgba.Stride+4*w]
+			copy(pix[4*w*y:4*w*(y+1)], in)
+		}
+	}
+	// The encoder only reads the color channels, which are the samples
+	// extract gives.
+	pix, w, h = orient(pix, w, h, 4, angle, flip)
+	rgba := &image.RGBA{Pix: pix, Stride: 4 * w, Rect: image.Rect(0, 0, w, h)}
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, rgba, &jpeg.Options{Quality: quality}); err != nil {
+		return pixmap{}, false, err
+	}
+	return pixmap{width: w, height: h, components: 3, jpeg: buf.Bytes()}, true, nil
 }
 
 // encodeJPEG compresses gray or RGB samples. CMYK is not supported by the
@@ -297,9 +521,12 @@ func (r *Raster) Draw(s *stream.Stream, w, h float64, rendering string) {
 
 // Embed writes the image XObject, with its soft mask.
 func (r *Raster) Embed(pdf *writer.PDF, interpolate bool, dpiRatio float64) (writer.Ref, error) {
-	pm := r.pixmap
+	pm, err := r.load()
+	if err != nil {
+		return writer.Ref{}, err
+	}
 	if dpiRatio < 1 {
-		pm = r.reduced(dpiRatio)
+		pm = r.reduced(pm, dpiRatio)
 	}
 
 	ref := pdf.Reserve()
@@ -329,7 +556,9 @@ func (r *Raster) Embed(pdf *writer.PDF, interpolate bool, dpiRatio float64) (wri
 			parms.Set("Colors", writer.Int(pm.components))
 		}
 		dict.Set("DecodeParms", parms)
-		data = deflate(predictorFilter(pm.samples, pm.width, pm.height, pm.components), r.opts.OptimizeImages)
+		if data, err = r.samplesStream(pm, dpiRatio); err != nil {
+			return writer.Ref{}, err
+		}
 	}
 
 	if pm.alpha != nil {
@@ -344,7 +573,10 @@ func (r *Raster) Embed(pdf *writer.PDF, interpolate bool, dpiRatio float64) (wri
 			"BitsPerComponent", 8,
 			"Interpolate", interpolate,
 		)
-		maskData := deflate(predictorFilter(pm.alpha, pm.width, pm.height, 1), r.opts.OptimizeImages)
+		maskData, err := r.alphaStream(pm, dpiRatio)
+		if err != nil {
+			return writer.Ref{}, err
+		}
 		dict.Set("SMask", pdf.Add(rawStream(mask, maskData)))
 	}
 	if err := pdf.Set(ref, rawStream(dict, data)); err != nil {
@@ -372,21 +604,21 @@ func colorSpace(n int) writer.Name {
 	return "DeviceRGB"
 }
 
-// reduced returns the image scaled by ratio, or the image itself when it
-// cannot be scaled.
-func (r *Raster) reduced(ratio float64) pixmap {
-	width := max(1, int(math.Round(float64(r.width)*ratio)))
-	height := max(1, int(math.Round(float64(r.height)*ratio)))
-	if width >= r.width && height >= r.height {
-		return r.pixmap
+// reduced returns pm, the image's pixmap, scaled by ratio, or pm itself when
+// it cannot be scaled.
+func (r *Raster) reduced(pm pixmap, ratio float64) pixmap {
+	width := max(1, int(math.Round(float64(pm.width)*ratio)))
+	height := max(1, int(math.Round(float64(pm.height)*ratio)))
+	if width >= pm.width && height >= pm.height {
+		return pm
 	}
 
-	src := r.pixmap
+	src := pm
 	if src.jpeg != nil {
 		img, _, err := image.Decode(bytes.NewReader(src.jpeg))
 		if err != nil {
 			logging.Warnf("Cannot reduce the resolution of image %s: %s", r.id, err)
-			return r.pixmap
+			return pm
 		}
 		src = extract(img, false)
 	}
@@ -396,11 +628,11 @@ func (r *Raster) reduced(ratio float64) pixmap {
 	} else {
 		out.samples = scalePlanes(src.samples, src.width, src.height, src.components, width, height)
 	}
-	if r.jpeg != nil && out.components != 4 {
+	if pm.jpeg != nil && out.components != 4 {
 		encoded, err := encodeJPEG(out, defaultJPEGQuality)
 		if err != nil {
 			logging.Warnf("Cannot reduce the resolution of image %s: %s", r.id, err)
-			return r.pixmap
+			return pm
 		}
 		out.jpeg, out.samples = encoded, nil
 	}

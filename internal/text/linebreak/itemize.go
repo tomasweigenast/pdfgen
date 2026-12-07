@@ -145,7 +145,8 @@ func (l *Layout) itemize(start, end int) []*item {
 
 	desc := l.description()
 	lang := l.Style.shapingLanguage()
-	spaceFace := l.ctx.Fonts.Query(desc, lang, ' ')
+	query := l.ctx.Fonts.Resolver(desc, lang)
+	spaceFace := query(' ')
 
 	var items []*item
 	var cur *item
@@ -171,7 +172,7 @@ func (l *Layout) itemize(start, end int) []*item {
 		position := 0xffff
 		isSpace := considerAsSpace(r)
 		if !isSpace {
-			face = l.ctx.Fonts.Query(desc, lang, r)
+			face = query(r)
 			position = 1
 			if face == spaceFace {
 				position = 0

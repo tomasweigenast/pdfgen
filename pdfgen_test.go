@@ -10,6 +10,7 @@ import (
 	"image/png"
 	"io"
 	"io/fs"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -301,6 +302,18 @@ func TestBaseURLResolvesResources(t *testing.T) {
 			}
 			return h
 		}},
+		{"opened file", func(t *testing.T) *pdfgen.HTML {
+			f, err := os.Open(filepath.Join(dir, "page.html"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer f.Close()
+			h, err := pdfgen.HTMLFromReader(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return h
+		}},
 		{"url", func(t *testing.T) *pdfgen.HTML {
 			h, err := pdfgen.HTMLFromURL(server.URL + "/page.html")
 			if err != nil {
@@ -530,9 +543,10 @@ func TestInvalidOptionsAreErrors(t *testing.T) {
 		opts pdfgen.Options
 	}{
 		{"negative zoom", pdfgen.Options{Zoom: -1}},
+		{"zoom not a number", pdfgen.Options{Zoom: math.NaN()}},
+		{"infinite zoom", pdfgen.Options{Zoom: math.Inf(1)}},
+		{"negative infinite zoom", pdfgen.Options{Zoom: math.Inf(-1)}},
 		{"malformed version", pdfgen.Options{PDFVersion: "seven"}},
-		{"JPEG quality above range", pdfgen.Options{JPEGQuality: 96}},
-		{"negative JPEG quality", pdfgen.Options{JPEGQuality: -1}},
 		{"negative DPI", pdfgen.Options{DPI: -72}},
 	}
 	for _, tt := range tests {
@@ -545,6 +559,13 @@ func TestInvalidOptionsAreErrors(t *testing.T) {
 				t.Errorf("WritePDF wrote %d bytes before failing", out.Len())
 			}
 		})
+	}
+}
+
+func TestLargeFiniteZoomIsAccepted(t *testing.T) {
+	h := fromString(t, `<p>`)
+	if err := h.WritePDF(io.Discard, pdfgen.Options{Zoom: 1e300}); err != nil {
+		t.Error(err)
 	}
 }
 

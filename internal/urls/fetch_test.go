@@ -3,6 +3,7 @@ package urls
 import (
 	"bytes"
 	"compress/gzip"
+	"compress/zlib"
 	"context"
 	"errors"
 	"io"
@@ -415,15 +416,33 @@ func TestParseContentType(t *testing.T) {
 	}
 }
 
-func TestDecodeBodyDeflate(t *testing.T) {
-	var buf bytes.Buffer
-	fw, _ := flateWriter(&buf)
-	fw.Write([]byte("squeezed"))
-	fw.Close()
-	body := decodeBody(io.NopCloser(&buf), "deflate")
-	got, err := io.ReadAll(body)
-	if err != nil || string(got) != "squeezed" {
-		t.Errorf("got %q, %v", got, err)
+// Only the exact coding "gzip" is undone; any other coding reaches the
+// caller untouched, and the header is dropped either way.
+func TestFetchHTTPLeavesOtherCodingsUndecoded(t *testing.T) {
+	var deflated, zipped bytes.Buffer
+	zw := zlib.NewWriter(&deflated)
+	zw.Write([]byte("squeezed"))
+	zw.Close()
+	gw := gzip.NewWriter(&zipped)
+	gw.Write([]byte("squeezed"))
+	gw.Close()
+
+	bodies := map[string][]byte{"deflate": deflated.Bytes(), "x-gzip": zipped.Bytes(), "GZIP": zipped.Bytes()}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		coding := strings.TrimPrefix(r.URL.Path, "/")
+		w.Header().Set("Content-Encoding", coding)
+		w.Write(bodies[coding])
+	}))
+	t.Cleanup(srv.Close)
+
+	for coding, want := range bodies {
+		resp, body := fetchBody(t, NewDefaultFetcher(), srv.URL+"/"+coding, nil)
+		if body != string(want) {
+			t.Errorf("%s: body decoded, got %q", coding, body)
+		}
+		if got := resp.Header.Get("Content-Encoding"); got != "" {
+			t.Errorf("%s: Content-Encoding %q kept", coding, got)
+		}
 	}
 }
 

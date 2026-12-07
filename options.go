@@ -3,53 +3,112 @@ package pdfgen
 import (
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
 )
 
 // Options configure the rendering of a document and the PDF file written
-// from it. The zero value is valid.
+// from it. The zero value is valid and gives the defaults; for the boolean
+// options this means that false cannot be told apart from an option left
+// unset.
 //
-// Stylesheets, PresentationalHints, OptimizeImages, JPEGQuality, DPI and
-// FontConfig apply when the document is rendered; Zoom, UncompressedPDF,
-// PDFVersion and PDFIdentifier when the PDF file is written.
+// Each field says when it applies: when the document is rendered (Render),
+// when the PDF file is written (WritePDF and WriteFile of Document), or
+// both. HTML.WritePDF and HTML.WriteFile do both with the same options.
+//
+// Attachments, AttachmentRelationships, PDFVariant, PDFForms, PDFTags,
+// XMPMetadata, CustomMetadata and OutputIntent are not supported yet:
+// setting them makes rendering or writing fail with an error that names
+// the field.
 type Options struct {
 	// Stylesheets are applied after the stylesheets of the document, as user
-	// styles.
+	// styles. Render.
 	Stylesheets []*CSS
-	// Zoom scales the pages of the PDF file; zero means 1.
-	Zoom float64
-	// UncompressedPDF writes streams and objects as they are, which makes the
-	// file larger and easier to debug.
-	UncompressedPDF bool
-	// PDFVersion is the version in the header of the file, such as "1.7".
-	// Empty means 1.7.
-	PDFVersion string
+	// Attachments are files embedded in the PDF file. Writing.
+	Attachments []*Attachment
+	// AttachmentRelationships are given, in order, to the attachments whose
+	// Relationship is empty; the attachments left get "Unspecified".
+	// Writing.
+	AttachmentRelationships []string
 	// PDFIdentifier is the first element of the file identifier. Empty
-	// derives it from the content.
+	// derives it from the content. Writing.
 	PDFIdentifier []byte
+	// PDFVariant is the PDF standard the file conforms to, such as
+	// "pdf/a-3b" or "pdf/ua-1". It sets the defaults of the options that
+	// the variant requires. Render and writing.
+	PDFVariant string
+	// PDFVersion is the version in the header of the file, such as "1.7".
+	// Empty means 1.7, or the version that PDFVariant requires. Writing.
+	PDFVersion string
+	// PDFForms turns the form controls of the document into PDF form
+	// fields. Render and writing.
+	PDFForms bool
+	// PDFTags tags the content of the PDF file for accessibility. Writing.
+	PDFTags bool
+	// UncompressedPDF writes streams and objects as they are, which makes the
+	// file larger and easier to debug. Writing.
+	UncompressedPDF bool
+	// XMPMetadata are the paths or URLs of XMP metadata files to embed in
+	// the PDF file, opened with the fetcher of the document. Writing.
+	XMPMetadata []string
+	// CustomMetadata stores the custom metadata of the HTML document, its
+	// meta elements with other names, in the information dictionary of the
+	// PDF file. Writing.
+	CustomMetadata bool
 	// PresentationalHints turns presentational HTML attributes, such as
-	// width and bgcolor, into styles.
+	// width and bgcolor, into styles. Render.
 	PresentationalHints bool
+	// OutputIntent is the output intent of the PDF file: "srgb",
+	// "device-cmyk" or the name of a color profile declared with
+	// @color-profile. Empty chooses one from the color profiles of the
+	// document, if any. Render and writing.
+	OutputIntent string
 	// OptimizeImages recompresses images as tightly as possible, without
-	// losing quality.
+	// losing quality. Render.
 	OptimizeImages bool
-	// JPEGQuality, from 1 to 95, recompresses JPEG images at that quality.
-	// Zero embeds them unchanged.
+	// JPEGQuality recompresses JPEG images at that quality, from 1 (worst)
+	// to 100 (best); lower values mean 1 and higher values 100. Zero embeds
+	// them unchanged. Render.
 	JPEGQuality int
 	// DPI is the highest resolution, in dots per inch of the printed page,
 	// that images keep; larger ones are scaled down. Zero means no limit.
+	// Render.
 	DPI int
+	// FullFonts embeds whole font files instead of the subsets of the glyphs
+	// that the document uses. Writing.
+	FullFonts bool
+	// Hinting keeps the hinting instructions of the embedded TrueType
+	// fonts, which make text crisper on screens of low resolution. Writing.
+	Hinting bool
+	// Cache keeps the images loaded by the rendering for other renderings
+	// that share it. Nil gives the rendering a cache of its own. Render.
+	Cache *Cache
+	// Zoom scales the pages of the PDF file; zero means 1. It must be finite
+	// and not negative. Writing.
+	Zoom float64
+	// Finisher, when not nil, post-processes the PDF file before it is
+	// written. Writing.
+	Finisher Finisher
 	// FontConfig provides the fonts. Nil makes a new configuration for the
-	// rendering.
+	// rendering. Render.
 	FontConfig *FontConfiguration
+	// CounterStyle holds the counter styles defined by @counter-style
+	// rules, shared with other renderings. Nil gives the rendering its own.
+	// Render.
+	CounterStyle *CounterStyle
 }
 
 var pdfVersionPattern = regexp.MustCompile(`^[1-9]\.[0-9]$`)
 
 // validateRender checks the options used when rendering.
 func (o *Options) validateRender() error {
-	if o.JPEGQuality < 0 || o.JPEGQuality > 95 {
-		return fmt.Errorf("invalid JPEG quality %d: must be between 1 and 95, or 0 to keep JPEG files", o.JPEGQuality)
+	switch {
+	case o.PDFVariant != "":
+		return notSupported("PDFVariant")
+	case o.PDFForms:
+		return notSupported("PDFForms")
+	case o.OutputIntent != "":
+		return notSupported("OutputIntent")
 	}
 	if o.DPI < 0 {
 		return fmt.Errorf("invalid DPI %d: must not be negative", o.DPI)
@@ -64,11 +123,43 @@ func (o *Options) validateRender() error {
 
 // validateWrite checks the options used when writing the file.
 func (o *Options) validateWrite() error {
-	if o.Zoom < 0 {
-		return fmt.Errorf("invalid zoom %g: must not be negative", o.Zoom)
+	switch {
+	case len(o.Attachments) > 0:
+		return notSupported("Attachments")
+	case len(o.AttachmentRelationships) > 0:
+		return notSupported("AttachmentRelationships")
+	case o.PDFVariant != "":
+		return notSupported("PDFVariant")
+	case o.PDFForms:
+		return notSupported("PDFForms")
+	case o.PDFTags:
+		return notSupported("PDFTags")
+	case len(o.XMPMetadata) > 0:
+		return notSupported("XMPMetadata")
+	case o.CustomMetadata:
+		return notSupported("CustomMetadata")
+	case o.OutputIntent != "":
+		return notSupported("OutputIntent")
+	}
+	if o.Zoom < 0 || math.IsNaN(o.Zoom) || math.IsInf(o.Zoom, 0) {
+		return fmt.Errorf("invalid zoom %g: must be a finite number, not negative", o.Zoom)
 	}
 	if o.PDFVersion != "" && !pdfVersionPattern.MatchString(o.PDFVersion) {
 		return fmt.Errorf("invalid PDF version %q: want a version such as 1.7", o.PDFVersion)
 	}
 	return nil
+}
+
+// notSupported reports an option that is not implemented yet.
+func notSupported(field string) error {
+	return fmt.Errorf("%s is not supported yet", field)
+}
+
+// jpegQuality returns the JPEG quality to recompress images at: zero to keep
+// them, otherwise the quality brought within 1 to 100.
+func (o *Options) jpegQuality() int {
+	if o.JPEGQuality == 0 {
+		return 0
+	}
+	return min(max(o.JPEGQuality, 1), 100)
 }

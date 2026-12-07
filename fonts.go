@@ -8,7 +8,8 @@ import "github.com/tomasweigenast/pdfgen/internal/text/fonts"
 // already loaded; a zero Options makes a new one for each rendering.
 //
 // A FontConfiguration must not be used by several renderings at the same
-// time.
+// time, nor by a rendering while documents rendered with it are written.
+// The documents rendered with one can be written at the same time.
 type FontConfiguration struct {
 	config *fonts.FontConfiguration
 }

@@ -3,41 +3,33 @@
 //	pdfgen [options] input output
 //
 // The input is a file path or a URL, or "-" for standard input. The output
-// is a file path, or "-" for standard output. Warnings about content that
-// could not be rendered go to standard error; they do not change the exit
-// status, which is 0 on success and 1 on any error.
+// is a file path, or "-" for standard output. Run pdfgen -h for the options.
+//
+// Options may come before, between and after the two arguments, and follow
+// the usual conventions: long options may be abbreviated
+// when that is not ambiguous, values may be attached with = (--dpi=96) or,
+// for short options, directly (-j10), and short options without a value may
+// be grouped (-pq).
+//
+// Warnings about content that could not be rendered go to standard error;
+// they do not change the exit status. The status is 0 on success, 2 when the
+// command line is wrong, and 1 when the rendering fails.
 package main
 
 import (
 	"bytes"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
-	"log/slog"
+	"math"
+	"net/http"
 	"os"
+	"slices"
+	"strings"
+	"time"
 
 	"github.com/tomasweigenast/pdfgen"
-	"github.com/tomasweigenast/pdfgen/internal/logging"
 )
-
-const usageText = `usage: pdfgen [options] input output
-
-Render an HTML document to PDF. The input is a file path or a URL, or - for
-standard input. The output is a file path, or - for standard output.
-
-options:
-  -s, --stylesheet FILE    apply a user stylesheet, a file path or a URL;
-                           can be repeated
-  -u, --base-url URL       base URL that relative references resolve against
-  -m, --media-type TYPE    media type of media queries (default "print")
-  -z, --zoom FACTOR        scale the pages of the PDF by this factor
-      --uncompressed-pdf   write the PDF without compressing it
-  -v, --verbose            also report the steps of the rendering
-  -q, --quiet              do not report warnings
-      --version            print the version and exit
-  -h, --help               print this help and exit
-`
 
 // commit is set by the release build.
 var commit = "unknown"
@@ -46,43 +38,32 @@ func main() {
 	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 }
 
-// config holds what the command line asks for.
-type config struct {
-	input, output   string
-	stylesheets     []string
-	baseURL         string
-	mediaType       string
-	zoom            float64
-	uncompressedPDF bool
-	verbose, quiet  bool
-	version         bool
-}
-
 // run executes the command and returns its exit status.
 func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	cfg, err := parseArgs(args)
+	var usage *usageError
 	switch {
-	case errors.Is(err, flag.ErrHelp):
-		fmt.Fprint(stdout, usageText)
-		return 0
+	case errors.As(err, &usage):
+		fmt.Fprint(stderr, usageText())
+		fmt.Fprintf(stderr, "pdfgen: error: %v\n", usage)
+		return 2
 	case err != nil:
-		fmt.Fprintf(stderr, "pdfgen: %v\nTry 'pdfgen --help' for more information.\n", err)
+		fmt.Fprintf(stderr, "pdfgen: %v\n", err)
 		return 1
-	case cfg.version:
+	}
+	switch cfg.action {
+	case kindHelp:
+		fmt.Fprint(stdout, helpText())
+		return 0
+	case kindInfo:
+		printInfo(stdout)
+		return 0
+	case kindVersion:
 		fmt.Fprintf(stdout, "pdfgen %s (commit %s)\n", pdfgen.Version(), commit)
 		return 0
 	}
 
-	level := slog.LevelWarn
-	switch {
-	case cfg.quiet:
-		level = logging.Silent
-	case cfg.verbose:
-		level = slog.LevelInfo
-		defer logging.SetProgressOutput(stderr)()
-	}
-	defer logging.SetOutput(stderr, level)()
-
+	defer setupLogging(cfg, stderr)()
 	if err := convert(cfg, stdin, stdout); err != nil {
 		fmt.Fprintf(stderr, "pdfgen: %v\n", err)
 		return 1
@@ -90,81 +71,68 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// parseArgs reads the command line. Options may come before, between and
-// after the two positional arguments.
-func parseArgs(args []string) (*config, error) {
-	cfg := &config{}
-	fs := flag.NewFlagSet("pdfgen", flag.ContinueOnError)
-	fs.SetOutput(io.Discard)
-
-	addStylesheet := func(s string) error {
-		cfg.stylesheets = append(cfg.stylesheets, s)
-		return nil
-	}
-	fs.Func("s", "", addStylesheet)
-	fs.Func("stylesheet", "", addStylesheet)
-	for _, name := range []string{"u", "base-url"} {
-		fs.StringVar(&cfg.baseURL, name, "", "")
-	}
-	for _, name := range []string{"m", "media-type"} {
-		fs.StringVar(&cfg.mediaType, name, "", "")
-	}
-	for _, name := range []string{"z", "zoom"} {
-		fs.Float64Var(&cfg.zoom, name, 0, "")
-	}
-	fs.BoolVar(&cfg.uncompressedPDF, "uncompressed-pdf", false, "")
-	for _, name := range []string{"v", "verbose"} {
-		fs.BoolVar(&cfg.verbose, name, false, "")
-	}
-	for _, name := range []string{"q", "quiet"} {
-		fs.BoolVar(&cfg.quiet, name, false, "")
-	}
-	fs.BoolVar(&cfg.version, "version", false, "")
-
-	var positional []string
-	for {
-		if err := fs.Parse(args); err != nil {
-			return nil, err
-		}
-		rest := fs.Args()
-		if consumed := len(args) - len(rest); consumed > 0 && args[consumed-1] == "--" {
-			positional = append(positional, rest...)
-			break
-		}
-		if len(rest) == 0 {
-			break
-		}
-		positional = append(positional, rest[0])
-		args = rest[1:]
-	}
-
-	if cfg.version {
-		return cfg, nil
-	}
-	if len(positional) != 2 {
-		return nil, fmt.Errorf("expected an input and an output, got %d arguments", len(positional))
-	}
-	if cfg.verbose && cfg.quiet {
-		return nil, errors.New("--verbose and --quiet cannot be used together")
-	}
-	cfg.input, cfg.output = positional[0], positional[1]
-	return cfg, nil
-}
-
 // convert renders the input and writes the PDF file.
 func convert(cfg *config, stdin io.Reader, stdout io.Writer) error {
-	var sourceOpts []pdfgen.SourceOption
-	if cfg.baseURL != "" {
-		sourceOpts = append(sourceOpts, pdfgen.WithBaseURL(cfg.baseURL))
+	fetcher, err := newFetcher(cfg)
+	if err != nil {
+		return err
 	}
-	if cfg.mediaType != "" {
-		sourceOpts = append(sourceOpts, pdfgen.WithMediaType(cfg.mediaType))
+	opts := pdfgen.Options{
+		AttachmentRelationships: cfg.attachmentRelationships,
+		PDFVariant:              cfg.pdfVariant,
+		PDFVersion:              cfg.pdfVersion,
+		PDFForms:                cfg.pdfForms,
+		PDFTags:                 cfg.pdfTags,
+		UncompressedPDF:         cfg.uncompressedPDF,
+		XMPMetadata:             cfg.xmpMetadata,
+		CustomMetadata:          cfg.customMetadata,
+		PresentationalHints:     cfg.presentationalHints,
+		OutputIntent:            cfg.outputIntent,
+		OptimizeImages:          cfg.optimizeImages,
+		FullFonts:               cfg.fullFonts,
+		Hinting:                 cfg.hinting,
+		Zoom:                    cfg.zoom,
+	}
+	if cfg.pdfIdentifier != "" {
+		opts.PDFIdentifier = []byte(cfg.pdfIdentifier)
+	}
+	if cfg.jpegQuality != nil {
+		// Zero would leave the images alone; the lowest quality is 1.
+		opts.JPEGQuality = max(*cfg.jpegQuality, 1)
+	}
+	if cfg.dpi != nil {
+		opts.DPI = *cfg.dpi
+	}
+	if cfg.cacheFolder != "" {
+		cache, err := pdfgen.NewDiskCache(cfg.cacheFolder)
+		if err != nil {
+			return fmt.Errorf("cache folder: %w", err)
+		}
+		defer cache.Close()
+		opts.Cache = cache
 	}
 
-	var (
-		doc *pdfgen.HTML
-		err error
-	)
+	sourceOpts := []pdfgen.SourceOption{pdfgen.WithFetcher(fetcher), pdfgen.WithMediaType(cfg.mediaType)}
+	if cfg.encoding != "" {
+		sourceOpts = append(sourceOpts, pdfgen.WithEncoding(cfg.encoding))
+	}
+	switch {
+	case cfg.input != "-":
+		switch {
+		case cfg.baseURLSet && cfg.baseURL == "":
+			// An empty base does not tell where the input is: references
+			// resolve against the current directory.
+			sourceOpts = append(sourceOpts, pdfgen.WithBaseURL("."))
+		case cfg.baseURLSet:
+			sourceOpts = append(sourceOpts, pdfgen.WithBaseURL(cfg.baseURL))
+		}
+	case !cfg.baseURLSet:
+		sourceOpts = append(sourceOpts, pdfgen.WithBaseURL(".")) // the current directory
+	case cfg.baseURL != "":
+		sourceOpts = append(sourceOpts, pdfgen.WithBaseURL(cfg.baseURL))
+	}
+
+	var doc *pdfgen.HTML
 	if cfg.input == "-" {
 		doc, err = pdfgen.HTMLFromReader(stdin, sourceOpts...)
 	} else {
@@ -174,13 +142,17 @@ func convert(cfg *config, stdin io.Reader, stdout io.Writer) error {
 		return err
 	}
 
-	opts := pdfgen.Options{Zoom: cfg.zoom, UncompressedPDF: cfg.uncompressedPDF}
+	// Stylesheets and attachments are read with the same fetcher and, for
+	// stylesheets, the same media type as the document.
 	for _, s := range cfg.stylesheets {
-		css, err := pdfgen.CSSGuess(s)
+		css, err := pdfgen.CSSGuess(s, pdfgen.WithFetcher(fetcher), pdfgen.WithMediaType(cfg.mediaType))
 		if err != nil {
 			return fmt.Errorf("stylesheet %s: %w", s, err)
 		}
 		opts.Stylesheets = append(opts.Stylesheets, css)
+	}
+	for _, a := range cfg.attachments {
+		opts.Attachments = append(opts.Attachments, pdfgen.AttachmentGuess(a, pdfgen.WithFetcher(fetcher)))
 	}
 
 	rendered, err := doc.Render(opts)
@@ -199,4 +171,45 @@ func convert(cfg *config, stdin io.Reader, stdout io.Writer) error {
 		return fmt.Errorf("write PDF: %w", err)
 	}
 	return nil
+}
+
+// newFetcher returns the fetcher that the URL options describe.
+func newFetcher(cfg *config) (*pdfgen.DefaultFetcher, error) {
+	f := pdfgen.NewDefaultFetcher()
+	if cfg.timeoutSet {
+		// Larger values would overflow the duration.
+		f.Timeout = time.Duration(min(cfg.timeout, math.MaxInt64/int(time.Second))) * time.Second
+		if cfg.timeout <= 0 {
+			// No time at all: requests fail at once. Zero or less would
+			// mean no limit to the fetcher.
+			f.Timeout = time.Nanosecond
+		}
+	}
+	if cfg.allowedProtocolsSet {
+		// A set: an empty list allows no protocol, and an empty name matches
+		// nothing.
+		f.AllowedProtocols = []string{}
+		for _, p := range strings.Split(cfg.allowedProtocols, ",") {
+			if p = strings.ToLower(strings.TrimSpace(p)); !slices.Contains(f.AllowedProtocols, p) {
+				f.AllowedProtocols = append(f.AllowedProtocols, p)
+			}
+		}
+	}
+	if cfg.noHTTPRedirects {
+		f.AllowRedirects = false
+	}
+	f.FailOnErrors = cfg.failOnHTTPErrors
+	for _, h := range cfg.httpHeaders {
+		if !strings.Contains(h, ":") {
+			return nil, errors.New(`":" needed to separate HTTP header and value`)
+		}
+	}
+	for _, h := range cfg.httpHeaders {
+		name, value, _ := strings.Cut(h, ":")
+		if f.Header == nil {
+			f.Header = http.Header{}
+		}
+		f.Header.Set(name, value)
+	}
+	return f, nil
 }

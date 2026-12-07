@@ -112,3 +112,25 @@ func TestBookmarksFollowTheDocumentOrder(t *testing.T) {
 		t.Errorf("positions = %v, %v", d.Bookmarks[0].Y, d.Bookmarks[1].Y)
 	}
 }
+
+func TestAttachmentLinksAreMarked(t *testing.T) {
+	data := gather(t, `
+		<a rel="attachment" href="https://example.org/a.png" style="display: block">a</a>
+		<a rel="Noopener ATTACHMENT" href="https://example.org/b.png" style="display: block">b</a>
+		<a href="https://example.org/c.png" style="display: block">c</a>
+		<a rel="attachment" href="#top" style="display: block">d</a>
+		<span rel="attachment" style="display: block"><a href="https://example.org/e.png">e</a></span>`)
+	var got []bool
+	for _, l := range data.Links {
+		got = append(got, l.Attachment)
+	}
+	want := []bool{true, true, false, false, false}
+	if len(got) != len(want) {
+		t.Fatalf("got links %+v", data.Links)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("link %d (%s): Attachment = %t, want %t", i, data.Links[i].Target, got[i], want[i])
+		}
+	}
+}

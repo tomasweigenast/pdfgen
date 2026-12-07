@@ -16,6 +16,9 @@ type HTML struct {
 	doc       *html.Document
 	fetcher   Fetcher
 	mediaType string
+	// uaStylesheets replace the default user agent stylesheets when not
+	// nil. Only the tests set them.
+	uaStylesheets []*CSS
 }
 
 // HTMLFromString parses HTML held in a string. Relative references resolve
@@ -55,11 +58,12 @@ func HTMLFromURL(url string, o ...SourceOption) (*HTML, error) {
 }
 
 // HTMLFromReader reads and parses an HTML document from r. Without
-// WithBaseURL the document has no base URL, so relative references cannot
-// be resolved.
+// WithBaseURL, relative references resolve against the name of r when it
+// has a Name method, as an opened *os.File other than the standard input
+// does; otherwise the document has no base URL and they cannot be resolved.
 func HTMLFromReader(r io.Reader, o ...SourceOption) (*HTML, error) {
 	c := newSourceConfig(o)
-	return parseSource(urls.FromReader(r, "", c.baseURL), c)
+	return parseSource(urls.FromReader(r, readerName(r), c.baseURL), c)
 }
 
 // HTMLGuess opens s as a URL when it starts with a scheme, and as a file

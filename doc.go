@@ -1,6 +1,42 @@
 // Package pdfgen renders HTML and CSS documents to PDF.
 //
 // It implements the CSS 2.1 visual formatting model together with CSS Paged
-// Media, Fragmentation, Flexbox, Grid and Multi-column layout, and writes
-// the result as PDF, including the PDF/A, PDF/UA and PDF/X variants.
+// Media, Generated Content for Paged Media, Fragmentation, Flexbox, Grid and
+// Multi-column layout, draws SVG images, and writes the result as PDF.
+//
+// # Rendering
+//
+// An [HTML] is loaded from a string, a file, a URL or a reader, and written
+// with [HTML.WritePDF] or [HTML.WriteFile]:
+//
+//	doc, err := pdfgen.HTMLFromFile("invoice.html")
+//	if err != nil {
+//		return err
+//	}
+//	return doc.WriteFile("invoice.pdf", pdfgen.Options{})
+//
+// [HTML.Render] lays out the pages once and returns a [Document], which can be
+// written several times, inspected through its pages, or combined with the
+// pages of other documents with [Document.Copy].
+//
+// [Options] holds the options of the rendering and of the PDF file: user
+// stylesheets, images, fonts, caches and the version of the file. A
+// [Finisher] can change the PDF file before it is written, with the objects
+// of package [github.com/tomasweigenast/pdfgen/pdfwriter].
+//
+// # Resources
+//
+// Stylesheets, images and fonts are fetched by a [Fetcher]: a
+// [DefaultFetcher] reads file:, http:, https: and data: URLs, and an
+// application can provide its own with [WithFetcher]. Resources that cannot
+// be loaded, like invalid CSS, are reported through the logging output and
+// skipped; only fatal errors, such as a [FatalError] returned by a fetcher,
+// make the rendering fail.
+//
+// # Concurrency
+//
+// Different documents can be rendered at the same time, and a [Document] can
+// be written by several goroutines at once. A [Cache] can be shared by
+// concurrent renderings; a [FontConfiguration] and a [CounterStyle] must not
+// be used by two renderings at the same time.
 package pdfgen

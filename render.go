@@ -1,54 +1,19 @@
 package pdfgen
 
 import (
-	"bufio"
 	"context"
 	"fmt"
 	"io"
-	"os"
 
 	"github.com/tomasweigenast/pdfgen/internal/boxes"
 	"github.com/tomasweigenast/pdfgen/internal/css/cascade"
 	"github.com/tomasweigenast/pdfgen/internal/css/targets"
-	"github.com/tomasweigenast/pdfgen/internal/html"
 	"github.com/tomasweigenast/pdfgen/internal/images"
 	"github.com/tomasweigenast/pdfgen/internal/layout"
 	"github.com/tomasweigenast/pdfgen/internal/logging"
 	"github.com/tomasweigenast/pdfgen/internal/pdf"
 	"github.com/tomasweigenast/pdfgen/internal/svg"
 )
-
-// Document is a laid-out document: its pages, ready to be written as a PDF
-// file as many times as needed.
-type Document struct {
-	// Pages are the pages of the document, in order.
-	Pages []*Page
-	// Metadata is the information in the head of the HTML source.
-	Metadata Metadata
-
-	doc *pdf.Document
-}
-
-// Page is a page of a Document.
-type Page struct {
-	// Width and Height are the size of the page in CSS pixels, with the
-	// zoom of the PDF file not applied.
-	Width, Height float64
-}
-
-// Metadata is the document information found in the head of an HTML
-// document. Fields the document does not set are empty.
-type Metadata struct {
-	Title       string
-	Description string
-	Generator   string
-	Lang        string
-	Authors     []string
-	Keywords    []string
-	// Created and Modified are W3C date-time strings.
-	Created  string
-	Modified string
-}
 
 // Render lays out the document in pages. Invalid or unsupported content,
 // such as a broken declaration or an image that cannot be loaded, is
@@ -63,9 +28,10 @@ func (h *HTML) Render(opts Options) (*Document, error) {
 		fontConfig = NewFontConfiguration()
 	}
 	env := &cascade.Environment{
-		MediaType:  h.mediaType,
-		Fetcher:    h.fetcher,
-		FontConfig: fontConfig.config,
+		MediaType:    h.mediaType,
+		Fetcher:      h.fetcher,
+		FontConfig:   fontConfig.config,
+		CounterStyle: opts.CounterStyle.registry(),
 	}
 	logging.Progressf("Step 2 - Fetching and parsing CSS")
 	collector := targets.NewCollector()
@@ -73,6 +39,13 @@ func (h *HTML) Render(opts Options) (*Document, error) {
 		Environment:         env,
 		PresentationalHints: opts.PresentationalHints,
 		Targets:             collector,
+	}
+	for _, css := range h.uaStylesheets {
+		sheet, err := css.stylesheet(env)
+		if err != nil {
+			return nil, fmt.Errorf("load user agent stylesheet: %w", err)
+		}
+		cascadeOpts.UAStylesheets = append(cascadeOpts.UAStylesheets, sheet)
 	}
 	for _, css := range opts.Stylesheets {
 		sheet, err := css.stylesheet(env)
@@ -87,9 +60,9 @@ func (h *HTML) Render(opts Options) (*Document, error) {
 	}
 
 	logging.Progressf("Step 4 - Creating formatting structure")
-	getImage := images.NewGetter(context.Background(), h.fetcher, nil, images.Options{
+	getImage := images.NewGetter(context.Background(), h.fetcher, opts.Cache.imageCache(), images.Options{
 		OptimizeImages: opts.OptimizeImages,
-		JPEGQuality:    opts.JPEGQuality,
+		JPEGQuality:    opts.jpegQuality(),
 		DPI:            opts.DPI,
 		FontConfig:     fontConfig.config,
 	})
@@ -110,84 +83,9 @@ func (h *HTML) Render(opts Options) (*Document, error) {
 	if err != nil {
 		return nil, fmt.Errorf("lay out document: %w", err)
 	}
-	return newDocument(pdf.NewDocument(pages, h.doc.Metadata())), nil
-}
-
-func newDocument(doc *pdf.Document) *Document {
-	d := &Document{Pages: make([]*Page, len(doc.Pages)), Metadata: metadataOf(doc.Metadata), doc: doc}
-	for i, p := range doc.Pages {
-		d.Pages[i] = &Page{Width: p.Width, Height: p.Height}
-	}
-	return d
-}
-
-func metadataOf(m *html.Metadata) Metadata {
-	if m == nil {
-		return Metadata{}
-	}
-	deref := func(s *string) string {
-		if s == nil {
-			return ""
-		}
-		return *s
-	}
-	return Metadata{
-		Title:       deref(m.Title),
-		Description: deref(m.Description),
-		Generator:   deref(m.Generator),
-		Lang:        deref(m.Lang),
-		Authors:     m.Authors,
-		Keywords:    m.Keywords,
-		Created:     deref(m.Created),
-		Modified:    deref(m.Modified),
-	}
-}
-
-// WritePDF writes the document as a PDF file to w.
-//
-// A Document must not be written by several goroutines at the same time:
-// drawing its pages reuses state cached in the document. Separate documents
-// can be rendered and written concurrently.
-func (d *Document) WritePDF(w io.Writer, opts Options) error {
-	if err := opts.validateWrite(); err != nil {
-		return err
-	}
-	logging.Progressf("Step 6 - Drawing pages and generating PDF")
-	err := d.doc.WritePDF(w, pdf.Options{
-		Zoom:         opts.Zoom,
-		Uncompressed: opts.UncompressedPDF,
-		PDFVersion:   opts.PDFVersion,
-		Identifier:   opts.PDFIdentifier,
-	})
-	if err != nil {
-		return fmt.Errorf("write PDF: %w", err)
-	}
-	return nil
-}
-
-// WriteFile writes the document as a PDF file at path. A partial file is
-// removed when writing fails.
-func (d *Document) WriteFile(path string, opts Options) (err error) {
-	if err := opts.validateWrite(); err != nil {
-		return err
-	}
-	f, err := os.Create(path)
-	if err != nil {
-		return fmt.Errorf("create PDF file: %w", err)
-	}
-	defer func() {
-		if err != nil {
-			_ = os.Remove(path)
-		}
-	}()
-	out := bufio.NewWriter(f)
-	if err = d.WritePDF(out, opts); err == nil {
-		err = out.Flush()
-	}
-	if cerr := f.Close(); err == nil && cerr != nil {
-		err = fmt.Errorf("close PDF file: %w", cerr)
-	}
-	return err
+	doc := newDocument(pdf.NewDocument(pages, h.doc.Metadata()))
+	doc.fetcher = h.fetcher
+	return doc, nil
 }
 
 // WritePDF renders the document and writes it as a PDF file to w.

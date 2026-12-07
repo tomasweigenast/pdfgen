@@ -2,13 +2,16 @@ package fonts
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/md5"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/go-text/typesetting/font"
 	"github.com/go-text/typesetting/font/opentype"
@@ -44,10 +47,16 @@ func WithoutSystemFonts() Option {
 // FontConfiguration holds the fonts available to a document: the installed
 // fonts and the fonts declared by @font-face rules.
 //
-// A FontConfiguration is not safe for concurrent use.
+// A FontConfiguration is not safe for concurrent use: code that may use it
+// while other goroutines do holds its lock (see Lock).
 type FontConfiguration struct {
 	cacheDir string
 	noSystem bool
+
+	// use is the lock of Lock, and order the rank of the configuration in
+	// LockAll.
+	use   sync.Mutex
+	order uint64
 
 	systemOnce sync.Once
 	fontMap    *fontscan.FontMap
@@ -57,6 +66,12 @@ type FontConfiguration struct {
 	rules     map[[16]byte]bool
 	systemSet map[fontscan.Location]*Face
 	instances map[string]*Face
+	// resolved keeps the faces that resolve found, by description and
+	// language and then by character.
+	resolved map[resolveKey]map[rune]*Face
+	// files holds the data of the installed font files read, which the
+	// faces of a collection share.
+	files map[string][]byte
 
 	// metrics and ratios keep the measures of Strut and CharacterRatio.
 	metrics map[string]Metrics
@@ -78,13 +93,47 @@ func NewFontConfiguration(opts ...Option) *FontConfiguration {
 		rules:     map[[16]byte]bool{},
 		systemSet: map[fontscan.Location]*Face{},
 		instances: map[string]*Face{},
+		resolved:  map[resolveKey]map[rune]*Face{},
+		files:     map[string][]byte{},
 		metrics:   map[string]Metrics{},
 		ratios:    map[string]float64{},
+		order:     configurations.Add(1),
 	}
 	for _, o := range opts {
 		o(fc)
 	}
 	return fc
+}
+
+// configurations counts the configurations made, to rank them.
+var configurations atomic.Uint64
+
+// Lock gives the caller the use of the configuration until Unlock. Its
+// faces cache what they measure, and the documents laid out with it keep
+// styles, text layouts and SVG images whose state changes as they are
+// drawn, so the goroutines that draw them at the same time, such as those
+// writing the same document, take turns with the lock.
+func (fc *FontConfiguration) Lock() { fc.use.Lock() }
+
+// Unlock ends the use that Lock gave.
+func (fc *FontConfiguration) Unlock() { fc.use.Unlock() }
+
+// LockAll locks each distinct configuration of fcs, ignoring nil ones, and
+// returns the function that unlocks them. Configurations are always locked
+// in the same order, so that goroutines locking overlapping sets do not wait
+// for each other forever.
+func LockAll(fcs []*FontConfiguration) (unlock func()) {
+	fcs = slices.DeleteFunc(slices.Clone(fcs), func(fc *FontConfiguration) bool { return fc == nil })
+	slices.SortFunc(fcs, func(a, b *FontConfiguration) int { return cmp.Compare(a.order, b.order) })
+	fcs = slices.Compact(fcs)
+	for _, fc := range fcs {
+		fc.Lock()
+	}
+	return func() {
+		for _, fc := range slices.Backward(fcs) {
+			fc.Unlock()
+		}
+	}
 }
 
 type debugLogger struct{}
@@ -182,7 +231,9 @@ func (fc *FontConfiguration) register(face *Face, rule FontFaceRule) {
 	key := font.NormalizeFamily(rule.Family)
 	fc.faces[key] = append(fc.faces[key], &registered{face: face, rule: rule, aspect: a})
 
-	// A new face can take over the family of measures already made.
+	// A new face can take over the family of measures and characters
+	// already resolved.
+	clear(fc.resolved)
 	clear(fc.metrics)
 	clear(fc.ratios)
 }
@@ -246,6 +297,39 @@ func (fc *FontConfiguration) Query(d Description, lang string, r rune) *Face {
 		return nil
 	}
 	return fc.instance(base, d)
+}
+
+// resolveKey is what resolve depends on besides the character.
+type resolveKey struct {
+	families             string
+	weight               int
+	style, stretch, lang string
+}
+
+// Resolver returns a function that gives the same faces as Query for a
+// description and a language, and remembers them. It must not be used once
+// a font face is added.
+func (fc *FontConfiguration) Resolver(d Description, lang string) func(r rune) *Face {
+	key := resolveKey{
+		families: strings.Join(d.Families, "\x00"),
+		weight:   d.Weight, style: d.Style, stretch: d.Stretch, lang: lang,
+	}
+	faces := fc.resolved[key]
+	if faces == nil {
+		faces = map[rune]*Face{}
+		fc.resolved[key] = faces
+	}
+	return func(r rune) *Face {
+		base, ok := faces[r]
+		if !ok {
+			base = fc.resolve(d, lang, r)
+			faces[r] = base
+		}
+		if base == nil {
+			return nil
+		}
+		return fc.instance(base, d)
+	}
 }
 
 func (fc *FontConfiguration) instance(base *Face, d Description) *Face {
@@ -366,7 +450,13 @@ func (fc *FontConfiguration) wrapSystem(fm *fontscan.FontMap, gt *font.Face) *Fa
 }
 
 func (fc *FontConfiguration) openSystem(loc fontscan.Location, gt *font.Face) *Face {
-	data, err := os.ReadFile(loc.File)
+	data, ok := fc.files[loc.File]
+	var err error
+	if !ok {
+		if data, err = os.ReadFile(loc.File); err == nil {
+			fc.files[loc.File] = data
+		}
+	}
 	if err == nil {
 		var loaders []*opentype.Loader
 		if loaders, err = opentype.NewLoaders(bytes.NewReader(data)); err == nil && int(loc.Index) < len(loaders) {
