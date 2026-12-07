@@ -1,7 +1,10 @@
 package variants
 
 import (
+	"time"
+
 	"github.com/tomasweigenast/pdfgen/internal/html"
+	"github.com/tomasweigenast/pdfgen/internal/matrix"
 	"github.com/tomasweigenast/pdfgen/internal/pdf/anchors"
 	"github.com/tomasweigenast/pdfgen/internal/pdf/writer"
 )
@@ -40,14 +43,57 @@ type Context struct {
 	Attachments []anchors.Attachment
 	// Compress tells whether the streams of the file are compressed.
 	Compress bool
+	// Pages are the pages of the file, in order.
+	Pages []Page
+	// Now returns the current time; nil means time.Now.
+	Now func() time.Time
 }
+
+// Page is a page of the file.
+type Page struct {
+	// Ref is the reference of the page dictionary.
+	Ref writer.Ref
+	// Anchors maps the anchor names of the page to their boxes (x1, y1, x2,
+	// y2), in CSS pixels.
+	Anchors map[string][4]float64
+	// Matrix maps CSS pixels of the page to PDF user space.
+	Matrix matrix.Matrix
+}
+
+func (c Context) now() time.Time {
+	if c.Now != nil {
+		return c.Now()
+	}
+	return time.Now()
+}
+
+// names lists the variants in the order of the documentation.
+var names []string
 
 // registry maps the names of the variants, as given in the options, to
 // their definitions.
 var registry = map[string]Variant{}
 
+func register(name string, v Variant) {
+	names = append(names, name)
+	registry[name] = v
+}
+
+func init() {
+	registerPDFA()
+	registerPDFUA()
+	registerPDFX()
+	register("debug", Variant{Apply: debug})
+}
+
 // Lookup returns the variant called name.
 func Lookup(name string) (Variant, bool) {
 	v, ok := registry[name]
 	return v, ok
+}
+
+// Names returns the names of every variant: PDF/A, PDF/UA, PDF/X, then
+// debug.
+func Names() []string {
+	return append([]string(nil), names...)
 }

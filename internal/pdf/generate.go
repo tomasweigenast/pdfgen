@@ -5,6 +5,7 @@ import (
 	"io"
 	"math"
 	"slices"
+	"time"
 
 	"github.com/tomasweigenast/pdfgen/internal/html"
 	"github.com/tomasweigenast/pdfgen/internal/pdf/anchors"
@@ -56,10 +57,6 @@ type Options struct {
 	// CustomMetadata stores the custom metadata of the document in the
 	// information dictionary.
 	CustomMetadata bool
-
-	// The options below are not written yet: the public API rejects them
-	// until they are.
-
 	// Attachments are files to embed.
 	Attachments []Attachment
 	// AttachmentRelationships are given, in order, to the attachments
@@ -74,6 +71,9 @@ type Options struct {
 	Tags bool
 	// OutputIntent is "srgb", "device-cmyk" or the name of a color profile.
 	OutputIntent string
+	// Now returns the current time, used by the variants that date the
+	// file; nil means time.Now.
+	Now func() time.Time
 }
 
 // Attachment is a file to embed in the PDF file.
@@ -107,6 +107,9 @@ func Generate(doc *Document, w io.Writer, opts Options) error {
 		variant = &v
 		if opts.PDFVersion == "" {
 			opts.PDFVersion = v.PDFVersion
+		}
+		if opts.OutputIntent == "" {
+			opts.OutputIntent = v.OutputIntent
 		}
 		opts.Tags = opts.Tags || v.Tags
 	}
@@ -184,6 +187,7 @@ func paintDocument(file *writer.PDF, doc *Document, scale float64, compress bool
 
 	var destinations []anchors.NamedDestination
 	var tagged []tags.Page
+	var pages []variants.Page
 	linkedFiles := &anchors.LinkedFiles{}
 	for i, page := range doc.Pages {
 		var marks *stream.Tags
@@ -209,6 +213,7 @@ func paintDocument(file *writer.PDF, doc *Document, scale float64, compress bool
 			return err
 		}
 		destinations = append(destinations, anchors.Destinations(resolved[i].Destinations, ref, m)...)
+		pages = append(pages, variants.Page{Ref: ref, Anchors: page.Anchors, Matrix: m})
 	}
 	anchors.AddOutlines(file, doc.BookmarkTree(scale, true), file.PageRefs())
 
@@ -252,6 +257,8 @@ func paintDocument(file *writer.PDF, doc *Document, scale float64, compress bool
 			XMP:         xmp,
 			Attachments: attachments,
 			Compress:    compress,
+			Pages:       pages,
+			Now:         opts.Now,
 		})
 	}
 	return nil
