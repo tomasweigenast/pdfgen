@@ -18,6 +18,16 @@ func SetOutput(w io.Writer, level slog.Level) (restore func()) {
 	return setHandler(Logger, &lineHandler{out: &lockedWriter{w: w}, level: level})
 }
 
+// SetHandler sends the entries of Logger to h, which filters them by level,
+// and drops them all when h is nil. It returns a function that restores the
+// previous handler.
+func SetHandler(h slog.Handler) (restore func()) {
+	if h == nil {
+		h = slog.DiscardHandler
+	}
+	return setHandler(Logger, h)
+}
+
 // SetProgressOutput sends the rendering steps of Progress to w, and nothing
 // when w is nil. It returns a function that restores the previous output.
 func SetProgressOutput(w io.Writer) (restore func()) {

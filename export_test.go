@@ -9,6 +9,7 @@ import (
 	"github.com/tomasweigenast/pdfgen/internal/css/cascade"
 	"github.com/tomasweigenast/pdfgen/internal/css/computed"
 	"github.com/tomasweigenast/pdfgen/internal/html"
+	"github.com/tomasweigenast/pdfgen/internal/logging"
 )
 
 // UseTestUA makes h render with the test user agent stylesheet, which
@@ -69,3 +70,8 @@ func ReadAttachment(a *Attachment) (content []byte, url string, err error) {
 // JPEGQualityOf returns the JPEG quality that rendering with o asks of the
 // images.
 func JPEGQualityOf(o Options) int { return o.jpegQuality() }
+
+// RestoreLogger puts the logger of the package back as it was when t ends.
+func RestoreLogger(t testing.TB) {
+	t.Cleanup(logging.SetOutput(io.Discard, logging.Silent))
+}
