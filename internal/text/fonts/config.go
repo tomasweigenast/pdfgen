@@ -66,6 +66,9 @@ type FontConfiguration struct {
 	rules     map[[16]byte]bool
 	systemSet map[fontscan.Location]*Face
 	instances map[string]*Face
+	// resolved keeps the faces that resolve found, by description and
+	// language and then by character.
+	resolved map[resolveKey]map[rune]*Face
 	// files holds the data of the installed font files read, which the
 	// faces of a collection share.
 	files map[string][]byte
@@ -90,6 +93,7 @@ func NewFontConfiguration(opts ...Option) *FontConfiguration {
 		rules:     map[[16]byte]bool{},
 		systemSet: map[fontscan.Location]*Face{},
 		instances: map[string]*Face{},
+		resolved:  map[resolveKey]map[rune]*Face{},
 		files:     map[string][]byte{},
 		metrics:   map[string]Metrics{},
 		ratios:    map[string]float64{},
@@ -227,7 +231,9 @@ func (fc *FontConfiguration) register(face *Face, rule FontFaceRule) {
 	key := font.NormalizeFamily(rule.Family)
 	fc.faces[key] = append(fc.faces[key], &registered{face: face, rule: rule, aspect: a})
 
-	// A new face can take over the family of measures already made.
+	// A new face can take over the family of measures and characters
+	// already resolved.
+	clear(fc.resolved)
 	clear(fc.metrics)
 	clear(fc.ratios)
 }
@@ -291,6 +297,39 @@ func (fc *FontConfiguration) Query(d Description, lang string, r rune) *Face {
 		return nil
 	}
 	return fc.instance(base, d)
+}
+
+// resolveKey is what resolve depends on besides the character.
+type resolveKey struct {
+	families             string
+	weight               int
+	style, stretch, lang string
+}
+
+// Resolver returns a function that gives the same faces as Query for a
+// description and a language, and remembers them. It must not be used once
+// a font face is added.
+func (fc *FontConfiguration) Resolver(d Description, lang string) func(r rune) *Face {
+	key := resolveKey{
+		families: strings.Join(d.Families, "\x00"),
+		weight:   d.Weight, style: d.Style, stretch: d.Stretch, lang: lang,
+	}
+	faces := fc.resolved[key]
+	if faces == nil {
+		faces = map[rune]*Face{}
+		fc.resolved[key] = faces
+	}
+	return func(r rune) *Face {
+		base, ok := faces[r]
+		if !ok {
+			base = fc.resolve(d, lang, r)
+			faces[r] = base
+		}
+		if base == nil {
+			return nil
+		}
+		return fc.instance(base, d)
+	}
 }
 
 func (fc *FontConfiguration) instance(base *Face, d Description) *Face {
