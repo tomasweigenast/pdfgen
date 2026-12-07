@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"io"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -463,5 +464,13 @@ func TestAttachmentsOptionEmbedsFiles(t *testing.T) {
 	}
 	if n := strings.Count(out.String(), "/Type /Filespec"); n != 2 {
 		t.Errorf("%d embedded files, want 2", n)
+	}
+}
+
+func TestNilAttachmentIsRejected(t *testing.T) {
+	h := fromString(t, `<p>`)
+	err := h.WritePDF(io.Discard, pdfgen.Options{Attachments: []*pdfgen.Attachment{nil}})
+	if err == nil || !strings.Contains(err.Error(), "nil attachment") {
+		t.Errorf("error = %v, want one about the nil attachment", err)
 	}
 }

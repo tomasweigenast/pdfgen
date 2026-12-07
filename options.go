@@ -130,6 +130,12 @@ func (o *Options) validateRender() error {
 
 // validateWrite checks the options used when writing the file.
 func (o *Options) validateWrite() error {
+	for _, a := range o.Attachments {
+		if a == nil {
+			return errors.New("nil attachment in options")
+		}
+	}
+
 	if o.PDFVariant != "" {
 		return notSupported("PDFVariant")
 	}
