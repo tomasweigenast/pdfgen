@@ -26,13 +26,6 @@ type Document struct {
 	fetcher Fetcher
 }
 
-// Page is a page of a Document.
-type Page struct {
-	// Width and Height are the size of the page in CSS pixels, with the
-	// zoom of the PDF file not applied.
-	Width, Height float64
-}
-
 // Metadata is the document information found in the head of an HTML
 // document. Fields the document does not set are empty.
 type Metadata struct {
@@ -50,9 +43,81 @@ type Metadata struct {
 func newDocument(doc *pdf.Document) *Document {
 	d := &Document{Pages: make([]*Page, len(doc.Pages)), Metadata: metadataOf(doc.Metadata), doc: doc}
 	for i, p := range doc.Pages {
-		d.Pages[i] = &Page{Width: p.Width, Height: p.Height}
+		d.Pages[i] = newPage(p)
 	}
 	return d
+}
+
+// Copy returns a document made of a subset of the pages of d, in the given
+// order and with the metadata, options and fetcher of d. A nil pages means
+// every page, while an empty one means none, which gives a valid PDF file
+// without pages.
+//
+// The pages may come from other documents, which combines them in the
+// document that Copy is called on:
+//
+//	var all []*pdfgen.Page
+//	for _, doc := range documents {
+//		all = append(all, doc.Pages...)
+//	}
+//	combined := documents[0].Copy(all)
+//
+// A page appears as many times as it is listed. Nil pages, and pages that
+// were not obtained from the Pages of a document, are ignored.
+func (d *Document) Copy(pages []*Page) *Document {
+	if pages == nil {
+		pages = d.Pages
+	}
+	kept := make([]*Page, 0, len(pages))
+	inner := make([]*pdf.Page, 0, len(pages))
+	for _, p := range pages {
+		if p == nil || p.page == nil {
+			continue
+		}
+		kept = append(kept, p)
+		inner = append(inner, p.page)
+	}
+	return &Document{Pages: kept, Metadata: d.Metadata, doc: d.doc.Copy(inner), fetcher: d.fetcher}
+}
+
+// BookmarkNode is an entry of the outline of a document.
+type BookmarkNode struct {
+	Label string
+	// Page is the index, from zero, of the page that holds the position
+	// (X, Y) of the entry.
+	Page int
+	X, Y float64
+	// Children are the entries below this one.
+	Children []BookmarkNode
+	// State is "open" or "closed", as the entry is shown when the document
+	// opens.
+	State string
+}
+
+// BookmarkTree returns the outline of the document: its bookmarks nested
+// by level. Positions are scaled by scale, where 0 means 1. They are in CSS
+// pixels from the top-left corner of the page, unless transformPages is set:
+// then the origin is the bottom-left corner of the page, as in the PDF user
+// space.
+func (d *Document) BookmarkTree(scale float64, transformPages bool) []BookmarkNode {
+	if scale == 0 {
+		scale = 1
+	}
+	return bookmarkNodes(d.doc.BookmarkTree(scale, transformPages))
+}
+
+func bookmarkNodes(nodes []pdf.BookmarkNode) []BookmarkNode {
+	if len(nodes) == 0 {
+		return nil
+	}
+	out := make([]BookmarkNode, len(nodes))
+	for i, n := range nodes {
+		out[i] = BookmarkNode{
+			Label: n.Label, Page: n.Page, X: n.X, Y: n.Y,
+			Children: bookmarkNodes(n.Children), State: n.State,
+		}
+	}
+	return out
 }
 
 func metadataOf(m *html.Metadata) Metadata {

@@ -13,6 +13,9 @@ type Link struct {
 	Target string
 	Rect   [4]float64
 	Box    boxes.Box
+	// Attachment is set for an external link whose file is to be attached to
+	// the document: a link with rel=attachment.
+	Attachment bool
 }
 
 // Bookmark is an entry of the outline of a page: a point in CSS pixels from
@@ -82,10 +85,11 @@ func (d *Data) gather(box boxes.Box, parentMatrix *matrix.Matrix, parentLink *ur
 		hit := f.HitArea()
 		if hasLink {
 			d.Links = append(d.Links, Link{
-				Kind:   link.Kind,
-				Target: link.Target,
-				Rect:   rectangleAABB(m, hit.X, hit.Y, hit.Width, hit.Height),
-				Box:    box,
+				Kind:       link.Kind,
+				Target:     link.Target,
+				Rect:       rectangleAABB(m, hit.X, hit.Y, hit.Width, hit.Height),
+				Box:        box,
+				Attachment: link.Kind == urls.LinkExternal && box.IsAttachment(),
 			})
 		}
 		if hasBookmark {

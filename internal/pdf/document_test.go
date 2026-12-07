@@ -33,7 +33,10 @@ func TestCopyKeepsTheSelectedPagesAndMetadata(t *testing.T) {
 		t.Error("copy has other metadata")
 	}
 	if all := doc.Copy(nil); len(all.Pages) != 3 {
-		t.Errorf("copy of no pages has %d pages, want all 3", len(all.Pages))
+		t.Errorf("copy of nil has %d pages, want all 3", len(all.Pages))
+	}
+	if none := doc.Copy([]*pdf.Page{}); len(none.Pages) != 0 {
+		t.Errorf("copy of an empty slice has %d pages, want none", len(none.Pages))
 	}
 	if len(doc.Pages) != 3 {
 		t.Errorf("copy changed the original, which has %d pages", len(doc.Pages))
