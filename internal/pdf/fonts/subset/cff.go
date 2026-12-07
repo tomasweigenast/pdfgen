@@ -10,8 +10,10 @@ import (
 
 const (
 	cffOpCharset     = 15
+	cffOpEncoding    = 16
 	cffOpCharStrings = 17
 	cffOpPrivate     = 18
+	cffOpSubrs       = 19
 )
 
 // cffIndex parses the INDEX at off and returns its items and the offset
@@ -156,12 +158,14 @@ func parseDict(b []byte) ([]dictEntry, error) {
 
 type cffLayout struct {
 	topStart, topEnd int // Top DICT INDEX
+	stringsEnd       int // start of the Global Subrs INDEX
 	gsubrEnd         int
 	top              []dictEntry
 	charset          int // offset, or -1 for a predefined charset
 	charStrings      int
 	csEnd            int
 	private          int // offset, or -1
+	privateSize      int
 	items            [][]byte
 }
 
@@ -183,6 +187,7 @@ func parseCFFLayout(b []byte) (*cffLayout, error) {
 	if _, off, err = cffIndex(b, off); err != nil { // strings
 		return nil, err
 	}
+	l.stringsEnd = off
 	if _, l.gsubrEnd, err = cffIndex(b, off); err != nil {
 		return nil, err
 	}
@@ -196,7 +201,7 @@ func parseCFFLayout(b []byte) (*cffLayout, error) {
 		case e.op == cffOpCharStrings && len(e.values) == 1:
 			l.charStrings = e.values[0]
 		case e.op == cffOpPrivate && len(e.values) == 2:
-			l.private = e.values[1]
+			l.privateSize, l.private = e.values[0], e.values[1]
 		case e.op == 1230: // ROS: CID-keyed
 			return nil, errors.New("CID-keyed CFF")
 		}
@@ -301,6 +306,17 @@ func replaceCFFGlyphs(table []byte, indices []int, charString []byte) ([]byte, e
 	out = append(out, charStrings...)
 	out = append(out, table[l.csEnd:]...)
 	return out, nil
+}
+
+// privateDict parses the Private DICT, if any.
+func (l *cffLayout) privateDict(b []byte) ([]dictEntry, error) {
+	if l.private < 0 {
+		return nil, nil
+	}
+	if l.privateSize < 0 || l.private+l.privateSize > len(b) {
+		return nil, errors.New("private DICT outside the table")
+	}
+	return parseDict(b[l.private : l.private+l.privateSize])
 }
 
 func fixedInt(dst []byte, v int) []byte {

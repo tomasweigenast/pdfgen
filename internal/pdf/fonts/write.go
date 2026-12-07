@@ -18,7 +18,7 @@ import (
 type BuildOptions struct {
 	// Compress selects Flate for the font programs and CMaps.
 	Compress bool
-	// Hinting keeps the hinting programs of subset TrueType fonts.
+	// Hinting keeps the hints of subset fonts.
 	Hinting bool
 	// PDFVersion is the version of the file, such as "1.7". Up to 1.4 each
 	// font descriptor gets a CIDSet, which that version requires of subsets
