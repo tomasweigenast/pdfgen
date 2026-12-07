@@ -307,11 +307,24 @@ func PathToURL(path string) string {
 		}
 	}
 	p := filepath.ToSlash(abs)
-	if runtime.GOOS == "windows" && !strings.HasPrefix(p, "/") {
-		p = "/" + p
-	}
 	if trailing && !strings.HasSuffix(p, "/") {
 		p += "/"
+	}
+	return slashPathToURL(p, runtime.GOOS == "windows")
+}
+
+// slashPathToURL returns the file URL of an absolute path with forward
+// slashes. On Windows, the path gets the slash that goes before its drive
+// letter, and the colon after the letter is kept.
+func slashPathToURL(p string, windows bool) string {
+	if !windows {
+		return "file://" + quotePath(p)
+	}
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p
+	}
+	if len(p) >= 3 && isASCIILetter(p[1]) && p[2] == ':' {
+		return "file://" + p[:3] + quotePath(p[3:])
 	}
 	return "file://" + quotePath(p)
 }
