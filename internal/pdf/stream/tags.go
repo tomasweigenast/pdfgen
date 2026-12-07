@@ -1,6 +1,10 @@
 package stream
 
-import "github.com/tomasweigenast/pdfgen/internal/pdf/writer"
+import (
+	"reflect"
+
+	"github.com/tomasweigenast/pdfgen/internal/pdf/writer"
+)
 
 // Mark is a marked-content sequence opened while drawing a page: the
 // structure type it was opened with and its marked-content identifier,
@@ -15,45 +19,60 @@ type Mark struct {
 // file. The streams cloned from a stream share its Tags; a nil Tags draws
 // untagged content.
 //
-// Elements are keys compared with ==: drawing passes the pointer of the box
-// it paints.
+// Elements are pointers, compared by identity: drawing passes the pointer of
+// the box it paints. An element drawn more than once on a page keeps all its
+// sequences, in drawing order.
 type Tags struct {
-	marks map[any]Mark
+	marks map[any][]Mark
+	len   int
 	next  int
 }
 
 // Len returns the number of recorded sequences that were not taken yet.
-func (t *Tags) Len() int { return len(t.marks) }
+func (t *Tags) Len() int { return t.len }
 
 // Count returns the number of sequences recorded on the page, which is also
 // the next marked-content identifier.
 func (t *Tags) Count() int { return t.next }
 
-// Lookup returns the sequence recorded for element.
-func (t *Tags) Lookup(element any) (Mark, bool) {
-	m, ok := t.marks[element]
-	return m, ok
+// Lookup returns the sequences recorded for element, in drawing order.
+func (t *Tags) Lookup(element any) []Mark {
+	if !isKey(element) {
+		return nil
+	}
+	return t.marks[element]
 }
 
-// Take returns the sequence recorded for element and forgets it, so that
-// building the structure tree can check that every sequence found its
-// structure element.
-func (t *Tags) Take(element any) (Mark, bool) {
-	m, ok := t.marks[element]
-	if ok {
-		delete(t.marks, element)
+// Take returns the sequences recorded for element, in drawing order, and
+// forgets them, so that building the structure tree can check that every
+// sequence found its structure element.
+func (t *Tags) Take(element any) []Mark {
+	if !isKey(element) {
+		return nil
 	}
-	return m, ok
+	m := t.marks[element]
+	delete(t.marks, element)
+	t.len -= len(m)
+	return m
 }
 
 func (t *Tags) record(element any, tag string) Mark {
 	if t.marks == nil {
-		t.marks = make(map[any]Mark)
+		t.marks = make(map[any][]Mark)
 	}
 	m := Mark{Tag: tag, MCID: t.next}
 	t.next++
-	t.marks[element] = m
+	t.len++
+	t.marks[element] = append(t.marks[element], m)
 	return m
+}
+
+// isKey reports whether element can identify a marked element: a non-nil
+// pointer, which is always comparable, unlike values that may hold slices or
+// maps and make a map lookup panic.
+func isKey(element any) bool {
+	v := reflect.ValueOf(element)
+	return v.Kind() == reflect.Pointer && !v.IsNil()
 }
 
 // Tags returns the record of the marked-content sequences of s, nil when its
@@ -64,11 +83,16 @@ func (s *Stream) Tags() *Tags { return s.opts.Tags }
 // next marked-content identifier of the page, and records it for element. It
 // only calls fn when the content is not tagged.
 //
-// element must be comparable.
+// element must be a non-nil pointer. Content of any other element could not
+// be found in the structure tree: it is drawn as an artifact instead.
 func (s *Stream) Marked(element any, tag string, fn func()) {
 	t := s.opts.Tags
 	if t == nil {
 		fn()
+		return
+	}
+	if !isKey(element) {
+		s.Artifact(fn)
 		return
 	}
 	m := t.record(element, tag)

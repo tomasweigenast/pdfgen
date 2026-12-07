@@ -1,6 +1,7 @@
 package stream
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -43,11 +44,11 @@ func TestMarkedContentIdentifiersAreConsecutive(t *testing.T) {
 		el   *element
 		mark Mark
 	}{{a, Mark{"Span", 0}}, {b, Mark{"Figure", 1}}, {c, Mark{"Span", 2}}} {
-		if got, ok := tags.Lookup(want.el); !ok || got != want.mark {
-			t.Errorf("Lookup(%s) = %v, %v; want %v", want.el.name, got, ok, want.mark)
+		if got := tags.Lookup(want.el); len(got) != 1 || got[0] != want.mark {
+			t.Errorf("Lookup(%s) = %v, want [%v]", want.el.name, got, want.mark)
 		}
 	}
-	if _, ok := tags.Lookup(&element{"a"}); ok {
+	if got := tags.Lookup(&element{"a"}); got != nil {
 		t.Error("Lookup found an element that was not marked")
 	}
 }
@@ -109,16 +110,51 @@ func TestTakeForgetsMarks(t *testing.T) {
 	a, b := &element{"a"}, &element{"b"}
 	s.Marked(a, "Span", func() {})
 	s.Marked(b, "Span", func() {})
-	if m, ok := tags.Take(a); !ok || m != (Mark{"Span", 0}) {
-		t.Fatalf("Take(a) = %v, %v", m, ok)
+	if m := tags.Take(a); len(m) != 1 || m[0] != (Mark{"Span", 0}) {
+		t.Fatalf("Take(a) = %v", m)
 	}
-	if _, ok := tags.Take(a); ok {
-		t.Fatal("Take(a) found a mark taken before")
+	if m := tags.Take(a); m != nil {
+		t.Fatalf("Take(a) = %v for a mark taken before", m)
 	}
 	if tags.Len() != 1 || tags.Count() != 2 {
 		t.Fatalf("Len() = %d, Count() = %d, want 1 and 2", tags.Len(), tags.Count())
 	}
-	if _, ok := tags.Lookup(b); !ok {
+	if tags.Lookup(b) == nil {
 		t.Fatal("Take(a) forgot b")
 	}
+}
+
+func TestElementMarkedTwiceKeepsBothSequences(t *testing.T) {
+	s, tags := newTaggedStream()
+	a, b := &element{"a"}, &element{"b"}
+	s.Marked(a, "Span", func() {})
+	s.Marked(b, "Figure", func() {})
+	s.Marked(a, "Span", func() {})
+	if got, want := tags.Lookup(a), []Mark{{"Span", 0}, {"Span", 2}}; !slices.Equal(got, want) {
+		t.Fatalf("Lookup(a) = %v, want %v", got, want)
+	}
+	if tags.Len() != 3 {
+		t.Fatalf("Len() = %d, want 3", tags.Len())
+	}
+	if got := tags.Take(a); len(got) != 2 || tags.Len() != 1 {
+		t.Fatalf("Take(a) = %v, Len() = %d; want 2 marks and 1 left", got, tags.Len())
+	}
+}
+
+func TestElementsThatAreNotPointersAreArtifacts(t *testing.T) {
+	s, tags := newTaggedStream()
+	var nilElement *element
+	for _, el := range []any{nil, nilElement, []int{1}, struct{ s []int }{}, element{"a"}} {
+		s.Marked(el, "Span", func() { s.EndPath() })
+		if got := tags.Lookup(el); got != nil {
+			t.Errorf("Lookup(%#v) = %v", el, got)
+		}
+		if got := tags.Take(el); got != nil {
+			t.Errorf("Take(%#v) = %v", el, got)
+		}
+	}
+	if tags.Count() != 0 || tags.Len() != 0 {
+		t.Fatalf("Count() = %d, Len() = %d, want 0 and 0", tags.Count(), tags.Len())
+	}
+	assertContent(t, s, strings.TrimSuffix(strings.Repeat("/Artifact\nBMC\nn\nEMC\n", 5), "\n"))
 }
