@@ -62,7 +62,7 @@ func (h *HTML) Render(opts Options) (*Document, error) {
 	logging.Progressf("Step 4 - Creating formatting structure")
 	getImage := images.NewGetter(context.Background(), h.fetcher, opts.Cache.imageCache(), images.Options{
 		OptimizeImages: opts.OptimizeImages,
-		JPEGQuality:    opts.JPEGQuality,
+		JPEGQuality:    opts.jpegQuality(),
 		DPI:            opts.DPI,
 		FontConfig:     fontConfig.config,
 	})

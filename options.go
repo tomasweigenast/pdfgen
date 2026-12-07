@@ -33,8 +33,9 @@ type Options struct {
 	// OptimizeImages recompresses images as tightly as possible, without
 	// losing quality.
 	OptimizeImages bool
-	// JPEGQuality, from 1 to 95, recompresses JPEG images at that quality.
-	// Zero embeds them unchanged.
+	// JPEGQuality recompresses JPEG images at that quality, from 1 (worst)
+	// to 100 (best); lower values mean 1 and higher values 100. Zero embeds
+	// them unchanged.
 	JPEGQuality int
 	// DPI is the highest resolution, in dots per inch of the printed page,
 	// that images keep; larger ones are scaled down. Zero means no limit.
@@ -63,9 +64,6 @@ var pdfVersionPattern = regexp.MustCompile(`^[1-9]\.[0-9]$`)
 
 // validateRender checks the options used when rendering.
 func (o *Options) validateRender() error {
-	if o.JPEGQuality < 0 || o.JPEGQuality > 95 {
-		return fmt.Errorf("invalid JPEG quality %d: must be between 1 and 95, or 0 to keep JPEG files", o.JPEGQuality)
-	}
 	if o.DPI < 0 {
 		return fmt.Errorf("invalid DPI %d: must not be negative", o.DPI)
 	}
@@ -86,4 +84,13 @@ func (o *Options) validateWrite() error {
 		return fmt.Errorf("invalid PDF version %q: want a version such as 1.7", o.PDFVersion)
 	}
 	return nil
+}
+
+// jpegQuality returns the JPEG quality to recompress images at: zero to keep
+// them, otherwise the quality brought within 1 to 100.
+func (o *Options) jpegQuality() int {
+	if o.JPEGQuality == 0 {
+		return 0
+	}
+	return min(max(o.JPEGQuality, 1), 100)
 }

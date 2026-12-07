@@ -543,8 +543,6 @@ func TestInvalidOptionsAreErrors(t *testing.T) {
 	}{
 		{"negative zoom", pdfgen.Options{Zoom: -1}},
 		{"malformed version", pdfgen.Options{PDFVersion: "seven"}},
-		{"JPEG quality above range", pdfgen.Options{JPEGQuality: 96}},
-		{"negative JPEG quality", pdfgen.Options{JPEGQuality: -1}},
 		{"negative DPI", pdfgen.Options{DPI: -72}},
 	}
 	for _, tt := range tests {

@@ -18,6 +18,28 @@ import (
 	"github.com/tomasweigenast/pdfgen/pdfwriter"
 )
 
+func TestJPEGQualityIsClamped(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	h := fromString(t, `<img src="not-optimized.jpg">`, pdfgen.WithBaseURL(testutil.ResourceURL(t, "x")))
+	write := func(quality int) []byte {
+		t.Helper()
+		return render(t, h, pdfgen.Options{UncompressedPDF: true, JPEGQuality: quality})
+	}
+	worst, best := write(1), write(100)
+	if bytes.Equal(worst, best) {
+		t.Fatal("qualities 1 and 100 give the same file")
+	}
+	if !bytes.Equal(write(-5), worst) {
+		t.Error("quality -5 differs from quality 1")
+	}
+	if !bytes.Equal(write(150), best) {
+		t.Error("quality 150 differs from quality 100")
+	}
+	if bytes.Equal(write(0), worst) {
+		t.Error("quality 0, which keeps the image, gives the file of quality 1")
+	}
+}
+
 type countingFetcher struct {
 	mu       sync.Mutex
 	requests map[string]int
