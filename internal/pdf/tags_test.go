@@ -254,6 +254,38 @@ func TestTagsOfTableHeaders(t *testing.T) {
 	}
 }
 
+func TestTagsOfTableHeadersSpanningRows(t *testing.T) {
+	out := writePDF(t, `
+      <html lang="en">
+        <table>
+          <tr><th></th><th></th><th>A</th><th>B</th></tr>
+          <tr><th scope="row" rowspan="2">G</th><th scope="row">x</th><td>1</td><td>2</td></tr>
+          <tr><th scope="row">y</th><td>3</td><td>4</td></tr>
+          <tr><td colspan="2">5</td><th colspan="2">C</th></tr>
+          <tr><td>6</td><td>7</td><td>8</td><td>9</td></tr>
+        </table>
+      </html>
+    `, pdf.Options{Tags: true})
+	table := regexp.MustCompile(`(.+) 0 obj\n.*/S /Table`).FindSubmatch(out)
+	if table == nil {
+		t.Fatal("no table structure element")
+	}
+	id := string(table[1])
+	for _, headers := range []string{
+		fmt.Sprintf("[(%[1]s-1-0) (%[1]s-1-1) (%[1]s-0-2) (%[1]s-3-2)]", id),
+		fmt.Sprintf("[(%[1]s-1-0) (%[1]s-1-1) (%[1]s-0-3) (%[1]s-3-2)]", id),
+		fmt.Sprintf("[(%[1]s-1-0) (%[1]s-2-1) (%[1]s-0-2) (%[1]s-3-2)]", id),
+		fmt.Sprintf("[(%[1]s-1-0) (%[1]s-2-1) (%[1]s-0-3) (%[1]s-3-2)]", id),
+		fmt.Sprintf("[(%[1]s-0-0) (%[1]s-0-1)]", id),
+		fmt.Sprintf("[(%[1]s-0-2) (%[1]s-3-2)]", id),
+		fmt.Sprintf("[(%[1]s-0-3) (%[1]s-3-2)]", id),
+	} {
+		if !bytes.Contains(out, []byte(headers)) {
+			t.Errorf("PDF has no headers %s", headers)
+		}
+	}
+}
+
 // pdfObjects returns the objects of an uncompressed PDF file by number.
 func pdfObjects(file []byte) map[int]string {
 	objects := map[int]string{}
