@@ -83,12 +83,12 @@ const (
 	iccTagSize     = 12
 )
 
-// newColorProfile checks the ICC header (ICC.1:2010 §7.2) and the tag table
+// NewColorProfile checks the ICC header (ICC.1:2010 §7.2) and the tag table
 // (§7.3) of a profile and reads its name. The sizes it declares must fit in
 // data and in maxProfileSize, so that nothing later reads or allocates more
 // than the profile holds. Without components, the profile must have a color
 // space that a PDF ICCBased space can use.
-func newColorProfile(data []byte, src, intent string, components [][]string) (*ColorProfile, error) {
+func NewColorProfile(data []byte, src, intent string, components [][]string) (*ColorProfile, error) {
 	if len(data) < iccHeaderSize+4 || string(data[36:40]) != "acsp" {
 		return nil, errInvalidProfile
 	}

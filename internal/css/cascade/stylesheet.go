@@ -546,7 +546,7 @@ func (s *Stylesheet) colorProfile(rule *syntax.AtRule) {
 	data, err := s.env.fetchAtMost(src.Target, maxProfileSize)
 	var profile *ColorProfile
 	if err == nil {
-		profile, err = newColorProfile(data, src.Target, intent, components)
+		profile, err = NewColorProfile(data, src.Target, intent, components)
 	}
 	if err != nil {
 		logging.Warnf("Invalid profile file for profile named %s, the whole @color-profile rule was ignored at %d:%d.",

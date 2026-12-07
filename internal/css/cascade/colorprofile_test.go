@@ -15,9 +15,9 @@ func TestColorProfileReadsDescriptionTags(t *testing.T) {
 		{"unicode description", "dmdd", "mluc", "Gráficos"},
 	} {
 		data := colorProfileData(tt.signature, tt.tagType, tt.text)
-		profile, err := newColorProfile(data, "profile.icc", "perceptual", [][]string{{"red", "green", "blue"}})
+		profile, err := NewColorProfile(data, "profile.icc", "perceptual", [][]string{{"red", "green", "blue"}})
 		if err != nil {
-			t.Fatalf("newColorProfile(%s): %v", tt.name, err)
+			t.Fatalf("NewColorProfile(%s): %v", tt.name, err)
 		}
 		if profile.Name != tt.text || profile.Src != "profile.icc" || profile.RenderingIntent != "perceptual" || len(profile.Components) != 1 {
 			t.Errorf("profile = %+v, want name %q and supplied metadata", profile, tt.text)
@@ -32,8 +32,8 @@ func TestColorProfileRejectsInvalidHeaders(t *testing.T) {
 		colorProfileWithHeader(132, 133, "acsp"),
 		colorProfileWithHeader(132, 132, "bad!"),
 	} {
-		if _, err := newColorProfile(data, "", "", nil); err == nil {
-			t.Errorf("newColorProfile accepted %d invalid bytes", len(data))
+		if _, err := NewColorProfile(data, "", "", nil); err == nil {
+			t.Errorf("NewColorProfile accepted %d invalid bytes", len(data))
 		}
 	}
 }
@@ -95,8 +95,8 @@ func TestColorProfileRejectsMaliciousSizesAndTagCounts(t *testing.T) {
 		"size of four gigabytes":     withSize(1<<32 - 1),
 		"size below the header":      withSize(64),
 	} {
-		if _, err := newColorProfile(data, "", "", nil); err == nil {
-			t.Errorf("newColorProfile accepted a profile with %s", name)
+		if _, err := NewColorProfile(data, "", "", nil); err == nil {
+			t.Errorf("NewColorProfile accepted a profile with %s", name)
 		}
 	}
 }
@@ -104,7 +104,7 @@ func TestColorProfileRejectsMaliciousSizesAndTagCounts(t *testing.T) {
 func TestColorProfileKeepsOnlyTheDeclaredSize(t *testing.T) {
 	data := colorProfileData("dmdd", "desc", "name")
 	size := len(data)
-	profile, err := newColorProfile(append(data, make([]byte, 100)...), "", "", [][]string{{"a"}})
+	profile, err := NewColorProfile(append(data, make([]byte, 100)...), "", "", [][]string{{"a"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +130,7 @@ func TestColorProfileChannels(t *testing.T) {
 		{"unusable space", "XYZ ", nil, 0, false},
 	} {
 		copy(data[16:20], tt.space)
-		profile, err := newColorProfile(data, "", "", tt.components)
+		profile, err := NewColorProfile(data, "", "", tt.components)
 		if (err == nil) != tt.ok {
 			t.Errorf("%s: err = %v, want ok = %v", tt.name, err, tt.ok)
 			continue
