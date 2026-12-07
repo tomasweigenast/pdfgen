@@ -135,6 +135,23 @@ func TestPathToURL(t *testing.T) {
 	}
 }
 
+func TestWindowsPathToURL(t *testing.T) {
+	tests := []struct{ path, want string }{
+		{"C:/Users/a b/doc.html", "file:///C:/Users/a%20b/doc.html"},
+		{"c:/x:y.css", "file:///c:/x%3Ay.css"},
+		{"C:/", "file:///C:/"},
+		{"//server/share/doc.html", "file:////server/share/doc.html"},
+	}
+	for _, tt := range tests {
+		if got := slashPathToURL(tt.path, true); got != tt.want {
+			t.Errorf("slashPathToURL(%q) = %q, want %q", tt.path, got, tt.want)
+		}
+	}
+	if got, want := slashPathToURL("/C:/doc.html", false), "file:///C%3A/doc.html"; got != want {
+		t.Errorf("POSIX path with a colon = %q, want %q", got, want)
+	}
+}
+
 func TestPathToURLRelative(t *testing.T) {
 	got := PathToURL("resources/doc.html")
 	if !strings.HasPrefix(got, "file://") || !strings.HasSuffix(got, "/resources/doc.html") {

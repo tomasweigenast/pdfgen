@@ -110,7 +110,7 @@ func TestLocalImagesAreReadWhenEmbedded(t *testing.T) {
 	}
 	store := newRecordingStore()
 	get := NewGetter(context.Background(), urls.NewDefaultFetcher(), NewCacheWithStore(store), Options{})
-	r := getRaster(t, get, "file://"+filepath.ToSlash(path))
+	r := getRaster(t, get, urls.PathToURL(path))
 	if keys := store.keys(); len(keys) != 0 {
 		t.Errorf("a local file was copied to the store: %v", keys)
 	}
@@ -126,7 +126,7 @@ func TestLocalImagesAreReadWhenEmbedded(t *testing.T) {
 
 	// Recompressed files are not read again.
 	get = NewGetter(context.Background(), urls.NewDefaultFetcher(), NewCacheWithStore(store), Options{JPEGQuality: 50})
-	getRaster(t, get, "file://"+filepath.ToSlash(path))
+	getRaster(t, get, urls.PathToURL(path))
 	if keys := store.keys(); len(keys) != 1 || !strings.HasSuffix(keys[0], "-source-") {
 		t.Errorf("stored keys %v, want one source", keys)
 	}
