@@ -7,6 +7,9 @@
 // order can use CIDToGIDMap /Identity. The output is deterministic: nothing
 // in it depends on the wall clock.
 //
+// CFF charstrings are flattened: subroutine calls are replaced by the code
+// they run, and the subset has no subroutines.
+//
 // Supported sources are TrueType outlines (glyf) and name-keyed CFF.
 // CID-keyed CFF and CFF2 are reported with [ErrUnsupported].
 package subset

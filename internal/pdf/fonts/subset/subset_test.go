@@ -73,8 +73,12 @@ func TestSubsetCFFRenumbersGlyphsInGivenOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	origTables, _, _ := readTables(testFont(t), 0)
-	ol, _ := parseCFFLayout(origTables["CFF "])
-	if !bytes.Equal(l.items[1], ol.items[5]) || !bytes.Equal(l.items[2], ol.items[3]) {
+	// Subroutine calls are expanded in the subset.
+	want, err := flattenCFF(origTables["CFF "], []uint16{5, 3}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(l.items[1], want[0]) || !bytes.Equal(l.items[2], want[1]) {
 		t.Error("charstrings are not in the requested order")
 	}
 }

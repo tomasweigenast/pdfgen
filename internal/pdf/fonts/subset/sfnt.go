@@ -20,9 +20,14 @@ type Options struct {
 	// KeepNotdef keeps the outline of glyph 0. Without it glyph 0 is empty,
 	// which is what a document wants unless it displays missing glyphs.
 	KeepNotdef bool
-	// Hinting keeps the hinting programs (cvt, fpgm, prep) of TrueType
-	// fonts.
+	// Hinting keeps the hints: the hinting programs (cvt, fpgm, prep) and
+	// glyph instructions of TrueType fonts, and the stem hints and masks of
+	// CFF charstrings.
 	Hinting bool
+	// KeepCharStrings keeps the CFF charstrings as the subsetter writes
+	// them, with their subroutines and hints, instead of flattening them.
+	// It is for the fonts whose charstrings cannot be flattened.
+	KeepCharStrings bool
 	// Blank empties every outline, .notdef included. It is for fonts whose
 	// glyphs are drawn from images: the text stays in the document for
 	// selection and search, but shows nothing.
@@ -136,6 +141,17 @@ func (f *Font) Subset(glyphs []uint16, opts Options) ([]byte, error) {
 		seen[g] = true
 	}
 
+	// Flattening the charstrings first bounds the work done on the
+	// subroutines of a hostile font before the subsetter walks them.
+	var charStrings [][]byte
+	flatten := f.sfnt.IsCFF && !opts.KeepCharStrings
+	if flatten && !opts.Blank {
+		var err error
+		if charStrings, err = flattenCFF(f.sfnt.Tables["CFF "], glyphs, opts.Hinting); err != nil {
+			return nil, fmt.Errorf("subsetting font: %w", err)
+		}
+	}
+
 	// The cmap is not required by CIDFontType2 with an identity CIDToGIDMap
 	// (ISO 32000-1 section 9.7.4.2), but Ghostscript draws such programs
 	// differently when it is missing.
@@ -167,6 +183,11 @@ func (f *Font) Subset(glyphs []uint16, opts Options) ([]byte, error) {
 	} else if opts.KeepNotdef {
 		if err := f.restoreNotdef(tables, glyphs); err != nil {
 			return nil, fmt.Errorf("restoring .notdef: %w", err)
+		}
+	}
+	if flatten {
+		if err := rewriteCFFSubset(tables, charStrings, glyphs, opts.Hinting); err != nil {
+			return nil, fmt.Errorf("rewriting charstrings: %w", err)
 		}
 	}
 	if sub.IsTrueType && !opts.Blank {
