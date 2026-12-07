@@ -2,18 +2,99 @@ package pdfgen_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"errors"
 	"io/fs"
+	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
+	"sync"
 	"testing"
 
 	"github.com/tomasweigenast/pdfgen"
 	"github.com/tomasweigenast/pdfgen/internal/testutil"
 	"github.com/tomasweigenast/pdfgen/pdfwriter"
 )
+
+type countingFetcher struct {
+	mu       sync.Mutex
+	requests map[string]int
+}
+
+func (f *countingFetcher) Fetch(ctx context.Context, url string, header http.Header) (*pdfgen.Response, error) {
+	f.mu.Lock()
+	f.requests[url]++
+	f.mu.Unlock()
+	return pdfgen.NewDefaultFetcher().Fetch(ctx, url, header)
+}
+
+func TestCacheIsSharedBetweenRenders(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	image := testutil.ResourceURL(t, "pattern.png")
+	for _, tt := range []struct {
+		name   string
+		shared bool
+		want   int
+	}{
+		{"shared cache", true, 1},
+		{"cache of each rendering", false, 2},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			fetcher := &countingFetcher{requests: map[string]int{}}
+			h := fromString(t, `<img src="pattern.png">`, pdfgen.WithBaseURL(image), pdfgen.WithFetcher(fetcher))
+			var cache *pdfgen.Cache
+			if tt.shared {
+				cache = pdfgen.NewCache()
+			}
+			for i := 0; i < 2; i++ {
+				if _, err := h.Render(pdfgen.Options{Cache: cache}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := fetcher.requests[image]; got != tt.want {
+				t.Errorf("the image was fetched %d times, want %d", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestCounterStyleIsSharedBetweenRenders(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	const list = `<style>@page { size: 100px; margin: 0 }</style><ol style="list-style-type: stars"><li>a</ol>`
+	const definition = `<style>@counter-style stars { system: cyclic; symbols: "*"; suffix: " " }</style>`
+	defining := fakeHTML(t, definition+list)
+	using := fakeHTML(t, list)
+	opts := pdfgen.Options{PDFIdentifier: []byte("id")}
+
+	defined := writeFakePDF(t, defining, opts)
+	if bytes.Equal(writeFakePDF(t, using, opts), defined) {
+		t.Fatal("the list renders the same with and without the counter style")
+	}
+
+	opts.CounterStyle = pdfgen.NewCounterStyle()
+	writeFakePDF(t, defining, opts)
+	if !bytes.Equal(writeFakePDF(t, using, opts), defined) {
+		t.Error("the counter style defined by the first rendering is not used by the second")
+	}
+}
+
+func TestCounterStylePredefinedAgainForEachRender(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	const list = `<style>@page { size: 100px; margin: 0 }</style><ol style="list-style-type: lower-roman"><li>a</ol>`
+	const redefinition = `<style>@counter-style lower-roman { system: cyclic; symbols: "*"; suffix: " " }</style>`
+	opts := pdfgen.Options{PDFIdentifier: []byte("id")}
+	predefined := writeFakePDF(t, fakeHTML(t, list), opts)
+
+	opts.CounterStyle = pdfgen.NewCounterStyle()
+	if bytes.Equal(writeFakePDF(t, fakeHTML(t, redefinition+list), opts), predefined) {
+		t.Fatal("the document does not redefine lower-roman")
+	}
+	if !bytes.Equal(writeFakePDF(t, fakeHTML(t, list), opts), predefined) {
+		t.Error("a predefined counter style redefined by a rendering stays redefined for the next one")
+	}
+}
 
 func TestFullFontsAndHintingReachTheFontRegistry(t *testing.T) {
 	testutil.AssertNoLogs(t)

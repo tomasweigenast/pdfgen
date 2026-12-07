@@ -28,9 +28,10 @@ func (h *HTML) Render(opts Options) (*Document, error) {
 		fontConfig = NewFontConfiguration()
 	}
 	env := &cascade.Environment{
-		MediaType:  h.mediaType,
-		Fetcher:    h.fetcher,
-		FontConfig: fontConfig.config,
+		MediaType:    h.mediaType,
+		Fetcher:      h.fetcher,
+		FontConfig:   fontConfig.config,
+		CounterStyle: opts.CounterStyle.registry(),
 	}
 	logging.Progressf("Step 2 - Fetching and parsing CSS")
 	collector := targets.NewCollector()
@@ -59,7 +60,7 @@ func (h *HTML) Render(opts Options) (*Document, error) {
 	}
 
 	logging.Progressf("Step 4 - Creating formatting structure")
-	getImage := images.NewGetter(context.Background(), h.fetcher, nil, images.Options{
+	getImage := images.NewGetter(context.Background(), h.fetcher, opts.Cache.imageCache(), images.Options{
 		OptimizeImages: opts.OptimizeImages,
 		JPEGQuality:    opts.JPEGQuality,
 		DPI:            opts.DPI,

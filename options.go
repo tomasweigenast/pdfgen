@@ -48,6 +48,12 @@ type Options struct {
 	// Hinting keeps the hinting instructions of the embedded TrueType
 	// fonts, which make text crisper on screens of low resolution.
 	Hinting bool
+	// Cache keeps the images loaded by the rendering for other renderings
+	// that share it. Nil gives the rendering a cache of its own.
+	Cache *Cache
+	// CounterStyle holds the counter styles defined by @counter-style
+	// rules, shared with other renderings. Nil gives the rendering its own.
+	CounterStyle *CounterStyle
 	// Finisher, when not nil, post-processes the PDF file before it is
 	// written.
 	Finisher Finisher
