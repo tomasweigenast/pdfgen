@@ -293,21 +293,35 @@ func flattenCFF(table []byte, glyphs []uint16, hinting bool) ([][]byte, error) {
 		return nil, err
 	}
 	out := make([][]byte, len(glyphs))
-	total, totalOps := 0, 0
+	var budget flattenBudget
 	for i, g := range glyphs {
 		if int(g) >= len(l.items) {
 			return nil, errors.New("glyph outside the CharStrings INDEX")
 		}
-		var ops int
-		if out[i], ops, err = flattenCounting(l.items[g], subrs, hinting); err != nil {
+		if out[i], err = budget.flatten(l.items[g], subrs, hinting); err != nil {
 			return nil, fmt.Errorf("glyph %d: %w", g, err)
 		}
-		if totalOps += ops; totalOps > maxFlattenedOps {
-			return nil, fmt.Errorf("%w: more than %d operations", errCharString, maxFlattenedOps)
-		}
-		if total += len(out[i]); total > maxFlattenedSize {
-			return nil, fmt.Errorf("%w: flattened charstrings longer than %d bytes", errCharString, maxFlattenedSize)
-		}
+	}
+	return out, nil
+}
+
+// flattenBudget bounds the work and the output of flattening the glyphs of
+// one subset.
+type flattenBudget struct {
+	size, ops int
+}
+
+// flatten is flattenCharString within the limits of the whole subset.
+func (b *flattenBudget) flatten(cs []byte, subrs cffSubrs, hinting bool) ([]byte, error) {
+	out, ops, err := flattenCounting(cs, subrs, hinting)
+	if err != nil {
+		return nil, err
+	}
+	if b.ops += ops; b.ops > maxFlattenedOps {
+		return nil, fmt.Errorf("%w: more than %d operations", errCharString, maxFlattenedOps)
+	}
+	if b.size += len(out); b.size > maxFlattenedSize {
+		return nil, fmt.Errorf("%w: flattened charstrings longer than %d bytes", errCharString, maxFlattenedSize)
 	}
 	return out, nil
 }
