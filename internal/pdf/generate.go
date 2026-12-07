@@ -68,7 +68,8 @@ type Options struct {
 	AttachmentRelationships []string
 	// Variant is the PDF standard the file conforms to, such as "pdf/a-3b".
 	Variant string
-	// Forms turns form controls into PDF form fields.
+	// Forms marks that the form controls were styled to be turned into PDF
+	// form fields; the fields come from the controls whatever its value.
 	Forms bool
 	// Tags tags the content for accessibility.
 	Tags bool
@@ -168,6 +169,13 @@ func paintDocument(file *writer.PDF, doc *Document, scale float64, compress bool
 	resourcesRef := file.Reserve()
 	res := stream.NewResources(spaces.dict)
 	res.Fonts = fonts.NewRegistry(opts.FullFonts)
+	// Form fields can show any glyph of their fonts, which are embedded
+	// whole from their first use, even by the text of an earlier page.
+	for _, page := range doc.Pages {
+		for _, face := range anchors.FormFaces(page.Forms) {
+			res.Fonts.AddForForms(face)
+		}
+	}
 
 	data := make([]*anchors.Data, len(doc.Pages))
 	for i, page := range doc.Pages {
@@ -194,7 +202,7 @@ func paintDocument(file *writer.PDF, doc *Document, scale float64, compress bool
 		}
 		ref := file.AddPage(dict)
 		anchors.AddAnnotations(file, dict, resolved[i].Links, m, linkedFiles, opts.Fetcher, compress)
-		anchors.AddForms(file, dict, page.Box, m, resourcesRef, s)
+		anchors.AddForms(file, dict, ref, contents, page.Forms, m, resourcesRef, s)
 		page.Paint(s, scale)
 		if err := file.Set(contents, s.Object()); err != nil {
 			return err

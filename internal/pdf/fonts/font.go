@@ -53,6 +53,7 @@ type Font struct {
 	// embedded instead.
 	coords []subset.Coord
 	static bool
+	forms  bool // the font is used by form fields
 	// fullCIDs and fullGlyphs map glyph indices to CIDs and back when a
 	// whole CID-keyed font whose CIDs are not its glyph indices is embedded.
 	fullCIDs   []uint16

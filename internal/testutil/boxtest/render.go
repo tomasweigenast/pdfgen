@@ -20,6 +20,9 @@ func WithoutBaseURL() Option { return func(o *Options) { o.NoBaseURL = true } }
 // the test one.
 func WithDefaultUA() Option { return func(o *Options) { o.DefaultUA = true } }
 
+// WithForms adds the user agent stylesheet of form controls.
+func WithForms() Option { return func(o *Options) { o.Forms = true } }
+
 // WithPresentationalHints turns presentational HTML attributes into styles.
 func WithPresentationalHints() Option { return func(o *Options) { o.PresentationalHints = true } }
 

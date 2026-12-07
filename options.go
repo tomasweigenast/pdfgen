@@ -16,7 +16,7 @@ import (
 // when the PDF file is written (WritePDF and WriteFile of Document), or
 // both. HTML.WritePDF and HTML.WriteFile do both with the same options.
 //
-// PDFVariant, PDFForms and PDFTags are not supported yet:
+// PDFVariant and PDFTags are not supported yet:
 // setting them makes rendering or writing fail with an error that names
 // the field.
 type Options struct {
@@ -109,10 +109,6 @@ func (o *Options) validateRender() error {
 		return notSupported("PDFVariant")
 	}
 
-	if o.PDFForms {
-		return notSupported("PDFForms")
-	}
-
 	if o.DPI < 0 {
 		return fmt.Errorf("invalid DPI %d: must not be negative", o.DPI)
 	}
@@ -134,10 +130,6 @@ func (o *Options) validateWrite() error {
 
 	if o.PDFVariant != "" {
 		return notSupported("PDFVariant")
-	}
-
-	if o.PDFForms {
-		return notSupported("PDFForms")
 	}
 
 	if o.PDFTags {
