@@ -140,3 +140,28 @@ func TestOverlappingRangesWithoutMetricsDoNotHideOthers(t *testing.T) {
 		t.Error("glyph 7 has no metrics")
 	}
 }
+
+func TestFormat5GlyphsAdvanceByTheirWidth(t *testing.T) {
+	ranges := []indexRange{{first: 0, last: 9, metrics: &glyphMetrics{height: 2, width: 3, advance: 7, bearingX: 1, bearingY: 2}}}
+	g := &bitmapGlyph{format: 5}
+	if !g.setMetrics([]byte{0xa8}, 4, ranges) || g.advance != 3 || g.x != 1 || g.y != 0 {
+		t.Errorf("glyph = %+v", g)
+	}
+}
+
+func TestCompositeGlyphsAreBounded(t *testing.T) {
+	sub := &bitmapGlyph{format: 1, width: 255, height: 255, stride: 32, data: bytes.Repeat([]byte{0xff}, 255*32)}
+	// 255 copies of the part, over and over in many glyphs.
+	data := []byte{0, 255}
+	for i := 0; i < 255; i++ {
+		data = append(data, 0, 1, 0, 0)
+	}
+	composite := &bitmapGlyph{format: 9, width: 255, height: 255, stride: 32, data: data}
+	strike := &bitmapStrike{glyphs: map[uint16]*bitmapGlyph{1: sub, 2: composite}}
+	for i := 0; i < 1000; i++ {
+		strike.compose(composite, "test")
+	}
+	if strike.spent > composeBudget {
+		t.Errorf("composite glyphs visited %d pixels", strike.spent)
+	}
+}

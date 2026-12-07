@@ -2,12 +2,15 @@ package fonts_test
 
 import (
 	"bytes"
+	"encoding/binary"
+	"os"
 	"strings"
 	"testing"
 
 	"github.com/tomasweigenast/pdfgen/internal/pdf/fonts"
 	"github.com/tomasweigenast/pdfgen/internal/pdf/stream"
 	"github.com/tomasweigenast/pdfgen/internal/testutil"
+	textfonts "github.com/tomasweigenast/pdfgen/internal/text/fonts"
 )
 
 func drawBitmapText(t testing.TB, full bool) []byte {
@@ -130,5 +133,133 @@ func TestBitmapFontCodesBeyondOneByte(t *testing.T) {
 	}
 	if bytes.Contains(pdf, []byte("/300")) {
 		t.Error("a glyph beyond the 256th has a character procedure")
+	}
+}
+
+// bitmapFont returns the test font with its bitmap tables replaced. Every
+// glyph gets an index subtable of its own, so that each has its own image
+// format; glyphs maps glyph indices to the image format and the data.
+func bitmapFont(t testing.TB, glyphs []bitmapTestGlyph) *textfonts.Face {
+	t.Helper()
+	src, err := os.ReadFile(testutil.ResourcePath(t, "testfont.otb"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ebdt := []byte{0, 2, 0, 0}
+	var subtables []byte
+	for _, g := range glyphs {
+		start := len(ebdt)
+		ebdt = append(ebdt, g.data...)
+		sub := binary.BigEndian.AppendUint16(nil, 1) // index format 1
+		sub = binary.BigEndian.AppendUint16(sub, uint16(g.format))
+		sub = binary.BigEndian.AppendUint32(sub, uint32(start))
+		sub = binary.BigEndian.AppendUint32(sub, 0)
+		sub = binary.BigEndian.AppendUint32(sub, uint32(len(g.data)))
+		subtables = append(subtables, sub...)
+	}
+	n := len(glyphs)
+	eblc := []byte{0, 2, 0, 0, 0, 0, 0, 1}
+	arrayOffset := 8 + 48
+	eblc = binary.BigEndian.AppendUint32(eblc, uint32(arrayOffset))
+	eblc = binary.BigEndian.AppendUint32(eblc, uint32(n*8+len(subtables)))
+	eblc = binary.BigEndian.AppendUint32(eblc, uint32(n))
+	eblc = append(eblc, make([]byte, 48-12)...)
+	for i, g := range glyphs {
+		eblc = binary.BigEndian.AppendUint16(eblc, uint16(g.gid))
+		eblc = binary.BigEndian.AppendUint16(eblc, uint16(g.gid))
+		eblc = binary.BigEndian.AppendUint32(eblc, uint32(n*8+i*16))
+	}
+	eblc = append(eblc, subtables...)
+
+	// Rebuild the font with the new tables.
+	count := int(binary.BigEndian.Uint16(src[4:]))
+	type table struct {
+		tag  string
+		data []byte
+	}
+	var tables []table
+	for i := 0; i < count; i++ {
+		rec := src[12+i*16:]
+		tag := string(rec[:4])
+		off, length := binary.BigEndian.Uint32(rec[8:]), binary.BigEndian.Uint32(rec[12:])
+		data := src[off : off+length]
+		switch tag {
+		case "EBLC":
+			data = eblc
+		case "EBDT":
+			data = ebdt
+		}
+		tables = append(tables, table{tag, data})
+	}
+	out := append([]byte(nil), src[:12]...)
+	offset := 12 + count*16
+	var body []byte
+	for _, tb := range tables {
+		out = append(out, tb.tag...)
+		out = binary.BigEndian.AppendUint32(out, 0)
+		out = binary.BigEndian.AppendUint32(out, uint32(offset+len(body)))
+		out = binary.BigEndian.AppendUint32(out, uint32(len(tb.data)))
+		body = append(body, tb.data...)
+		body = append(body, make([]byte, (4-len(body)%4)%4)...)
+	}
+	face, err := textfonts.NewFace(append(out, body...), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return face
+}
+
+type bitmapTestGlyph struct {
+	gid, format int
+	data        []byte
+}
+
+func TestBitmapImageFormats(t *testing.T) {
+	face := bitmapFont(t, []bitmapTestGlyph{
+		// Small metrics: height, width, bearings, advance. Byte aligned rows.
+		{1, 1, []byte{2, 3, 0, 2, 4, 0xa0, 0x40}},
+		// Small metrics, rows packed in bits: 101 010.
+		{2, 2, []byte{2, 3, 0, 2, 4, 0xa8}},
+		// Big metrics, byte aligned rows.
+		{3, 6, []byte{2, 2, 1, 2, 3, 0, 0, 0, 0xc0, 0x80}},
+		// Big metrics, rows packed in bits: 11 10.
+		{4, 7, []byte{2, 2, 1, 2, 3, 0, 0, 0, 0xe0}},
+		// A format that cannot be read draws nothing but takes its place.
+		{300, 4, []byte{2, 2, 0, 2, 2, 0xff}},
+	})
+	for _, full := range []bool{false, true} {
+		pdf := buildPDF(t, 20, 6, fonts.BuildOptions{}, fonts.NewRegistry(full), func(s *stream.Stream) {
+			font := s.AddFont(face)
+			var els []fonts.TJElement
+			for _, gid := range []uint16{1, 2, 3, 4} {
+				font.SetText(font.CID(gid), "x")
+				els = append(els, fonts.TJElement{CID: gid})
+			}
+			s.BeginText()
+			s.SetFont(font, 4)
+			s.ShowGlyphs(els)
+			s.EndText()
+		})
+		validate(t, pdf)
+		if !bytes.Contains(pdf, []byte("[<01020304>] TJ")) {
+			t.Errorf("full=%v: unexpected text", full)
+		}
+		for i, want := range []string{
+			"\nID\n\xa0\x40\nEI",
+			"\nID\n\xa0\x40\nEI",
+			"\nID\n\xc0\x80\nEI",
+			"\nID\n\xc0\x80\nEI",
+		} {
+			if !bytes.Contains(pdf, []byte(want)) {
+				t.Errorf("full=%v: image %d lacks %q", full, i, want)
+			}
+		}
+		if got := bytes.Contains(pdf, []byte("/300 ")); got {
+			t.Errorf("full=%v: glyph 300 has a character procedure", full)
+		}
+		if full && !bytes.Contains(pdf, []byte("/LastChar 255")) {
+			t.Error("a full font does not end at code 255")
+		}
 	}
 }

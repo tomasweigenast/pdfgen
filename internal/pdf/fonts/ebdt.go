@@ -22,6 +22,16 @@ const (
 	// bitmapHeaderSize is the size of the header of EBLC, where the records
 	// of the strikes start.
 	bitmapHeaderSize = 8
+	// maxComponents is the number of components drawn for a composite
+	// glyph.
+	maxComponents = 255
+	// composeBudget is the number of pixels that the components of all the
+	// composite glyphs of a font may visit. A font gets a fraction of a
+	// second of work out of hostile tables.
+	composeBudget = 1 << 26
+	// maxBitmapWarnings is the number of warnings of each kind given for the
+	// glyphs of a font before the rest are counted.
+	maxBitmapWarnings = 8
 )
 
 // bitmapGlyph is a glyph of the first bitmap strike of a font, with the
@@ -45,6 +55,9 @@ type bitmapStrike struct {
 	// order lists the glyph indices in the order the strike declares them.
 	order  []uint16
 	glyphs map[uint16]*bitmapGlyph
+
+	// spent is the number of pixels visited by composite glyphs so far.
+	spent int
 }
 
 // indexRange is the glyph range of an index subtable and the metrics it
@@ -141,6 +154,15 @@ func parseBitmapStrike(eblc, ebdt []byte, family string) (*bitmapStrike, error) 
 	}
 
 	strike := &bitmapStrike{glyphs: map[uint16]*bitmapGlyph{}}
+	var unknown, unsupported int
+	defer func() {
+		if n := unknown - maxBitmapWarnings; n > 0 {
+			logging.Warnf("Unknown bitmap metrics in %q for %d more glyphs", family, n)
+		}
+		if n := unsupported - maxBitmapWarnings; n > 0 {
+			logging.Warnf("Unsupported bitmap glyph format in %q for %d more glyphs", family, n)
+		}
+	}()
 	for _, loc := range locs {
 		if loc.start >= int64(len(ebdt)) || loc.end <= loc.start {
 			// A glyph without data is not drawn.
@@ -149,11 +171,15 @@ func parseBitmapStrike(eblc, ebdt []byte, family string) (*bitmapStrike, error) 
 		g := &bitmapGlyph{format: loc.format}
 		data := ebdt[loc.start:min(loc.end, int64(len(ebdt)))]
 		if !g.setMetrics(data, int(loc.gid), ranges) {
-			logging.Warnf("Unknown bitmap metrics in %q for glyph: %d", family, loc.gid)
+			if unknown++; unknown <= maxBitmapWarnings {
+				logging.Warnf("Unknown bitmap metrics in %q for glyph: %d", family, loc.gid)
+			}
 			continue
 		}
 		if !decodable(g.format) {
-			logging.Warnf("Unsupported bitmap glyph format in %q: %d", family, g.format)
+			if unsupported++; unsupported <= maxBitmapWarnings {
+				logging.Warnf("Unsupported bitmap glyph format in %q: %d", family, g.format)
+			}
 		}
 		// A glyph that several subtables give keeps its place and takes
 		// the data of the last.
@@ -422,15 +448,31 @@ func (g *bitmapGlyph) components() []component {
 // drawn are warned about with the name of the family.
 func (s *bitmapStrike) compose(g *bitmapGlyph, family string) []byte {
 	out := make([]byte, g.height*g.stride)
-	for _, c := range g.components() {
+	if s.spent >= composeBudget {
+		return out
+	}
+	decoded := map[uint16][]byte{}
+	warned := map[uint16]bool{}
+	components := g.components()
+	for _, c := range components[:min(len(components), maxComponents)] {
 		sub, ok := s.glyphs[c.gid]
 		if !ok {
-			logging.Warnf("Unknown subglyph in %q: %d", family, c.gid)
+			if !warned[c.gid] {
+				warned[c.gid] = true
+				logging.Warnf("Unknown subglyph in %q: %d", family, c.gid)
+			}
 			continue
 		}
-		pixels := sub.bitmap()
+		pixels, ok := decoded[c.gid]
+		if !ok {
+			pixels = sub.bitmap()
+			decoded[c.gid] = pixels
+		}
 		if pixels == nil {
-			logging.Warnf("Unsupported subglyph in subglyph in %q: %d", family, c.gid)
+			if !warned[c.gid] {
+				warned[c.gid] = true
+				logging.Warnf("Unsupported subglyph in subglyph in %q: %d", family, c.gid)
+			}
 			continue
 		}
 		for row := 0; row < sub.height; row++ {
@@ -438,6 +480,14 @@ func (s *bitmapStrike) compose(g *bitmapGlyph, family string) []byte {
 			if y < 0 || y >= g.height {
 				continue
 			}
+			if s.spent+sub.stride*8 > composeBudget {
+				if s.spent < composeBudget {
+					logging.Warnf("Too many components in composite glyphs of %q, the rest are not drawn", family)
+				}
+				s.spent = composeBudget
+				return out
+			}
+			s.spent += sub.stride * 8
 			for col := 0; col < sub.stride*8; col++ {
 				at := row*sub.stride + col/8
 				if at >= len(pixels) || pixels[at]&(0x80>>(col%8)) == 0 {
