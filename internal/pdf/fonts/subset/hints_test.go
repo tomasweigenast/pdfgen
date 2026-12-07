@@ -2,6 +2,7 @@ package subset
 
 import (
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -191,8 +192,8 @@ func TestSubroutineDepthIsBounded(t *testing.T) {
 			for _, hinting := range []bool{false, true} {
 				start := time.Now()
 				_, err := f.Subset([]uint16{0, uint16(glyph + 1)}, Options{Hinting: hinting})
-				if err == nil {
-					t.Errorf("hinting=%v: no error", hinting)
+				if !errors.Is(err, ErrCharStrings) {
+					t.Errorf("hinting=%v: error %v, want ErrCharStrings", hinting, err)
 				}
 				if d := time.Since(start); d > 2*time.Second {
 					t.Errorf("hinting=%v: took %v", hinting, d)
@@ -213,10 +214,29 @@ func TestFlattenedSubsetSizeIsBounded(t *testing.T) {
 		glyphs[i] = 4
 	}
 	start := time.Now()
-	if _, err := flattenCFF(f.sfnt.Tables["CFF "], glyphs, false); err == nil {
-		t.Error("no error for 2000 large glyphs")
+	if _, err := flattenCFF(f.sfnt.Tables["CFF "], glyphs, false); !errors.Is(err, ErrCharStrings) {
+		t.Errorf("2000 large glyphs: error %v, want ErrCharStrings", err)
 	}
 	if d := time.Since(start); d > 2*time.Second {
 		t.Errorf("took %v", d)
+	}
+}
+
+func TestFlattenedSubsetOperationsAreBounded(t *testing.T) {
+	f := hintedFont(t, "subrs.otf")
+	// Glyph 7 runs about 14000 operations and draws nothing.
+	glyphs := make([]uint16, 1300)
+	for i := range glyphs {
+		glyphs[i] = 7
+	}
+	start := time.Now()
+	if _, err := flattenCFF(f.sfnt.Tables["CFF "], glyphs, false); !errors.Is(err, ErrCharStrings) {
+		t.Errorf("error %v, want ErrCharStrings", err)
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("took %v", d)
+	}
+	if _, err := flattenCFF(f.sfnt.Tables["CFF "], glyphs[:100], false); err != nil {
+		t.Errorf("100 glyphs: %v", err)
 	}
 }

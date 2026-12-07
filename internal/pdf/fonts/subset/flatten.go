@@ -21,9 +21,18 @@ const (
 	maxCharStringOps  = 65535
 	maxCharStringSize = 65535
 	maxFlattenedSize  = 16 << 20
+	// maxFlattenedOps bounds the operations run for all the glyphs of a
+	// subset, and maxStack the operands of one operator (the Type 2 limit).
+	maxFlattenedOps = 1 << 24
+	maxStack        = 48
 )
 
-var errCharString = errors.New("bad charstring")
+// ErrCharStrings is wrapped by the errors for CFF charstrings that cannot be
+// flattened: malformed, using arithmetic operators, or beyond the limits
+// above. Such fonts can still be subset with [Options.KeepCharStrings].
+var ErrCharStrings = fmt.Errorf("%w: charstrings that cannot be flattened", ErrUnsupported)
+
+var errCharString = ErrCharStrings
 
 // cffSubrs holds the subroutines the charstrings of a name-keyed CFF table
 // call.
@@ -90,14 +99,21 @@ type operand struct {
 // flattenCharString returns cs with its subroutine calls expanded and, without
 // hinting, its hints dropped.
 func flattenCharString(cs []byte, subrs cffSubrs, hinting bool) ([]byte, error) {
+	out, _, err := flattenCounting(cs, subrs, hinting)
+	return out, err
+}
+
+// flattenCounting is flattenCharString that also returns the number of
+// operations run.
+func flattenCounting(cs []byte, subrs cffSubrs, hinting bool) ([]byte, int, error) {
 	f := &flattener{subrs: subrs, hinting: hinting}
 	if err := f.run(cs, 0); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	if !f.done {
-		return nil, fmt.Errorf("%w: no endchar", errCharString)
+		return nil, 0, fmt.Errorf("%w: no endchar", errCharString)
 	}
-	return f.out, nil
+	return f.out, f.ops, nil
 }
 
 func (f *flattener) emit(b ...byte) error {
@@ -134,6 +150,9 @@ func (f *flattener) run(cs []byte, depth int) error {
 		}
 		b0 := int(cs[i])
 		if n, v, ok := charStringNumber(cs[i:]); ok {
+			if len(f.pending) == maxStack {
+				return fmt.Errorf("%w: more than %d operands", errCharString, maxStack)
+			}
 			f.pending = append(f.pending, operand{cs[i : i+n], v})
 			i += n
 			continue
@@ -205,7 +224,7 @@ func (f *flattener) run(cs []byte, depth int) error {
 			default:
 				// Arithmetic and storage operators compute operands the
 				// flattener cannot follow.
-				return fmt.Errorf("%w: operator 12 %d", ErrUnsupported, b1)
+				return fmt.Errorf("%w: operator 12 %d", errCharString, b1)
 			}
 		case 14: // endchar
 			if err := f.operator(false, args, 14); err != nil {
@@ -274,13 +293,17 @@ func flattenCFF(table []byte, glyphs []uint16, hinting bool) ([][]byte, error) {
 		return nil, err
 	}
 	out := make([][]byte, len(glyphs))
-	total := 0
+	total, totalOps := 0, 0
 	for i, g := range glyphs {
 		if int(g) >= len(l.items) {
 			return nil, errors.New("glyph outside the CharStrings INDEX")
 		}
-		if out[i], err = flattenCharString(l.items[g], subrs, hinting); err != nil {
+		var ops int
+		if out[i], ops, err = flattenCounting(l.items[g], subrs, hinting); err != nil {
 			return nil, fmt.Errorf("glyph %d: %w", g, err)
+		}
+		if totalOps += ops; totalOps > maxFlattenedOps {
+			return nil, fmt.Errorf("%w: more than %d operations", errCharString, maxFlattenedOps)
 		}
 		if total += len(out[i]); total > maxFlattenedSize {
 			return nil, fmt.Errorf("%w: flattened charstrings longer than %d bytes", errCharString, maxFlattenedSize)

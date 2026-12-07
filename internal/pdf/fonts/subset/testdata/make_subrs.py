@@ -2,7 +2,9 @@
 subsetter must bound: 'a' calls a subroutine that calls itself, 'b' nests
 calls deeper than the 10 levels charstrings allow, and 'c' fans out to a
 few million calls within that depth. 'd' is a large glyph within the
-limits of one glyph.
+limits of one glyph, 'e' computes with an arithmetic operator
+'f' flattens to more than 64 KiB and 'g'
+runs many operations that draw nothing.
 
 Run with fontTools: python make_subrs.py
 """
@@ -11,7 +13,7 @@ from fontTools.misc.psCharStrings import T2CharString
 from fontTools.cffLib import SubrsIndex, GlobalSubrsIndex
 
 BIAS = 107
-glyphs = ['.notdef', 'a', 'b', 'c', 'd']
+glyphs = ['.notdef', 'a', 'b', 'c', 'd', 'e', 'f', 'g']
 fb = FontBuilder(1000, isTTF=False)
 fb.font.recalcBBoxes = False
 fb.setupGlyphOrder(glyphs)
@@ -28,6 +30,10 @@ for i in range(8):  # fan .. fan+7, each calling the next eight times
 lsubrs.append([1, 0, 'rlineto', 'return'])
 big = len(lsubrs)  # about 7 KB of path, run three times by 'd'
 lsubrs.append([30000.5, 0, 'rlineto'] * 1000 + ['return'])
+quiet = len(lsubrs)
+for i in range(4):  # quiet .. quiet+3, each calling the next eight times
+    lsubrs.append([quiet + i + 1 - BIAS, 'callsubr'] * 8 + ['return'])
+lsubrs.append(['return'])
 
 cs = {
     '.notdef': [500, 'endchar'],
@@ -35,6 +41,12 @@ cs = {
     'b': [600, 0, 0, 'rmoveto', chain - BIAS, 'callsubr', 'endchar'],
     'c': [600, 0, 0, 'rmoveto', fan - BIAS, 'callsubr', 'endchar'],
     'd': [600, 0, 0, 'rmoveto'] + [big - BIAS, 'callsubr'] * 3 + ['endchar'],
+    # An arithmetic operator, which flattening does not follow.
+    'e': [600, 0, 0, 'rmoveto', 1, 2, 'add', 'drop', 300, 0, 'rlineto', 0, 300, 'rlineto', 'endchar'],
+    # Longer than one glyph may be once flattened.
+    'f': [600, 0, 0, 'rmoveto'] + [big - BIAS, 'callsubr'] * 10 + ['endchar'],
+    # About 14000 operations that draw nothing.
+    'g': [600, 0, 0, 'rmoveto', quiet - BIAS, 'callsubr', 'endchar'],
 }
 fb.setupCFF('Subrs', {'FullName': 'Subrs'}, {k: T2CharString(program=v) for k, v in cs.items()}, {})
 top = fb.font['CFF '].cff.topDictIndex[0]

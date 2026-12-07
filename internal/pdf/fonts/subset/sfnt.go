@@ -24,6 +24,10 @@ type Options struct {
 	// glyph instructions of TrueType fonts, and the stem hints and masks of
 	// CFF charstrings.
 	Hinting bool
+	// KeepCharStrings keeps the CFF charstrings as the subsetter writes
+	// them, with their subroutines and hints, instead of flattening them.
+	// It is for the fonts whose charstrings cannot be flattened.
+	KeepCharStrings bool
 	// Blank empties every outline, .notdef included. It is for fonts whose
 	// glyphs are drawn from images: the text stays in the document for
 	// selection and search, but shows nothing.
@@ -140,7 +144,8 @@ func (f *Font) Subset(glyphs []uint16, opts Options) ([]byte, error) {
 	// Flattening the charstrings first bounds the work done on the
 	// subroutines of a hostile font before the subsetter walks them.
 	var charStrings [][]byte
-	if f.sfnt.IsCFF && !opts.Blank {
+	flatten := f.sfnt.IsCFF && !opts.KeepCharStrings
+	if flatten && !opts.Blank {
 		var err error
 		if charStrings, err = flattenCFF(f.sfnt.Tables["CFF "], glyphs, opts.Hinting); err != nil {
 			return nil, fmt.Errorf("subsetting font: %w", err)
@@ -180,7 +185,7 @@ func (f *Font) Subset(glyphs []uint16, opts Options) ([]byte, error) {
 			return nil, fmt.Errorf("restoring .notdef: %w", err)
 		}
 	}
-	if sub.IsCFF {
+	if flatten {
 		if err := rewriteCFFSubset(tables, charStrings, glyphs, opts.Hinting); err != nil {
 			return nil, fmt.Errorf("rewriting charstrings: %w", err)
 		}

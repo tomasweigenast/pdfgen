@@ -6,33 +6,18 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/tomasweigenast/pdfgen"
 	"github.com/tomasweigenast/pdfgen/internal/testutil"
 )
 
-// fontPDF writes h as an uncompressed PDF file with the default user agent
-// stylesheet, as the command line does.
-func fontPDF(t testing.TB, source string, opts pdfgen.Options, o ...pdfgen.SourceOption) []byte {
-	t.Helper()
-	h, err := pdfgen.HTMLFromString(source, o...)
-	if err != nil {
-		t.Fatalf("open HTML: %v", err)
-	}
-	opts.UncompressedPDF = true
-	var out bytes.Buffer
-	if err := h.WritePDF(&out, opts); err != nil {
-		t.Fatalf("WritePDF: %v", err)
-	}
-	return out.Bytes()
-}
-
 var fontBFCharBlock = regexp.MustCompile(`(\d+) beginbfchar`)
 
 func TestFullFontsToUnicodeBlocks(t *testing.T) {
 	testutil.AssertNoLogs(t)
-	pdf := fontPDF(t, `test`, pdfgen.Options{FullFonts: true})
+	pdf := writeFakePDF(t, fakeHTML(t, `test`), pdfgen.Options{FullFonts: true})
 	matches := fontBFCharBlock.FindAllSubmatch(pdf, -1)
 	if len(matches) == 0 {
 		t.Fatal("no beginbfchar block in the PDF")
@@ -55,7 +40,8 @@ func TestEmbeddedFontNameKeepsTheFamily(t *testing.T) {
 
 var (
 	fontBFChar = regexp.MustCompile(`<([0-9a-f]{4})> <([0-9a-f]{4,})>`)
-	fontTJ     = regexp.MustCompile(`\[<([0-9a-f]+)>\]\s*TJ`)
+	fontTJ     = regexp.MustCompile(`\[([^\]]*)\]\s*TJ`)
+	fontHex    = regexp.MustCompile(`<([0-9a-f]+)>`)
 )
 
 func TestRightToLeftToUnicode(t *testing.T) {
@@ -77,12 +63,14 @@ func TestRightToLeftToUnicode(t *testing.T) {
 	if alef == "" || beh == "" {
 		t.Fatalf("ToUnicode maps no glyph to U+0627 (%q) or U+0628 (%q)", alef, beh)
 	}
-	tj := fontTJ.FindSubmatch(pdf)
-	if tj == nil {
-		t.Fatal("no TJ operator in the PDF")
+	var shown string
+	for _, tj := range fontTJ.FindAllSubmatch(pdf, -1) {
+		for _, hex := range fontHex.FindAllSubmatch(tj[1], -1) {
+			shown += string(hex[1])
+		}
 	}
 	// The text is drawn in visual order: beh on the left of alef.
-	if got, want := string(tj[1]), beh+alef; got != want {
+	if got, want := shown, beh+alef; got != want {
 		t.Errorf("TJ shows %s, want %s", got, want)
 	}
 }
@@ -134,10 +122,7 @@ func TestFontOptionsGrowTheFile(t *testing.T) {
 func TestDesubroutinizedCharstringsDrawTheSameGlyphs(t *testing.T) {
 	testutil.AssertNoLogs(t)
 	// The glyphs of this font declare hints and draw through subroutines.
-	base, err := filepath.Abs(filepath.Join("internal", "pdf", "fonts", "subset", "testdata", "page.html"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	base := filepath.Join("internal", "pdf", "fonts", "subset", "testdata") + string(filepath.Separator)
 	source := `<style>
 		@page { size: 60px 20px; margin: 0 }
 		@font-face { font-family: hinted; src: url(hinted.otf) }
@@ -158,5 +143,23 @@ func TestDesubroutinizedCharstringsDrawTheSameGlyphs(t *testing.T) {
 	blank := writePNG(t, fakeHTML(t, `<style>@page { size: 60px 20px; margin: 0 }</style>`), pdfgen.Options{}, 96)
 	if bytes.Equal(whole, blank) {
 		t.Error("the glyphs draw nothing")
+	}
+}
+
+func TestFontsThatCannotBeFlattenedAreStillEmbedded(t *testing.T) {
+	// Glyph f of this font is longer than a flattened glyph may be.
+	logs := testutil.CaptureLogs(t)
+	dir := filepath.Join("internal", "pdf", "fonts", "subset", "testdata") + string(filepath.Separator)
+	h := fakeHTML(t, `<style>
+		@font-face { font-family: subrs; src: url(subrs.otf) }
+		body { font-family: subrs }
+	</style>f`, pdfgen.WithBaseURL(dir))
+	pdf := writeFakePDF(t, h, pdfgen.Options{})
+	if !bytes.Contains(pdf, []byte("/FontFile3")) {
+		t.Error("the font is not embedded")
+	}
+	messages := logs.Messages()
+	if len(messages) != 1 || !strings.Contains(messages[0], "subrs") {
+		t.Errorf("logs: %q", messages)
 	}
 }
