@@ -102,14 +102,18 @@ var pdfVersionPattern = regexp.MustCompile(`^[1-9]\.[0-9]$`)
 
 // validateRender checks the options used when rendering.
 func (o *Options) validateRender() error {
-	switch {
-	case o.PDFVariant != "":
+	if o.PDFVariant != "" {
 		return notSupported("PDFVariant")
-	case o.PDFForms:
+	}
+
+	if o.PDFForms {
 		return notSupported("PDFForms")
-	case o.OutputIntent != "":
+	}
+
+	if o.OutputIntent != "" {
 		return notSupported("OutputIntent")
 	}
+
 	if o.DPI < 0 {
 		return fmt.Errorf("invalid DPI %d: must not be negative", o.DPI)
 	}
@@ -123,24 +127,38 @@ func (o *Options) validateRender() error {
 
 // validateWrite checks the options used when writing the file.
 func (o *Options) validateWrite() error {
-	switch {
-	case len(o.Attachments) > 0:
+	if len(o.Attachments) > 0 {
 		return notSupported("Attachments")
-	case len(o.AttachmentRelationships) > 0:
+	}
+
+	if len(o.AttachmentRelationships) > 0 {
 		return notSupported("AttachmentRelationships")
-	case o.PDFVariant != "":
+	}
+
+	if o.PDFVariant != "" {
 		return notSupported("PDFVariant")
-	case o.PDFForms:
+	}
+
+	if o.PDFForms {
 		return notSupported("PDFForms")
-	case o.PDFTags:
+	}
+
+	if o.PDFTags {
 		return notSupported("PDFTags")
-	case len(o.XMPMetadata) > 0:
+	}
+
+	if len(o.XMPMetadata) > 0 {
 		return notSupported("XMPMetadata")
-	case o.CustomMetadata:
+	}
+
+	if o.CustomMetadata {
 		return notSupported("CustomMetadata")
-	case o.OutputIntent != "":
+	}
+
+	if o.OutputIntent != "" {
 		return notSupported("OutputIntent")
 	}
+
 	if o.Zoom < 0 || math.IsNaN(o.Zoom) || math.IsInf(o.Zoom, 0) {
 		return fmt.Errorf("invalid zoom %g: must be a finite number, not negative", o.Zoom)
 	}
