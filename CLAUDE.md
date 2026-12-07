@@ -44,7 +44,7 @@ actionlint -shellcheck=''
 ```
 
 Use GoReleaser OSS v2.18.3 and Actionlint v1.7.12. CI additionally validates the
-Release Please schema and builds and smoke-tests the container. Reference actions by their version tags (for example `actions/checkout@v4`).
+Release Please schema and builds and smoke-tests the container. Reference actions by their version tags (for example `actions/checkout@v7`).
 
 ## Releases
 

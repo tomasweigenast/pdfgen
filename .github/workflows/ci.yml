@@ -20,11 +20,11 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref || github.sha }}
           persist-credentials: false
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       - run: go vet ./...
@@ -36,11 +36,11 @@ jobs:
     env:
       CGO_ENABLED: "0"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref || github.sha }}
           persist-credentials: false
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       - run: go build ./...
@@ -54,22 +54,22 @@ jobs:
         os: [ubuntu-24.04, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref || github.sha }}
           persist-credentials: false
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       - name: Cache APT packages (Linux)
         if: runner.os == 'Linux'
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/apt-archives
           key: apt-${{ matrix.os }}-${{ runner.arch }}-ghostscript-v1
       - name: Cache Homebrew downloads (macOS)
         if: runner.os == 'macOS'
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/homebrew-cache
           key: homebrew-${{ runner.os }}-${{ runner.arch }}-ghostscript-v1
@@ -82,6 +82,9 @@ jobs:
           sudo chmod -R a+rwx "$APT_ARCHIVES"
           sudo apt-get -o Dir::Cache::archives="$APT_ARCHIVES" update
           sudo apt-get -o Dir::Cache::archives="$APT_ARCHIVES" install -y ghostscript
+          # apt leaves a root-only lock file that the cache cannot archive.
+          sudo rm -rf "$APT_ARCHIVES/lock" "$APT_ARCHIVES/partial"
+          sudo chmod -R a+rX "$APT_ARCHIVES"
       - name: Install Ghostscript (macOS)
         if: runner.os == 'macOS'
         env:
@@ -91,7 +94,7 @@ jobs:
       # package uses AutoHotkey to advance through the installer's dialogs.
       - name: Cache Chocolatey downloads (Windows)
         if: runner.os == 'Windows'
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}\chocolatey-cache
           key: chocolatey-${{ runner.os }}-ghostscript.app-10.8.0-v1
@@ -162,20 +165,20 @@ jobs:
   packaging:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref || github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version: '1.27.1'
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
       # Cache package downloads, then rebuild the tools from their pinned versions.
       - name: Cache npm downloads
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.npm
           key: npm-${{ runner.os }}-node22-release-tools-v1
@@ -192,15 +195,15 @@ jobs:
           curl --fail --silent --show-error --location https://raw.githubusercontent.com/googleapis/release-please/v17.3.0/schemas/config.json -o "$RELEASE_TOOLS/schema.json"
           "$RELEASE_TOOLS/node_modules/.bin/ajv" validate -s "$RELEASE_TOOLS/schema.json" -d release-please-config.json -c ajv-formats --strict=false
           node .github/scripts/release-policy.test.cjs
-      - uses: goreleaser/goreleaser-action@v6
+      - uses: goreleaser/goreleaser-action@v7
         with:
           version: v2.18.3
           args: check
-      - uses: goreleaser/goreleaser-action@v6
+      - uses: goreleaser/goreleaser-action@v7
         with:
           version: v2.18.3
           args: release --snapshot --clean
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: snapshot-${{ inputs.ref || github.sha }}
@@ -211,19 +214,19 @@ jobs:
   container:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref || github.sha }}
           persist-credentials: false
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/build-push-action@v6
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
         with:
           context: .
           platforms: linux/amd64,linux/arm64
           outputs: type=oci,dest=${{ runner.temp }}/pdfgen.oci.tar
           cache-from: type=gha,scope=container
           cache-to: type=gha,mode=max,scope=container
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@v7
         with:
           context: .
           load: true
@@ -243,18 +246,25 @@ jobs:
       VERAPDF_VERSION: '1.30.4'
       VERAPDF_SHA256: 04415ef3f149526a3048b9889723e81320ddf013bd891bcc7f0f297f3eadcc23
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref || github.sha }}
           persist-credentials: false
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
+      - name: Restore veraPDF
+        id: verapdf-cache
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/verapdf
+          key: verapdf-${{ runner.os }}-${{ env.VERAPDF_VERSION }}-${{ env.VERAPDF_SHA256 }}
       - name: Install veraPDF
+        if: steps.verapdf-cache.outputs.cache-hit != 'true'
         env:
           DOWNLOAD_DIR: ${{ runner.temp }}/verapdf-download
           INSTALL_DIR: ${{ runner.temp }}/verapdf
@@ -285,7 +295,10 @@ jobs:
           </AutomatedInstallation>
           EOF
           java -jar "$DOWNLOAD_DIR/installer/verapdf-greenfield-$VERAPDF_VERSION/verapdf-izpack-installer-$VERAPDF_VERSION.jar" "$DOWNLOAD_DIR/auto-install.xml"
-          echo "$INSTALL_DIR" >> "$GITHUB_PATH"
+      - name: Add veraPDF to the path
+        env:
+          INSTALL_DIR: ${{ runner.temp }}/verapdf
+        run: echo "$INSTALL_DIR" >> "$GITHUB_PATH"
       - run: verapdf --version
       - name: Validate the PDF variants
         env:
