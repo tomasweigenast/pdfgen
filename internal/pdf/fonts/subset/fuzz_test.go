@@ -1,8 +1,11 @@
 package subset
 
 import (
+	"bytes"
 	"os"
 	"testing"
+
+	gtfont "github.com/go-text/typesetting/font"
 )
 
 func FuzzParseAndSubset(f *testing.F) {
@@ -13,7 +16,7 @@ func FuzzParseAndSubset(f *testing.F) {
 		}
 		f.Add(data)
 	}
-	for _, name := range []string{"hinted.otf", "subrs.otf"} {
+	for _, name := range []string{"hinted.otf", "subrs.otf", "cid.otf"} {
 		data, err := os.ReadFile("testdata/" + name)
 		if err != nil {
 			f.Fatalf("read font seed %q: %v", name, err)
@@ -34,5 +37,82 @@ func FuzzParseAndSubset(f *testing.F) {
 		}
 		font.Subset(glyphs, Options{})
 		font.Subset(glyphs, Options{Hinting: true, KeepNotdef: true})
+		font.Subset(glyphs, Options{KeepCharStrings: true, KeepNotdef: true})
+		font.Subset(glyphs, Options{Blank: true})
+		FullBlank(data, 0)
+		CIDs(data, 0)
+	})
+}
+
+func FuzzCIDKeyedCFF(f *testing.F) {
+	data, err := os.ReadFile("testdata/cid.otf")
+	if err != nil {
+		f.Fatal(err)
+	}
+	tables, _, err := readTables(data, 0)
+	if err != nil {
+		f.Fatal(err)
+	}
+	f.Add(tables["CFF "])
+	f.Fuzz(func(t *testing.T, table []byte) {
+		c, err := parseCIDCFF(table)
+		if err != nil {
+			return
+		}
+		glyphs := []uint16{0}
+		for g := len(c.charStrings) - 1; g > 0 && len(glyphs) < 8; g-- {
+			glyphs = append(glyphs, uint16(g))
+		}
+		for _, opts := range []Options{{}, {Hinting: true, KeepNotdef: true}, {KeepCharStrings: true, KeepNotdef: true}, {Blank: true}} {
+			out, err := c.subset(append(glyphs, 0), opts)
+			if err != nil {
+				continue
+			}
+			sub, err := parseCIDCFF(out)
+			if err != nil {
+				t.Fatalf("%+v: the subset does not parse: %v", opts, err)
+			}
+			if len(sub.charStrings) != len(glyphs)+1 {
+				t.Fatalf("%+v: %d glyphs, want %d", opts, len(sub.charStrings), len(glyphs)+1)
+			}
+		}
+	})
+}
+
+func FuzzInstance(f *testing.F) {
+	for _, name := range []string{"variable.ttf", "variable.otf"} {
+		data, err := os.ReadFile("testdata/" + name)
+		if err != nil {
+			f.Fatal(err)
+		}
+		f.Add(data, 700.0, 80.0)
+	}
+	f.Fuzz(func(t *testing.T, data []byte, wght, wdth float64) {
+		if len(data) > 2<<20 {
+			t.Skip()
+		}
+		coords := []Coord{{"wght", wght}, {"wdth", wdth}}
+		FullInstance(data, 0, coords)
+		font, err := ParseInstance(data, 0, coords)
+		if err != nil {
+			return
+		}
+		glyphs := []uint16{0}
+		for g := 1; g < font.NumGlyphs() && g < 8; g++ {
+			glyphs = append(glyphs, uint16(g))
+		}
+		out, err := font.Subset(glyphs, Options{KeepNotdef: true})
+		if err != nil {
+			return
+		}
+		// Tables the subset copies, such as cmap, may be as broken as
+		// in the source: only a source that parses must give a subset
+		// that does.
+		if _, err := gtfont.ParseTTF(bytes.NewReader(out)); err != nil {
+			if _, srcErr := gtfont.ParseTTF(bytes.NewReader(data)); srcErr == nil {
+				t.Fatalf("the subset of the instance does not parse: %v", err)
+			}
+		}
+		font.Subset(glyphs, Options{Hinting: true})
 	})
 }

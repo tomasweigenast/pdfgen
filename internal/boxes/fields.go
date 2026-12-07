@@ -8,7 +8,6 @@ import (
 	"github.com/tomasweigenast/pdfgen/internal/html"
 	"github.com/tomasweigenast/pdfgen/internal/images"
 	"github.com/tomasweigenast/pdfgen/internal/matrix"
-	"github.com/tomasweigenast/pdfgen/internal/pdf/writer"
 	"github.com/tomasweigenast/pdfgen/internal/units"
 	"github.com/tomasweigenast/pdfgen/internal/urls"
 )
@@ -161,9 +160,6 @@ type BoxFields struct {
 	// MissingLinkBox ties the boxes made from a box whose content has
 	// counters known only during pagination to the original box.
 	MissingLinkBox Box
-
-	LinkAnnotation   *writer.Dict
-	WidgetAnnotation *writer.Dict
 
 	// Flex holds the values of a flex item.
 	Flex FlexItemFields

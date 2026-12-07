@@ -34,6 +34,9 @@ type BuildOptions struct {
 func (r *Registry) Build(pdf *writer.PDF, o BuildOptions) (*writer.Dict, error) {
 	files := make(map[*Font]writer.Ref, len(r.fonts))
 	for _, f := range r.fonts {
+		if f.bitmap {
+			continue
+		}
 		data, err := f.fontFile(o)
 		if err != nil {
 			return nil, fmt.Errorf("embedding font %q: %w", f.Family, err)
@@ -50,19 +53,26 @@ func (r *Registry) Build(pdf *writer.PDF, o BuildOptions) (*writer.Dict, error) 
 
 	dict := writer.NewDict()
 	for _, f := range r.fonts {
-		dict.Set(writer.Name(f.Hash), pdf.Add(f.dictionary(pdf, files[f], r.full, o)))
+		if f.bitmap {
+			dict.Set(writer.Name(f.Hash), pdf.Add(f.bitmapDictionary(pdf, r.full || f.forms, o)))
+			continue
+		}
+		dict.Set(writer.Name(f.Hash), pdf.Add(f.dictionary(pdf, files[f], r.full || f.forms, o)))
 	}
 	return dict, nil
 }
 
 // fontFile returns the font program to embed.
 func (f *Font) fontFile(o BuildOptions) ([]byte, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
 	blank := f.Face.Color().Any()
 	if f.identity {
 		if blank {
 			return subset.FullBlank(f.Face.Raw, f.Face.Index)
 		}
-		return subset.Full(f.Face.Raw, f.Face.Index)
+		return f.wholeFont()
 	}
 	opts := subset.Options{KeepNotdef: len(f.missing) > 0, Hinting: o.Hinting, Blank: blank}
 	data, err := f.parsed.Subset(f.order, opts)
@@ -86,7 +96,7 @@ func (f *Font) tables(full bool) (widths map[uint16]float64, text map[uint16]str
 	widths = make(map[uint16]float64, f.glyphCount)
 	for gid := 0; gid < f.glyphCount; gid++ {
 		adv := float64(f.Face.GoText.HorizontalAdvance(gtfont.GID(gid)))
-		widths[uint16(gid)] = adv * 1000 / upem
+		widths[f.fullCID(uint16(gid))] = adv * 1000 / upem
 	}
 
 	// The first, lowest, code point of a glyph is the text it copies as.
@@ -99,7 +109,7 @@ func (f *Font) tables(full bool) (widths map[uint16]float64, text map[uint16]str
 	}
 	text = make(map[uint16]string, len(lowest))
 	for gid, r := range lowest {
-		text[gid] = string(r)
+		text[f.fullCID(gid)] = string(r)
 	}
 	return widths, text
 }

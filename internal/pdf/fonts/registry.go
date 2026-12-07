@@ -10,6 +10,8 @@ type Registry struct {
 	full  bool
 	fonts []*Font
 	byID  map[string]*Font
+	// whole holds the IDs of the faces that form fields use.
+	whole map[string]bool
 }
 
 // NewRegistry returns an empty registry. With full set, fonts are embedded
@@ -25,7 +27,8 @@ func (r *Registry) Add(face *textfonts.Face) *Font {
 	if f, ok := r.byID[face.ID]; ok {
 		return f
 	}
-	f := newFont(face, r.full)
+	f := newFont(face, r.full || r.whole[face.ID])
+	f.forms = r.whole[face.ID]
 	r.byID[face.ID] = f
 	r.fonts = append(r.fonts, f)
 	return f
@@ -33,3 +36,14 @@ func (r *Registry) Add(face *textfonts.Face) *Font {
 
 // Fonts returns the fonts in the order they were added.
 func (r *Registry) Fonts() []*Font { return r.fonts }
+
+// AddForForms marks face as used by form fields, which can show any of its
+// glyphs: its font is embedded whole, with the advance and the text of every
+// glyph. As the codes of a font cannot change once glyphs are shown, the face
+// must be marked before its font is first added.
+func (r *Registry) AddForForms(face *textfonts.Face) {
+	if r.whole == nil {
+		r.whole = map[string]bool{}
+	}
+	r.whole[face.ID] = true
+}

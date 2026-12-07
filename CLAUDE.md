@@ -36,7 +36,7 @@ For release changes also run:
 
 ```sh
 node --test .github/scripts/release.test.mjs
-# Install release-please@17.3.0 in a temporary npm prefix first:
+# Install release-please@17.6.0 in a temporary npm prefix first:
 RELEASE_TOOLS=/absolute/path/to/npm-prefix node .github/scripts/release-policy.test.cjs
 goreleaser check
 goreleaser release --snapshot --clean
@@ -44,7 +44,7 @@ actionlint -shellcheck=''
 ```
 
 Use GoReleaser OSS v2.18.3 and Actionlint v1.7.12. CI additionally validates the
-Release Please schema and builds and smoke-tests the container. Reference actions by their version tags (for example `actions/checkout@v4`).
+Release Please schema and builds and smoke-tests the container. Reference actions by their version tags (for example `actions/checkout@v7`).
 
 ## Releases
 

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"io"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -74,48 +75,6 @@ func TestOptionsCoverEveryDefaultOption(t *testing.T) {
 	sort.Strings(unmapped)
 	if len(unmapped) > 0 {
 		t.Errorf("fields without an option: %s", strings.Join(unmapped, ", "))
-	}
-}
-
-func TestOptionsOfLaterMilestonesAreRejected(t *testing.T) {
-	h := fromString(t, `<p>`)
-	doc, err := h.Render(pdfgen.Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	tests := []struct {
-		field string
-		opts  pdfgen.Options
-		// render tells whether rendering uses the option, besides writing.
-		render bool
-	}{
-		{"Attachments", pdfgen.Options{Attachments: []*pdfgen.Attachment{pdfgen.AttachmentFromString("data")}}, false},
-		{"AttachmentRelationships", pdfgen.Options{AttachmentRelationships: []string{"Data"}}, false},
-		{"PDFVariant", pdfgen.Options{PDFVariant: "pdf/a-3b"}, true},
-		{"PDFForms", pdfgen.Options{PDFForms: true}, true},
-		{"PDFTags", pdfgen.Options{PDFTags: true}, false},
-		{"XMPMetadata", pdfgen.Options{XMPMetadata: []string{"meta.xmp"}}, false},
-		{"CustomMetadata", pdfgen.Options{CustomMetadata: true}, false},
-		{"OutputIntent", pdfgen.Options{OutputIntent: "srgb"}, true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.field, func(t *testing.T) {
-			want := tt.field + " is not supported yet"
-			_, err := h.Render(tt.opts)
-			switch {
-			case tt.render && (err == nil || !strings.Contains(err.Error(), want)):
-				t.Errorf("Render error = %v, want %q", err, want)
-			case !tt.render && err != nil:
-				t.Errorf("Render error = %v, want none", err)
-			}
-			var out bytes.Buffer
-			if err := doc.WritePDF(&out, tt.opts); err == nil || !strings.Contains(err.Error(), want) {
-				t.Errorf("WritePDF error = %v, want %q", err, want)
-			}
-			if out.Len() != 0 {
-				t.Errorf("WritePDF wrote %d bytes before failing", out.Len())
-			}
-		})
 	}
 }
 
@@ -448,5 +407,32 @@ func TestAttachmentSources(t *testing.T) {
 
 	if _, err := pdfgen.AttachmentFromFile(filepath.Join(dir, "missing.txt")); err == nil {
 		t.Error("an attachment from a missing file was made")
+	}
+}
+
+func TestAttachmentsOptionEmbedsFiles(t *testing.T) {
+	h := fromString(t, `<p>`)
+	var out bytes.Buffer
+	err := h.WritePDF(&out, pdfgen.Options{
+		UncompressedPDF: true,
+		Attachments: []*pdfgen.Attachment{
+			pdfgen.AttachmentFromString("first file"),
+			pdfgen.AttachmentFromString("second file"),
+		},
+		AttachmentRelationships: []string{"Data"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(out.String(), "/Type /Filespec"); n != 2 {
+		t.Errorf("%d embedded files, want 2", n)
+	}
+}
+
+func TestNilAttachmentIsRejected(t *testing.T) {
+	h := fromString(t, `<p>`)
+	err := h.WritePDF(io.Discard, pdfgen.Options{Attachments: []*pdfgen.Attachment{nil}})
+	if err == nil || !strings.Contains(err.Error(), "nil attachment") {
+		t.Errorf("error = %v, want one about the nil attachment", err)
 	}
 }

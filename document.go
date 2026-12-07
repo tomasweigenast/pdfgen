@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 
 	"github.com/tomasweigenast/pdfgen/internal/html"
@@ -38,6 +39,14 @@ type Metadata struct {
 	// Created and Modified are W3C date-time strings.
 	Created  string
 	Modified string
+	// Custom maps the names of the other meta elements, lower-cased, to the
+	// content of the first element of each name.
+	Custom map[string]string
+	// XMPMetadata holds XML fragments to add to the XMP metadata packet,
+	// before those read from the files of Options.XMPMetadata. Rendering
+	// leaves it empty. Unlike the other fields, which only describe the
+	// source, it is read each time the document is written.
+	XMPMetadata [][]byte
 }
 
 func newDocument(doc *pdf.Document) *Document {
@@ -139,6 +148,7 @@ func metadataOf(m *html.Metadata) Metadata {
 		Keywords:    m.Keywords,
 		Created:     deref(m.Created),
 		Modified:    deref(m.Modified),
+		Custom:      maps.Clone(m.Custom),
 	}
 }
 
@@ -168,6 +178,7 @@ func (d *Document) WritePDF(w io.Writer, opts Options) error {
 		Variant:                 opts.PDFVariant,
 		Forms:                   opts.PDFForms,
 		Tags:                    opts.PDFTags,
+		XMP:                     d.Metadata.XMPMetadata,
 		XMPMetadata:             opts.XMPMetadata,
 		CustomMetadata:          opts.CustomMetadata,
 		OutputIntent:            opts.OutputIntent,

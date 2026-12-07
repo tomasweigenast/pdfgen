@@ -32,6 +32,8 @@ func (h *HTML) Render(opts Options) (*Document, error) {
 		Fetcher:      h.fetcher,
 		FontConfig:   fontConfig.config,
 		CounterStyle: opts.CounterStyle.registry(),
+
+		ColorProfiles: &cascade.ColorProfiles{},
 	}
 	logging.Progressf("Step 2 - Fetching and parsing CSS")
 	collector := targets.NewCollector()
@@ -39,6 +41,7 @@ func (h *HTML) Render(opts Options) (*Document, error) {
 		Environment:         env,
 		PresentationalHints: opts.PresentationalHints,
 		Targets:             collector,
+		Forms:               opts.PDFForms,
 	}
 	for _, css := range h.uaStylesheets {
 		sheet, err := css.stylesheet(env)
@@ -46,6 +49,10 @@ func (h *HTML) Render(opts Options) (*Document, error) {
 			return nil, fmt.Errorf("load user agent stylesheet: %w", err)
 		}
 		cascadeOpts.UAStylesheets = append(cascadeOpts.UAStylesheets, sheet)
+	}
+	if h.uaStylesheets != nil && opts.PDFForms {
+		// The styles of form controls follow replaced user agent styles too.
+		cascadeOpts.UAStylesheets = append(cascadeOpts.UAStylesheets, cascade.UAStylesheets(true)[1])
 	}
 	for _, css := range opts.Stylesheets {
 		sheet, err := css.stylesheet(env)
@@ -83,7 +90,9 @@ func (h *HTML) Render(opts Options) (*Document, error) {
 	if err != nil {
 		return nil, fmt.Errorf("lay out document: %w", err)
 	}
-	doc := newDocument(pdf.NewDocument(pages, h.doc.Metadata()))
+	pdfDoc := pdf.NewDocument(pages, h.doc.Metadata())
+	pdfDoc.ColorProfiles = env.ColorProfiles
+	doc := newDocument(pdfDoc)
 	doc.fetcher = h.fetcher
 	return doc, nil
 }

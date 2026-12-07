@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Annual Report</title>
+<meta name="author" content="pdfgen samples">
+<meta name="description" content="A report with tables, a chart, colour and an attached data file">
+<meta name="keywords" content="report, annual, figures">
+<meta name="dcterms.created" content="2026-01-15T09:00:00Z">
+<link rel="attachment" href="figures.csv" title="Quarterly figures">
+<style>
+  @color-profile --brand { src: url(../../resources/cmyk.icc); components: c, m, y, k; }
+  @page { size: A4; margin: 20mm; @top-left { content: "Annual Report"; font-size: 8pt; color: #666; } @bottom-center { content: counter(page); font-size: 9pt; } }
+  html { font-family: sans-serif; font-size: 10.5pt; line-height: 1.4; }
+  h1 { font-size: 24pt; color: color(--brand 0.9 0.4 0 0.2); margin: 0 0 6pt; }
+  h2 { font-size: 14pt; border-bottom: 1pt solid color(--brand 0.5 0 0.1 0.3); margin: 18pt 0 6pt; }
+  h3 { font-size: 11.5pt; margin: 12pt 0 4pt; }
+  table { border-collapse: collapse; width: 100%; margin: 8pt 0; }
+  caption { text-align: left; font-weight: bold; padding-bottom: 3pt; }
+  th, td { border: 0.5pt solid #888; padding: 3pt 6pt; text-align: right; }
+  th:first-child, td:first-child { text-align: left; }
+  thead th { background: #e8eef3; }
+  tfoot td { font-weight: bold; }
+  figure { margin: 10pt 0; text-align: center; }
+  figure img { width: 110mm; }
+  figcaption { font-size: 9pt; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Annual Report</h1>
+  <p>Summary of the year, with figures per quarter.</p>
+</header>
+
+<h2>Highlights</h2>
+<ul>
+  <li>Revenue grew every quarter.</li>
+  <li>Costs grew more slowly than revenue.</li>
+  <li>The raw numbers are attached to this document as <em>figures.csv</em>.</li>
+</ul>
+
+<h2>Figures</h2>
+<table>
+  <caption>Revenue and costs by quarter (thousands)</caption>
+  <thead><tr><th scope="col">Quarter</th><th scope="col">Revenue</th><th scope="col">Costs</th><th scope="col">Margin</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Q1</th><td>120</td><td>90</td><td>30</td></tr>
+    <tr><th scope="row">Q2</th><td>160</td><td>100</td><td>60</td></tr>
+    <tr><th scope="row">Q3</th><td>200</td><td>110</td><td>90</td></tr>
+    <tr><th scope="row">Q4</th><td>240</td><td>120</td><td>120</td></tr>
+  </tbody>
+  <tfoot><tr><td>Total</td><td>720</td><td>420</td><td>300</td></tr></tfoot>
+</table>
+
+<figure>
+  <img src="chart.svg" alt="Bar chart of revenue growing from the first to the fourth quarter">
+  <figcaption>Revenue by quarter.</figcaption>
+</figure>
+
+<h2>Outlook</h2>
+<h3>Priorities</h3>
+<ol>
+  <li>Keep costs flat.</li>
+  <li>Open a second location.
+    <ul><li>Survey sites.</li><li>Hire a manager.</li></ul>
+  </li>
+</ol>
+<p>More details are on <a href="https://example.com/report">the project page</a>; see also <a href="#figures-note">the note</a>.</p>
+<p id="figures-note" lang="fr">Les chiffres sont en milliers.</p>
+</body>
+</html>

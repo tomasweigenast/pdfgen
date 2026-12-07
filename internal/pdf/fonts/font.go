@@ -2,6 +2,8 @@ package fonts
 
 import (
 	"crypto/md5"
+	"errors"
+	"fmt"
 	"math"
 	"regexp"
 	"strings"
@@ -22,7 +24,8 @@ const maxCID = 1<<16 - 1
 // /Identity (ISO 32000-1 section 9.7.4.2).
 //
 // With full fonts, or when a font cannot be subset, the whole font is
-// embedded and the CID of a glyph is its glyph index.
+// embedded and the CID of a glyph is its glyph index or, for CID-keyed CFF
+// outlines, the CID its charset gives it.
 type Font struct {
 	// Face is the font data and the shaping face the layout used.
 	Face *textfonts.Face
@@ -45,6 +48,20 @@ type Font struct {
 	glyphCount int
 	parsed     *subset.Font // nil when the font cannot be subset
 	identity   bool
+	// coords is the instance of a variable font to embed; static is set
+	// when its variations cannot be read and the default instance is
+	// embedded instead.
+	coords []subset.Coord
+	static bool
+	forms  bool // the font is used by form fields
+	// fullCIDs and fullGlyphs map glyph indices to CIDs and back when a
+	// whole CID-keyed font whose CIDs are not its glyph indices is embedded.
+	fullCIDs   []uint16
+	fullGlyphs map[uint16]uint16
+	// err is why the font cannot be embedded.
+	err error
+
+	bitmap bool // glyphs are bitmaps, written as a Type 3 font
 
 	order []uint16          // CID -> glyph index, in subset mode
 	cids  map[uint16]uint16 // glyph index -> CID, in subset mode
@@ -106,17 +123,90 @@ func newFont(face *textfonts.Face, full bool) *Font {
 	if err == nil {
 		f.glyphCount = count
 	}
-	if !full {
-		f.parsed, err = subset.Parse(face.Raw, face.Index)
+	for _, v := range face.Variations {
+		f.coords = append(f.coords, subset.Coord{Tag: v.Tag.String(), Value: float64(v.Value)})
+	}
+	if hasBitmapOnly(face.Raw, face.Index) {
+		// Codes are glyph indices and nothing is embedded to subset.
+		f.bitmap, f.identity = true, true
+	} else if !full {
+		f.parsed, err = subset.ParseInstance(face.Raw, face.Index, f.coords)
+		if errors.Is(err, subset.ErrVariations) {
+			f.warnStatic(err)
+			f.parsed, err = subset.Parse(face.Raw, face.Index)
+		}
 		if err != nil {
 			logging.Warnf("Unable to subset %q, embedding the whole font: %v", f.Family, err)
 			f.identity = true
 		}
 	}
-	if len(face.Variations) > 0 {
-		logging.Warnf("Unable to instantiate %q variable font, embedding its default instance", f.Family)
+	if f.identity && face.IsCFF {
+		f.setFullCIDs()
 	}
 	return f
+}
+
+func (f *Font) warnStatic(err error) {
+	logging.Warnf("Unable to instantiate %q variable font, embedding its default instance: %v", f.Family, err)
+	f.static = true
+}
+
+// wholeFont returns the whole font program: the instance of a variable font,
+// or the font as it is.
+func (f *Font) wholeFont() ([]byte, error) {
+	if !f.static {
+		data, err := subset.FullInstance(f.Face.Raw, f.Face.Index, f.coords)
+		if err == nil {
+			return data, nil
+		}
+		// Data that cannot be read as a font is embedded as it is, as
+		// static fonts are.
+		if errors.Is(err, subset.ErrUnsupported) {
+			f.warnStatic(err)
+		}
+	}
+	return subset.Full(f.Face.Raw, f.Face.Index)
+}
+
+// setFullCIDs reads the CIDs of a whole CFF font, which a CIDFontType0 font
+// selects its glyphs by.
+func (f *Font) setFullCIDs() {
+	cids, err := subset.CIDs(f.Face.Raw, f.Face.Index)
+	if err != nil {
+		f.err = fmt.Errorf("reading the CIDs of %q: %w", f.Family, err)
+		return
+	}
+	identity := true
+	for gid, cid := range cids {
+		identity = identity && int(cid) == gid
+	}
+	if identity {
+		return
+	}
+	f.fullCIDs = cids
+	f.fullGlyphs = make(map[uint16]uint16, len(cids))
+	for gid, cid := range cids {
+		if _, ok := f.fullGlyphs[cid]; !ok {
+			f.fullGlyphs[cid] = uint16(gid)
+		}
+	}
+}
+
+// fullCID returns the code of glyph gid in a whole font.
+func (f *Font) fullCID(gid uint16) uint16 {
+	if f.fullCIDs != nil && int(gid) < len(f.fullCIDs) {
+		return f.fullCIDs[gid]
+	}
+	return gid
+}
+
+// fullCodes returns the number of codes of a whole font: those of its glyphs.
+func (f *Font) fullCodes() int {
+	n := f.glyphCount
+	for _, cid := range f.fullCIDs {
+		n = max(n, int(cid)+1)
+	}
+	return n
 }
 
 // BaseFont returns the PostScript name of the font as written in the PDF:
@@ -130,7 +220,7 @@ func (f *Font) IsCFF() bool { return f.Face.IsCFF }
 // first time a glyph is used. Code 0 is .notdef.
 func (f *Font) CID(gid uint16) uint16 {
 	if f.identity {
-		return gid
+		return f.fullCID(gid)
 	}
 	if cid, ok := f.cids[gid]; ok {
 		return cid
@@ -157,10 +247,14 @@ func (f *Font) MissingCID(r rune, width float64) uint16 {
 		case f.identity:
 			// A code beyond the glyphs of the font; the encoding CMap sends
 			// it to .notdef.
-			next := f.glyphCount + len(f.missing)
+			next := f.fullCodes() + len(f.missing)
 			if next > maxCID {
 				logging.Warnf("Too many glyphs missing from %q, expect text selection problems", f.Family)
 				next = maxCID
+				if next < f.fullCodes() {
+					// No code is free: .notdef itself stands in.
+					next = 0
+				}
 			}
 			cid = uint16(next)
 		case len(f.order) > maxCID:
@@ -201,6 +295,8 @@ func (f *Font) LogicalWidth(cid uint16, size float64) float64 {
 		if int(cid) < len(f.order) {
 			gid = f.order[cid]
 		}
+	} else if g, ok := f.fullGlyphs[cid]; ok {
+		gid = g
 	}
 	advance := f.Face.HB(textfonts.ToUnits(size)).GlyphHAdvance(gtfont.GID(gid))
 	w := math.RoundToEven(float64(advance) * 1000 / textfonts.UnitsPerPx / size)

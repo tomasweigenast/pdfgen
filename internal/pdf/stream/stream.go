@@ -27,6 +27,9 @@ type Options struct {
 	ColorProfiles map[string]bool
 	// Compress selects Flate for the stream data.
 	Compress bool
+	// Tags records the marked-content sequences of a tagged page; nil
+	// draws untagged content.
+	Tags *Tags
 }
 
 type colorState struct {
@@ -61,6 +64,7 @@ type Stream struct {
 	color, strokeColor *colorState
 	alpha, strokeAlpha string
 	font, oldFont      *fontState
+	byteCodes          bool // the font selected shows one byte per glyph
 	ctmStack           []matrix.Matrix
 	compress           bool
 
@@ -160,6 +164,7 @@ func (s *Stream) SetFontSize(font string, size float64) {
 		return
 	}
 	s.font = &fontState{font, size}
+	s.byteCodes = false
 	s.Content.SetFontSize(font, size)
 }
 
@@ -170,15 +175,27 @@ func (s *Stream) AddFont(face *textfonts.Face) *fonts.Font {
 }
 
 // SetFont selects font at size, in CSS pixels, unless already selected. The
-// resource is named after the font hash.
-func (s *Stream) SetFont(font *fonts.Font, size float64) { s.SetFontSize(font.Hash, size) }
+// resource is named after the font hash. Bitmap fonts are shown at size 1,
+// a unit per pixel of their glyphs.
+func (s *Stream) SetFont(font *fonts.Font, size float64) {
+	if font.Bitmap() {
+		size = 1
+	}
+	s.SetFontSize(font.Hash, size)
+	s.byteCodes = font.Bitmap()
+}
 
 // ShowGlyphs shows glyphs by CID with their adjustments (TJ). Nothing is
 // emitted for an empty list.
 func (s *Stream) ShowGlyphs(glyphs []fonts.TJElement) {
-	if len(glyphs) > 0 {
-		s.ShowText(fonts.TJ(glyphs))
+	if len(glyphs) == 0 {
+		return
 	}
+	if s.byteCodes {
+		s.ShowText(fonts.TJBytes(glyphs))
+		return
+	}
+	s.ShowText(fonts.TJ(glyphs))
 }
 
 // SetColor sets the fill or stroke color and the matching alpha.

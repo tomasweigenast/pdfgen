@@ -14,6 +14,13 @@ const (
 	cffOpCharStrings = 17
 	cffOpPrivate     = 18
 	cffOpSubrs       = 19
+	cffOpUniqueID    = 13
+	cffOpXUID        = 14
+	cffOpROS         = 1230
+	cffOpCIDCount    = 1234
+	cffOpUIDBase     = 1235
+	cffOpFDArray     = 1236
+	cffOpFDSelect    = 1237
 )
 
 // cffIndex parses the INDEX at off and returns its items and the offset
@@ -35,7 +42,7 @@ func cffIndex(b []byte, off int) ([][]byte, int, error) {
 	}
 	offsetsStart := off + 3
 	dataStart := offsetsStart + (count+1)*offSize - 1
-	if dataStart > len(b) {
+	if dataStart >= len(b) {
 		return nil, 0, errors.New("truncated INDEX")
 	}
 	at := func(i int) int {
@@ -169,31 +176,54 @@ type cffLayout struct {
 	items            [][]byte
 }
 
-func parseCFFLayout(b []byte) (*cffLayout, error) {
+// parseCFFHeader reads the header, Name INDEX, Top DICT INDEX, String INDEX
+// and Global Subrs INDEX of a CFF table into l.
+func parseCFFHeader(b []byte, l *cffLayout) error {
 	if len(b) < 4 {
-		return nil, errors.New("CFF table too short")
+		return errors.New("CFF table too short")
 	}
-	l := &cffLayout{charset: -1, private: -1}
 	_, off, err := cffIndex(b, int(b[2]))
 	if err != nil {
-		return nil, err
+		return err
 	}
 	l.topStart = off
 	tops, off, err := cffIndex(b, off)
 	if err != nil || len(tops) != 1 {
-		return nil, errors.New("bad Top DICT INDEX")
+		return errors.New("bad Top DICT INDEX")
 	}
 	l.topEnd = off
 	if _, off, err = cffIndex(b, off); err != nil { // strings
-		return nil, err
+		return err
 	}
 	l.stringsEnd = off
 	if _, l.gsubrEnd, err = cffIndex(b, off); err != nil {
+		return err
+	}
+	l.top, err = parseDict(tops[0])
+	return err
+}
+
+// isCIDKeyed reports whether a CFF table is CID-keyed: whether its Top DICT
+// starts with the ROS operator.
+func isCIDKeyed(b []byte) bool {
+	var l cffLayout
+	if err := parseCFFHeader(b, &l); err != nil {
+		return false
+	}
+	for _, e := range l.top {
+		if e.op == cffOpROS {
+			return true
+		}
+	}
+	return false
+}
+
+func parseCFFLayout(b []byte) (*cffLayout, error) {
+	l := &cffLayout{charset: -1, private: -1}
+	if err := parseCFFHeader(b, l); err != nil {
 		return nil, err
 	}
-	if l.top, err = parseDict(tops[0]); err != nil {
-		return nil, err
-	}
+	var err error
 	for _, e := range l.top {
 		switch {
 		case e.op == cffOpCharset && len(e.values) == 1 && e.values[0] > 2:
@@ -202,7 +232,7 @@ func parseCFFLayout(b []byte) (*cffLayout, error) {
 			l.charStrings = e.values[0]
 		case e.op == cffOpPrivate && len(e.values) == 2:
 			l.privateSize, l.private = e.values[0], e.values[1]
-		case e.op == 1230: // ROS: CID-keyed
+		case e.op == cffOpROS:
 			return nil, errors.New("CID-keyed CFF")
 		}
 	}

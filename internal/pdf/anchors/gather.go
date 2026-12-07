@@ -27,6 +27,22 @@ type Bookmark struct {
 	State string
 }
 
+// Form is a form of a page and the controls drawn on the page that belong
+// to it.
+type Form struct {
+	// Box is the innermost box of the form element around the controls; it
+	// is nil for the controls that are in no form.
+	Box      boxes.Box
+	Controls []Control
+}
+
+// Control is a form control of a page. Rect is the bounding box (x1, y1, x2,
+// y2) of its content box in CSS pixels from the top-left corner of the page.
+type Control struct {
+	Box  boxes.Box
+	Rect [4]float64
+}
+
 // Data is what a page offers to the document structures that point at
 // positions of the page.
 type Data struct {
@@ -34,18 +50,21 @@ type Data struct {
 	Anchors   map[string][4]float64
 	Links     []Link
 	Bookmarks []Bookmark
+	// Forms are the boxes of form elements in document order, after a first
+	// entry for the controls outside any form.
+	Forms []*Form
 }
 
 // Gather walks the box tree rooted at root, which should have its
-// transformation matrices set, and collects its anchors, links and
-// bookmarks. The first of several anchors of the same name wins.
+// transformation matrices set, and collects its anchors, links, bookmarks
+// and form controls. The first of several anchors of the same name wins.
 func Gather(root boxes.Box) Data {
-	d := Data{Anchors: map[string][4]float64{}}
-	d.gather(root, nil, nil)
+	d := Data{Anchors: map[string][4]float64{}, Forms: []*Form{{}}}
+	d.gather(root, nil, nil, d.Forms[0])
 	return d
 }
 
-func (d *Data) gather(box boxes.Box, parentMatrix *matrix.Matrix, parentLink *urls.Link) {
+func (d *Data) gather(box boxes.Box, parentMatrix *matrix.Matrix, parentLink *urls.Link, form *Form) {
 	if ph, ok := box.(*boxes.AbsolutePlaceholder); ok {
 		box = ph.Box
 	}
@@ -80,9 +99,22 @@ func (d *Data) gather(box boxes.Box, parentMatrix *matrix.Matrix, parentLink *ur
 	hasLink := link != nil && !isText && !isLine
 	_, taken := d.Anchors[name]
 	hasAnchor := name != "" && !taken
+	isInput := box.IsInput()
+	if box.IsForm() {
+		form = &Form{Box: box}
+		d.Forms = append(d.Forms, form)
+	}
 
-	if hasBookmark || hasLink || hasAnchor {
+	if hasBookmark || hasLink || hasAnchor || isInput {
 		hit := f.HitArea()
+		if isInput {
+			// Controls point at their content box, which their links and
+			// anchors use too.
+			hit.X, hit.Y, hit.Width, hit.Height = f.ContentBoxX(), f.ContentBoxY(), f.Width.V, f.Height.V
+			form.Controls = append(form.Controls, Control{
+				Box: box, Rect: rectangleAABB(m, hit.X, hit.Y, hit.Width, hit.Height),
+			})
+		}
 		if hasLink {
 			d.Links = append(d.Links, Link{
 				Kind:       link.Kind,
@@ -106,7 +138,7 @@ func (d *Data) gather(box boxes.Box, parentMatrix *matrix.Matrix, parentLink *ur
 	}
 
 	for _, child := range boxes.AllChildren(box) {
-		d.gather(child, m, link)
+		d.gather(child, m, link, form)
 	}
 }
 

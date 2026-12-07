@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Invitation to the Harbour Open Day</title>
+<meta name="author" content="Harbour Community Library">
+<meta name="description" content="A letter with a reply form">
+<style>
+  @page { size: A4; margin: 25mm 22mm; @bottom-right { content: "Page " counter(page) " of " counter(pages); font-size: 8pt; } }
+  html { font-family: sans-serif; font-size: 11pt; line-height: 1.45; }
+  .sender { text-align: right; margin-bottom: 18mm; }
+  .sender strong { font-size: 13pt; }
+  p { margin: 0 0 9pt; }
+  h1 { font-size: 15pt; margin: 14pt 0 10pt; }
+  h2 { font-size: 12pt; margin: 16pt 0 6pt; }
+  form { border: 1pt solid #888; padding: 8pt 12pt; margin-top: 12pt; }
+  label { display: block; margin: 6pt 0; }
+  input[type=text], select, textarea { display: inline-block; width: 70mm; }
+  textarea { height: 18mm; vertical-align: top; }
+  .quote { color: #444; font-style: italic; }
+</style>
+</head>
+<body>
+<div class="sender">
+  <strong>Harbour Community Library</strong><br>
+  12 Quay Street<br>
+  Portside
+</div>
+
+<p>Dear neighbour,</p>
+
+<h1>Invitation to the Harbour Open Day</h1>
+
+<p>We are delighted to invite you to the open day of the library, on the first
+Saturday of next month. The doors open at ten and close at four.</p>
+
+<h2>What to expect</h2>
+<ul>
+  <li>Guided tours of the reading rooms and the archive.</li>
+  <li>A book swap in the courtyard.</li>
+  <li>Story time for children, every hour.</li>
+</ul>
+
+<p class="quote">“A library is a place where the past and the future meet over a
+cup of tea.” <span lang="es">Una biblioteca es un lugar de encuentro.</span></p>
+
+<p>Please let us know whether you will come by returning the slip below, or on
+<a href="https://example.com/openday">our website</a>.</p>
+
+<p>Warm regards,<br>The library team</p>
+
+<form>
+  <h2>Reply slip</h2>
+  <label>Name <input type="text" name="name" value=""></label>
+  <label>Number of guests
+    <select name="guests"><option>1</option><option selected>2</option><option>3</option></select>
+  </label>
+  <label><input type="checkbox" name="tour" checked> I would like a guided tour</label>
+  <label><input type="radio" name="slot" value="am" checked> Morning
+         <input type="radio" name="slot" value="pm"> Afternoon</label>
+  <label>Comments <textarea name="comments"></textarea></label>
+</form>
+</body>
+</html>

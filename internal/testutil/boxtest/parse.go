@@ -28,6 +28,8 @@ type Options struct {
 	PresentationalHints bool
 	// Stylesheets are user stylesheets.
 	Stylesheets []string
+	// Forms adds the user agent stylesheet of form controls.
+	Forms bool
 }
 
 // Document is an HTML document with its computed styles and a builder for
@@ -36,6 +38,8 @@ type Document struct {
 	HTML     *html.Document
 	StyleFor *cascade.StyleFor
 	Builder  *boxes.Builder
+	// ColorProfiles are the profiles declared by @color-profile rules.
+	ColorProfiles *cascade.ColorProfiles
 }
 
 // NewDocument parses an HTML document and computes its styles, by default
@@ -55,6 +59,7 @@ func NewDocument(t testing.TB, source string, opts Options) *Document {
 	}
 
 	env := csstest.Environment()
+	env.ColorProfiles = &cascade.ColorProfiles{}
 	collector := targets.NewCollector()
 	cascadeOpts := cascade.Options{
 		Environment:         env,
@@ -63,7 +68,11 @@ func NewDocument(t testing.TB, source string, opts Options) *Document {
 	}
 	if !opts.DefaultUA {
 		cascadeOpts.UAStylesheets = []*cascade.Stylesheet{csstest.UAStylesheet(t, env)}
+		if opts.Forms {
+			cascadeOpts.UAStylesheets = append(cascadeOpts.UAStylesheets, cascade.UAStylesheets(true)[1])
+		}
 	}
+	cascadeOpts.Forms = opts.Forms
 	for _, css := range opts.Stylesheets {
 		cascadeOpts.UserStylesheets = append(cascadeOpts.UserStylesheets, cascade.ParseStylesheet(css, baseURL, env))
 	}
@@ -75,8 +84,9 @@ func NewDocument(t testing.TB, source string, opts Options) *Document {
 	fetcher := urls.NewDefaultFetcher()
 	getImage := images.NewGetter(context.Background(), fetcher, nil, images.Options{FontConfig: env.FontConfig})
 	return &Document{
-		HTML:     doc,
-		StyleFor: styleFor,
+		HTML:          doc,
+		StyleFor:      styleFor,
+		ColorProfiles: env.ColorProfiles,
 		Builder: &boxes.Builder{
 			StyleFor:     styleFor,
 			GetImage:     getImage,

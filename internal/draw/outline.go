@@ -25,10 +25,12 @@ func drawOutline(s *stream.Stream, box boxes.Box) {
 		}
 		widths := [4]float64{width, width, width, width}
 		for _, side := range borderSides {
-			s.PushState()
-			clipBorderSegment(s, outlineStyle, side, outer, widths, [4]boxes.Radius{})
-			drawRectBorder(s, outer, widths, outlineStyle, styledColors(outlineStyle, color, side))
-			s.PopState()
+			s.Artifact(func() {
+				s.PushState()
+				clipBorderSegment(s, outlineStyle, side, outer, widths, [4]boxes.Radius{})
+				drawRectBorder(s, outer, widths, outlineStyle, styledColors(outlineStyle, color, side))
+				s.PopState()
+			})
 		}
 	}
 

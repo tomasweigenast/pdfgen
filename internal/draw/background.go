@@ -33,14 +33,16 @@ func drawBackground(s *stream.Stream, bg *boxes.Background, clipBox bool, bleed 
 
 	if bg.Color.Alpha > 0 {
 		area := last.PaintingArea
-		s.PushState()
-		s.SetColor(bg.Color.Color, false)
-		s.Rectangle(area.X, area.Y, area.Width, area.Height)
-		s.Clip(false)
-		s.EndPath()
-		s.Rectangle(area.X, area.Y, area.Width, area.Height)
-		s.Fill(false)
-		s.PopState()
+		s.Artifact(func() {
+			s.PushState()
+			s.SetColor(bg.Color.Color, false)
+			s.Rectangle(area.X, area.Y, area.Width, area.Height)
+			s.Clip(false)
+			s.EndPath()
+			s.Rectangle(area.X, area.Y, area.Width, area.Height)
+			s.Fill(false)
+			s.PopState()
+		})
 	}
 
 	// The first layer is the closest to the viewer, so layers are painted
@@ -84,23 +86,25 @@ func drawBackgroundImage(s *stream.Stream, layer *boxes.BackgroundLayer, img ima
 	if repeatX == "no-repeat" && repeatY == "no-repeat" {
 		// A pattern is avoided when not needed: some viewers pixelate
 		// vector images drawn through patterns.
-		s.PushState()
-		if !layer.Unbounded {
-			s.Rectangle(paint.X, paint.Y, paint.Width, paint.Height)
-			s.Clip(false)
-			s.EndPath()
-		}
-		r := s.PageRectangle
-		group := s.AddGroup(r[0], r[1], r[2], r[3])
-		group.Transform(1, 0, 0, 1, posX+pos.X, posY+pos.Y)
-		group.PushState()
-		group.Rectangle(0, 0, imgW, imgH)
-		group.Clip(false)
-		group.EndPath()
-		img.Draw(group, imgW, imgH, rendering)
-		group.PopState()
-		s.DrawXObject(group.ID())
-		s.PopState()
+		s.Artifact(func() {
+			s.PushState()
+			if !layer.Unbounded {
+				s.Rectangle(paint.X, paint.Y, paint.Width, paint.Height)
+				s.Clip(false)
+				s.EndPath()
+			}
+			r := s.PageRectangle
+			group := s.AddGroup(r[0], r[1], r[2], r[3])
+			group.Transform(1, 0, 0, 1, posX+pos.X, posY+pos.Y)
+			group.PushState()
+			group.Rectangle(0, 0, imgW, imgH)
+			group.Clip(false)
+			group.EndPath()
+			img.Draw(group, imgW, imgH, rendering)
+			group.PopState()
+			s.DrawXObject(group.ID())
+			s.PopState()
+		})
 		return
 	}
 
@@ -111,19 +115,21 @@ func drawBackgroundImage(s *stream.Stream, layer *boxes.BackgroundLayer, img ima
 	pattern := s.AddPattern(0, 0, imgW, imgH, repeatW, repeatH, m)
 	group := pattern.AddGroup(0, 0, repeatW, repeatH)
 
-	s.PushState()
-	img.Draw(group, imgW, imgH, rendering)
-	pattern.DrawXObject(group.ID())
-	s.SetColorSpace("Pattern", false)
-	s.SetColorSpecial(pattern.ID(), false)
-	if layer.Unbounded {
-		r := s.PageRectangle
-		s.Rectangle(r[0], r[1], r[2], r[3])
-	} else {
-		s.Rectangle(paint.X, paint.Y, paint.Width, paint.Height)
-	}
-	s.Fill(false)
-	s.PopState()
+	s.Artifact(func() {
+		s.PushState()
+		img.Draw(group, imgW, imgH, rendering)
+		pattern.Artifact(func() { pattern.DrawXObject(group.ID()) })
+		s.SetColorSpace("Pattern", false)
+		s.SetColorSpecial(pattern.ID(), false)
+		if layer.Unbounded {
+			r := s.PageRectangle
+			s.Rectangle(r[0], r[1], r[2], r[3])
+		} else {
+			s.Rectangle(paint.X, paint.Y, paint.Width, paint.Height)
+		}
+		s.Fill(false)
+		s.PopState()
+	})
 }
 
 // repeatStep returns the distance between two tiles along one axis and the

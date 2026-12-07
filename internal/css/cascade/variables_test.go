@@ -162,10 +162,10 @@ func TestInternalTableStylesResetInapplicableSpacing(t *testing.T) {
 func TestColorProfileRulesWithoutSourcesAreIgnored(t *testing.T) {
 	logs := logging.StartCapture()
 	defer logs.Close()
-	profiles := map[string]*cascade.ColorProfile{}
+	profiles := &cascade.ColorProfiles{}
 	cascade.ParseStylesheet(`@color-profile invalid { src: url(profile.icc) } @color-profile --display { components: red green blue; rendering-intent: saturation; unknown: value }`, "https://example.com/style.css", &cascade.Environment{ColorProfiles: profiles})
-	if len(profiles) != 0 {
-		t.Fatalf("profiles = %v, want none without a valid source", profiles)
+	if profiles.Len() != 0 {
+		t.Fatalf("profiles = %v, want none without a valid source", profiles.Names())
 	}
 	lines := logs.Lines()
 	if len(lines) != 3 || !strings.Contains(strings.Join(lines, "\n"), "Invalid color profile name") || !strings.Contains(strings.Join(lines, "\n"), "descriptor not supported") || !strings.Contains(strings.Join(lines, "\n"), "No source for profile") {
