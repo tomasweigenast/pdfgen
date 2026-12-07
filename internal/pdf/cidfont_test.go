@@ -130,7 +130,9 @@ func TestCIDKeyedFontTextIsCopied(t *testing.T) {
 	if err := os.WriteFile(file, out, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	text, err := exec.Command(path, file, "-").CombinedOutput()
+	// Some builds, such as the Windows ones, default to Latin-1 and drop
+	// the CJK characters.
+	text, err := exec.Command(path, "-enc", "UTF-8", file, "-").CombinedOutput()
 	if err != nil {
 		t.Fatalf("pdftotext: %v\n%s", err, text)
 	}
