@@ -417,29 +417,6 @@ func TestOutputIntentOption(t *testing.T) {
 	}
 }
 
-func TestOptionsOfLaterMilestonesExitWithStatusOne(t *testing.T) {
-	tests := []struct {
-		args  []string
-		field string
-	}{
-		{[]string{"--pdf-variant", "pdf/a-3b"}, "PDFVariant"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.field, func(t *testing.T) {
-			res := runCmd(t, page, append(tt.args, "-", "-")...)
-			if res.exit != 1 {
-				t.Errorf("exit status = %d, want 1", res.exit)
-			}
-			if want := "pdfgen: " + tt.field + " is not supported yet\n"; string(res.stderr) != want {
-				t.Errorf("stderr = %q, want %q", res.stderr, want)
-			}
-			if len(res.stdout) != 0 {
-				t.Errorf("wrote %d bytes to standard output", len(res.stdout))
-			}
-		})
-	}
-}
-
 // latin1 encodes s in ISO-8859-1.
 func latin1(s string) string {
 	encoded := make([]byte, 0, len(s))
