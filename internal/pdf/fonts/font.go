@@ -47,6 +47,7 @@ type Font struct {
 	glyphCount int
 	parsed     *subset.Font // nil when the font cannot be subset
 	identity   bool
+	forms      bool // the font is used by form fields
 	// fullCIDs and fullGlyphs map glyph indices to CIDs and back when a
 	// whole CID-keyed font whose CIDs are not its glyph indices is embedded.
 	fullCIDs   []uint16
