@@ -16,6 +16,9 @@ type HTML struct {
 	doc       *html.Document
 	fetcher   Fetcher
 	mediaType string
+	// uaStylesheets replace the default user agent stylesheets when not
+	// nil. Only the tests set them.
+	uaStylesheets []*CSS
 }
 
 // HTMLFromString parses HTML held in a string. Relative references resolve

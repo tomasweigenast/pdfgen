@@ -39,6 +39,13 @@ func (h *HTML) Render(opts Options) (*Document, error) {
 		PresentationalHints: opts.PresentationalHints,
 		Targets:             collector,
 	}
+	for _, css := range h.uaStylesheets {
+		sheet, err := css.stylesheet(env)
+		if err != nil {
+			return nil, fmt.Errorf("load user agent stylesheet: %w", err)
+		}
+		cascadeOpts.UAStylesheets = append(cascadeOpts.UAStylesheets, sheet)
+	}
 	for _, css := range opts.Stylesheets {
 		sheet, err := css.stylesheet(env)
 		if err != nil {
