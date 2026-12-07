@@ -83,7 +83,10 @@ func NewGetter(ctx context.Context, fetcher urls.Fetcher, cache *Cache, opts Opt
 		env := SVGEnv{Context: ctx, Fetcher: fetcher, GetImage: getter, FontConfig: opts.FontConfig}
 		img, err := load(env, cache.store, url, forcedMIME, orientation, opts)
 		if err != nil {
-			if urls.IsFatal(err) {
+			// A failing store or fetch stops the rendering and is not
+			// cached: a later rendering may succeed.
+			var se *storeError
+			if urls.IsFatal(err) || errors.As(err, &se) {
 				return nil, err
 			}
 			logging.Errorf("Failed to load image at %s: %s", logging.Repr(url), err)
@@ -130,7 +133,7 @@ func load(env SVGEnv, store Store, url, forcedMIME string, orientation Orientati
 	raster, err := NewRaster(imageID(url, orientation, opts), data, orientation, opts)
 	if err == nil {
 		if err := raster.moveTo(store, localPath); err != nil {
-			return nil, err
+			return nil, &storeError{err}
 		}
 		return raster, nil
 	}
@@ -142,6 +145,12 @@ func load(env SVGEnv, store Store, url, forcedMIME string, orientation Orientati
 	}
 	return nil, err
 }
+
+// storeError reports that the bytes of an image could not be stored.
+type storeError struct{ err error }
+
+func (e *storeError) Error() string { return "store image data: " + e.err.Error() }
+func (e *storeError) Unwrap() error { return e.err }
 
 // SVGEnv is what an SVG image needs from the document that embeds it: the
 // fetcher for the resources it references, the getter for its images and

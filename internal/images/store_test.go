@@ -142,3 +142,32 @@ func TestDiskStoreConcurrentPuts(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestDiskStorePutAfterCloseFails(t *testing.T) {
+	s, err := NewDiskStore(filepath.Join(t.TempDir(), "c"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = s.Close()
+	if err := s.Put("a", []byte("1")); err == nil {
+		t.Error("Put after Close succeeded")
+	}
+}
+
+func TestDiskStoreKeepsWorkingAfterChdir(t *testing.T) {
+	base := t.TempDir()
+	t.Chdir(base)
+	s, err := NewDiskStore("cache")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = s.Put("a", []byte("1"))
+	t.Chdir(t.TempDir())
+	if got, err := s.Get("a"); err != nil || string(got) != "1" {
+		t.Errorf("Get after chdir = %q, %v", got, err)
+	}
+	_ = s.Close()
+	if _, err := os.Stat(filepath.Join(base, "cache")); !os.IsNotExist(err) {
+		t.Errorf("folder left after Close: %v", err)
+	}
+}

@@ -3,6 +3,7 @@ package images
 import (
 	"crypto/md5"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -60,9 +61,10 @@ func (s *memoryStore) Get(key string) ([]byte, error) {
 // DiskStore keeps the bytes in files of a folder, each named after the MD5
 // sum of its key in hexadecimal.
 type DiskStore struct {
-	dir   string
-	mu    sync.Mutex
-	paths map[string]struct{}
+	dir    string
+	mu     sync.Mutex
+	paths  map[string]struct{}
+	closed bool
 	// locks serialize the accesses to each file: Windows cannot replace a
 	// file that another goroutine has open.
 	locks sync.Map
@@ -75,6 +77,11 @@ func (s *DiskStore) lock(path string) *sync.RWMutex {
 
 // NewDiskStore returns a store writing in dir, which is created if needed.
 func NewDiskStore(dir string) (*DiskStore, error) {
+	// An absolute path keeps working after the working directory changes.
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, err
+	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}
@@ -93,6 +100,12 @@ func (s *DiskStore) Put(key string, data []byte) error {
 	l := s.lock(path)
 	l.Lock()
 	defer l.Unlock()
+	s.mu.Lock()
+	closed := s.closed
+	s.mu.Unlock()
+	if closed {
+		return errors.New("image cache is closed")
+	}
 	tmp, err := os.CreateTemp(s.dir, ".tmp-*")
 	if err != nil {
 		return err
@@ -109,8 +122,15 @@ func (s *DiskStore) Put(key string, data []byte) error {
 		return err
 	}
 	s.mu.Lock()
-	s.paths[path] = struct{}{}
+	closed = s.closed
+	if !closed {
+		s.paths[path] = struct{}{}
+	}
 	s.mu.Unlock()
+	if closed {
+		_ = os.Remove(path)
+		return errors.New("image cache is closed")
+	}
 	return nil
 }
 
@@ -124,14 +144,20 @@ func (s *DiskStore) Get(key string) ([]byte, error) {
 }
 
 // Close removes the files the store wrote, then the folder if it is left
-// empty. Errors are ignored, and Close can be called more than once.
+// empty. Errors are ignored, and Close can be called more than once. Later
+// calls to Put fail.
 func (s *DiskStore) Close() error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	for path := range s.paths {
+	s.closed = true
+	paths := s.paths
+	s.paths = make(map[string]struct{})
+	s.mu.Unlock()
+	for path := range paths {
+		l := s.lock(path)
+		l.Lock()
 		_ = os.Remove(path)
+		l.Unlock()
 	}
-	clear(s.paths)
 	_ = os.Remove(s.dir)
 	return nil
 }

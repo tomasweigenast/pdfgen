@@ -3,6 +3,7 @@ package images
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"sort"
@@ -173,5 +174,31 @@ func TestEmbeddingAgainReusesTheStoredStream(t *testing.T) {
 	}
 	if streams != 1 {
 		t.Errorf("the stream was stored %d times, want 1 (%v)", streams, store.keys())
+	}
+}
+
+// failingStore fails every Put while fail is set.
+type failingStore struct {
+	Store
+	fail bool
+}
+
+func (s *failingStore) Put(key string, data []byte) error {
+	if s.fail {
+		return errors.New("disk full")
+	}
+	return s.Store.Put(key, data)
+}
+
+func TestStoreFailureStopsTheRenderingAndIsNotCached(t *testing.T) {
+	f := &fakeFetcher{resources: map[string]fakeResource{"a.png": {"image/png", readResource(t, "pattern.png"), nil}}}
+	store := &failingStore{Store: NewMemoryStore(), fail: true}
+	get := NewGetter(context.Background(), f, NewCacheWithStore(store), Options{})
+	if img, err := get("a.png", "", OrientationFromImage); img != nil || err == nil {
+		t.Fatalf("get = %v, %v; want an error", img, err)
+	}
+	store.fail = false
+	if img, err := get("a.png", "", OrientationFromImage); img == nil || err != nil {
+		t.Errorf("get after the store recovered = %v, %v", img, err)
 	}
 }
