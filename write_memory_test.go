@@ -26,6 +26,8 @@ func heapPeakDuring(f func()) uint64 {
 		metrics.Read(sample)
 		return sample[0].Value.Uint64()
 	}
+	// Pooled objects survive one collection.
+	runtime.GC()
 	runtime.GC()
 	base := read()
 	var peak atomic.Uint64
