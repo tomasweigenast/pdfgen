@@ -57,6 +57,9 @@ func (r *Registry) Build(pdf *writer.PDF, o BuildOptions) (*writer.Dict, error) 
 
 // fontFile returns the font program to embed.
 func (f *Font) fontFile(o BuildOptions) ([]byte, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
 	blank := f.Face.Color().Any()
 	if f.identity {
 		if blank {
@@ -86,7 +89,7 @@ func (f *Font) tables(full bool) (widths map[uint16]float64, text map[uint16]str
 	widths = make(map[uint16]float64, f.glyphCount)
 	for gid := 0; gid < f.glyphCount; gid++ {
 		adv := float64(f.Face.GoText.HorizontalAdvance(gtfont.GID(gid)))
-		widths[uint16(gid)] = adv * 1000 / upem
+		widths[f.fullCID(uint16(gid))] = adv * 1000 / upem
 	}
 
 	// The first, lowest, code point of a glyph is the text it copies as.
@@ -99,7 +102,7 @@ func (f *Font) tables(full bool) (widths map[uint16]float64, text map[uint16]str
 	}
 	text = make(map[uint16]string, len(lowest))
 	for gid, r := range lowest {
-		text[gid] = string(r)
+		text[f.fullCID(gid)] = string(r)
 	}
 	return widths, text
 }
