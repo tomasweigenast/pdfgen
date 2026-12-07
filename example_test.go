@@ -99,6 +99,44 @@ func ExampleOptions() {
 }
 
 // Lay out documents once, then combine their pages and write the result.
+// Write an archival PDF/A-3b file with tagged content, form fields and the
+// data of the document attached.
+func ExampleOptions_pdfVariant() {
+	h, err := pdfgen.HTMLFromString(`<html lang="en">
+		<title>Order</title>
+		<h1>Order</h1>
+		<form><label>Name <input name="name"></label></form>`)
+	if err != nil {
+		log.Fatal(err)
+	}
+	data := pdfgen.AttachmentFromString(`{"order": 1}`)
+	data.Name = "order.json"
+	data.Relationship = "Data"
+	opts := pdfgen.Options{
+		PDFVariant:  "pdf/a-3b", // also sets the PDF version and an sRGB output intent
+		PDFTags:     true,       // structure tree for assistive technologies
+		PDFForms:    true,       // input elements become PDF form fields
+		Attachments: []*pdfgen.Attachment{data},
+
+		UncompressedPDF: true, // to find the entries below in the file
+	}
+	var buf bytes.Buffer
+	if err := h.WritePDF(&buf, opts); err != nil {
+		log.Fatal(err)
+	}
+	pdf := buf.Bytes()
+	fmt.Println(string(pdf[:8]))
+	for _, entry := range []string{"/StructTreeRoot", "/AcroForm", "/AFRelationship /Data", "/OutputIntents"} {
+		fmt.Println(entry, bytes.Contains(pdf, []byte(entry)))
+	}
+	// Output:
+	// %PDF-1.7
+	// /StructTreeRoot true
+	// /AcroForm true
+	// /AFRelationship /Data true
+	// /OutputIntents true
+}
+
 func ExampleDocument_Copy() {
 	var docs []*pdfgen.Document
 	for _, source := range []string{

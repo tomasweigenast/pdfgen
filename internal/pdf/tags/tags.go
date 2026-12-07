@@ -41,7 +41,7 @@ type Page struct {
 // Add builds the structure tree of file from the box trees of pages, which
 // were drawn as pages of file in the same order, and sets the catalog entries
 // of tagged PDF (ISO 32000-1 §14.7 and §14.8). The structure elements use the
-// standard namespace of PDF 2.0 unless pdfVersion is a 1.x version.
+// standard namespace of PDF 2.0 when pdfVersion is 2.0 or later.
 //
 // Every marked-content sequence and every annotation of the boxes gets an
 // entry in the parent tree: the sequences under the index of their page, the
@@ -61,8 +61,9 @@ func Add(file *writer.PDF, pages []Page, pdfVersion string) {
 	root.Set("K", writer.Array{document.ref})
 	file.Catalog().Set("StructTreeRoot", rootRef)
 
-	// Any version but 1.x, the default one included, gets the namespace.
-	if pdfVersion == "" || pdfVersion >= "2.0" {
+	// Versions are validated as one digit, a dot and one digit, and empty
+	// means 1.7.
+	if pdfVersion >= "2.0" {
 		namespace := file.Add(writer.NewDict(
 			"Type", writer.Name("Namespace"),
 			"NS", writer.Text(standardNamespace),
@@ -471,30 +472,35 @@ func (b *builder) linkHeaders(table *element, children []boxes.Box) {
 	collect(children)
 
 	// walk calls fn with the index of the row and of the column of each cell
-	// of the rows. Columns covered by a cell spanning rows from a previous
-	// row are skipped, as far as one column per cell.
-	walk := func(fn func(i, j int, cell boxes.Box)) {
-		covered := map[int]int{}
+	// of the rows, with the number of rows and columns it spans, at most
+	// to the last row. A cell takes the first column of its row that no
+	// cell of a previous row spans.
+	walk := func(fn func(i, j, rowspan, colspan int, cell boxes.Box)) {
+		// busyUntil maps a column to the first row that the cells spanning
+		// rows above leave free in it.
+		busyUntil := map[int]int{}
 		for i, row := range rows {
 			j := 0
 			for _, cell := range boxes.ChildrenOf(row) {
-				fn(i, j, cell)
-				colspan, rowspan := spans(cell)
-				for range colspan {
-					covered[j] = rowspan - 1
+				for busyUntil[j] > i {
 					j++
 				}
-				if covered[j] != 0 {
+				colspan, rowspan := spans(cell)
+				colspan, rowspan = max(colspan, 1), min(max(rowspan, 1), len(rows)-i)
+				fn(i, j, rowspan, colspan, cell)
+				for range colspan {
+					busyUntil[j] = i + rowspan
 					j++
-					covered[j]--
 				}
 			}
 		}
 	}
 
+	// Headers with scope=row head the cells of every row they span, the
+	// others the cells of every column they span.
 	columnHeaders := map[int][]writer.Object{}
 	rowHeaders := map[int][]writer.Object{}
-	walk(func(i, j int, cell boxes.Box) {
+	walk(func(i, j, rowspan, colspan int, cell boxes.Box) {
 		f := cell.Base()
 		mark := b.cells[f]
 		if f.Element == nil || f.ElementTag != "th" || mark == nil {
@@ -503,18 +509,21 @@ func (b *builder) linkHeaders(table *element, children []boxes.Box) {
 		key := writer.Text(strconv.Itoa(table.ref.Num) + "-" + strconv.Itoa(i) + "-" + strconv.Itoa(j))
 		mark.Set("ID", key)
 		if f.Element.Get("scope") == "row" {
-			rowHeaders[i] = append(rowHeaders[i], key)
+			for span := range rowspan {
+				rowHeaders[i+span] = append(rowHeaders[i+span], key)
+			}
 		} else {
-			columnHeaders[j] = append(columnHeaders[j], key)
+			for span := range colspan {
+				columnHeaders[j+span] = append(columnHeaders[j+span], key)
+			}
 		}
 	})
-	walk(func(i, j int, cell boxes.Box) {
+	walk(func(i, j, rowspan, colspan int, cell boxes.Box) {
 		f := cell.Base()
 		mark := b.cells[f]
 		if f.Element == nil || f.ElementTag != "td" || mark == nil {
 			return
 		}
-		colspan, rowspan := spans(cell)
 		headers := writer.Array{}
 		for span := range rowspan {
 			headers = append(headers, rowHeaders[i+span]...)

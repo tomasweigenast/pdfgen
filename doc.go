@@ -24,6 +24,17 @@
 // [Finisher] can change the PDF file before it is written, with the objects
 // of package [github.com/tomasweigenast/pdfgen/pdfwriter].
 //
+// # PDF standards
+//
+// [Options.PDFVariant] writes files for PDF/A (archiving), PDF/UA
+// (accessibility) and PDF/X (printing). [Options.PDFTags] tags the content
+// for assistive technologies, [Options.PDFForms] turns HTML form controls
+// into PDF form fields, and [Options.Attachments] embeds files, as
+// <link rel=attachment> and <a rel=attachment> elements do. Color profiles
+// declared with @color-profile are embedded, [Options.OutputIntent] chooses
+// the output intent, and [Options.XMPMetadata] adds XML to the XMP metadata
+// of the variants.
+//
 // # Resources
 //
 // Stylesheets, images and fonts are fetched by a [Fetcher]: a
