@@ -133,6 +133,9 @@ func TestVeraPDF(t *testing.T) {
 		t.Run(f.variant, func(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
+			// files maps the names of the files to their documents: veraPDF
+			// may report the paths it is given in another form, such as with
+			// symbolic links resolved.
 			files := map[string]string{}
 			var args []string
 			for i, doc := range sources {
@@ -146,7 +149,7 @@ func TestVeraPDF(t *testing.T) {
 				if err := os.WriteFile(path, out.Bytes(), 0o644); err != nil {
 					t.Fatal(err)
 				}
-				files[path] = docs[i]
+				files[name] = docs[i]
 				args = append(args, path)
 			}
 
@@ -166,11 +169,16 @@ func TestVeraPDF(t *testing.T) {
 			}
 
 			for _, job := range report.Jobs {
-				if job.Report == nil {
-					t.Errorf("%s: veraPDF could not validate the file", files[job.Name])
+				name := filepath.Base(job.Name)
+				doc, ok := files[name]
+				if !ok {
+					t.Errorf("veraPDF reported an unknown file %s", job.Name)
 					continue
 				}
-				doc := files[job.Name]
+				if job.Report == nil {
+					t.Errorf("%s: veraPDF could not validate the file", doc)
+					continue
+				}
 				known := knownFailures[filepath.ToSlash(doc)][f.flavour]
 				broken := map[string]bool{}
 				var unexpected []string
@@ -187,7 +195,7 @@ func TestVeraPDF(t *testing.T) {
 				if len(unexpected) > 0 {
 					sort.Strings(unexpected)
 					t.Errorf("%s breaks %s:\n%s", doc, f.variant, strings.Join(slices.Compact(unexpected), "\n"))
-					keepFailedFile(t, job.Name, f.flavour)
+					keepFailedFile(t, filepath.Join(dir, name), f.flavour)
 				}
 				for id := range known {
 					if !broken[id] {
@@ -203,14 +211,18 @@ func TestVeraPDF(t *testing.T) {
 func keepFailedFile(t *testing.T, path, flavour string) {
 	data, err := os.ReadFile(path)
 	if err != nil {
+		t.Logf("cannot keep the file: %v", err)
 		return
 	}
 	dir := filepath.Join("testdata", "results", "verapdf")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Logf("cannot keep the file: %v", err)
 		return
 	}
-	name := strings.TrimSuffix(filepath.Base(path), ".pdf") + "-" + flavour + ".pdf"
-	if err := os.WriteFile(filepath.Join(dir, name), data, 0o644); err == nil {
-		t.Logf("kept %s", filepath.Join(dir, name))
+	kept := filepath.Join(dir, strings.TrimSuffix(filepath.Base(path), ".pdf")+"-"+flavour+".pdf")
+	if err := os.WriteFile(kept, data, 0o644); err != nil {
+		t.Logf("cannot keep the file: %v", err)
+		return
 	}
+	t.Logf("kept %s", kept)
 }
