@@ -2,8 +2,14 @@ package pdfgen_test
 
 import (
 	"bytes"
+	"fmt"
+	"image"
+	"image/png"
+	"io"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"sync"
 	"testing"
 
@@ -208,5 +214,68 @@ func TestConcurrentRendersShareACache(t *testing.T) {
 			}
 			wg.Wait()
 		})
+	}
+}
+
+// cacheHeapAfterRender renders count noisy size×size PNG images with opts
+// and returns how much the heap grew until the document is written.
+func cacheHeapAfterRender(t *testing.T, dir string, count, size int, opts pdfgen.Options) uint64 {
+	t.Helper()
+	var page strings.Builder
+	for i := range count {
+		path := filepath.Join(dir, fmt.Sprintf("%d.png", i))
+		if _, err := os.Stat(path); err != nil {
+			img := image.NewRGBA(image.Rect(0, 0, size, size))
+			for j := range img.Pix {
+				img.Pix[j] = byte(j*7 + j/size*13 + i)
+				if j%4 == 3 {
+					img.Pix[j] = 255
+				}
+			}
+			var buf bytes.Buffer
+			if err := (&png.Encoder{CompressionLevel: png.BestSpeed}).Encode(&buf, img); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, buf.Bytes(), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		fmt.Fprintf(&page, `<img src="%d.png" style="width: 2cm">`, i)
+	}
+	h, err := pdfgen.HTMLFromString(page.String(), pdfgen.WithBaseURL(filepath.Join(dir, "page.html")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	doc, err := h.Render(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtime.GC()
+	runtime.ReadMemStats(&after)
+	if err := doc.WritePDF(io.Discard, opts); err != nil {
+		t.Fatal(err)
+	}
+	if after.HeapInuse < before.HeapInuse {
+		return 0
+	}
+	return after.HeapInuse - before.HeapInuse
+}
+
+func TestDiskCacheKeepsImageBytesOffTheHeap(t *testing.T) {
+	const count, size = 8, 1000
+	const pixels = count * size * size * 3
+	dir := t.TempDir()
+	memory := cacheHeapAfterRender(t, dir, count, size, pdfgen.Options{Cache: pdfgen.NewCache()})
+	cache, _ := cacheDisk(t)
+	disk := cacheHeapAfterRender(t, dir, count, size, pdfgen.Options{Cache: cache})
+	t.Logf("heap growth for %d MB of pixels: %d MB in memory, %d MB with a disk cache", pixels>>20, memory>>20, disk>>20)
+	if memory < pixels {
+		t.Fatalf("the memory cache holds %d bytes, less than the %d bytes of pixels", memory, pixels)
+	}
+	if disk > pixels/4 {
+		t.Errorf("the heap grew by %d bytes with a disk cache, want at most %d", disk, pixels/4)
 	}
 }
