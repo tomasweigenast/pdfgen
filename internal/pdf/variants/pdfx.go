@@ -114,6 +114,7 @@ func offset(t time.Time, sep string) string {
 // uuid returns a random UUID (RFC 9562 §5.4).
 func uuid() string {
 	var b [16]byte
+	// crypto/rand.Read never fails (it crashes the program instead).
 	_, _ = rand.Read(b[:])
 	b[6] = b[6]&0x0f | 0x40
 	b[8] = b[8]&0x3f | 0x80

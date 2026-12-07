@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/xml"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -49,27 +50,30 @@ const (
 	noAttachment       = "PDF/A-4f requires embedded files, and the document has none"
 )
 
-// knownFailures lists, by veraPDF flavour, the rules that the files are
-// known to break, as "clause-test", with the reason.
-var knownFailures = map[string]map[string]string{
-	"1a": {"6.2.4-3": interpolatedImages, "6.8.3.4-1": unmappedTableParts},
-	"1b": {"6.2.4-3": interpolatedImages},
-	"2a": {"6.2.8-3": interpolatedImages},
-	"2b": {"6.2.8-3": interpolatedImages},
-	"2u": {"6.2.8-3": interpolatedImages},
-	"3a": {"6.2.8-3": interpolatedImages},
-	"3b": {"6.2.8-3": interpolatedImages},
-	"3u": {"6.2.8-3": interpolatedImages},
-	"4": {
-		"6.2.7.1-3": interpolatedImages,
-		"6.7.3-3":   "the identification of PDF/A-4u has the conformance U, which PDF/A-4 does not define",
-	},
-	"4e": {"6.2.7.1-3": interpolatedImages},
-	"4f": {"6.2.7.1-3": interpolatedImages, "6.9-5": noAttachment},
-	"ua2": {
-		"8.2.5.25-1":               "lists with labels have no ListNumbering attribute",
-		"Table 5. Document-Span-1": "the text of anonymous blocks is a Span child of the Document",
-		"8.8-1":                    "internal links point to named destinations, not to structure destinations",
+// knownFailures lists, by document and veraPDF flavour, the rules that the
+// files are known to break, as "clause-test", with the reason. A rule listed
+// here that the file does not break is reported too, to keep the list exact.
+var knownFailures = map[string]map[string]map[string]string{
+	"testdata/verapdf/document.html": {
+		"1a": {"6.2.4-3": interpolatedImages, "6.8.3.4-1": unmappedTableParts},
+		"1b": {"6.2.4-3": interpolatedImages},
+		"2a": {"6.2.8-3": interpolatedImages},
+		"2b": {"6.2.8-3": interpolatedImages},
+		"2u": {"6.2.8-3": interpolatedImages},
+		"3a": {"6.2.8-3": interpolatedImages},
+		"3b": {"6.2.8-3": interpolatedImages},
+		"3u": {"6.2.8-3": interpolatedImages},
+		"4": {
+			"6.2.7.1-3": interpolatedImages,
+			"6.7.3-3":   "the identification of PDF/A-4u has the conformance U, which PDF/A-4 does not define",
+		},
+		"4e": {"6.2.7.1-3": interpolatedImages},
+		"4f": {"6.2.7.1-3": interpolatedImages, "6.9-5": noAttachment},
+		"ua2": {
+			"8.2.5.25-1":               "lists with labels have no ListNumbering attribute",
+			"Table 5. Document-Span-1": "the text of anonymous blocks is a Span child of the Document",
+			"8.8-1":                    "internal links point to named destinations, not to structure destinations",
+		},
 	},
 }
 
@@ -136,7 +140,9 @@ func TestVeraPDF(t *testing.T) {
 				if err := doc.WritePDF(&out, pdfgen.Options{PDFVariant: f.variant}); err != nil {
 					t.Fatalf("%s: %v", docs[i], err)
 				}
-				path := filepath.Join(dir, strings.TrimSuffix(filepath.Base(docs[i]), ".html")+".pdf")
+				// Documents of different folders may share their name.
+				name := fmt.Sprintf("%03d-%s.pdf", i, strings.TrimSuffix(filepath.Base(docs[i]), ".html"))
+				path := filepath.Join(dir, name)
 				if err := os.WriteFile(path, out.Bytes(), 0o644); err != nil {
 					t.Fatal(err)
 				}
@@ -164,17 +170,29 @@ func TestVeraPDF(t *testing.T) {
 					t.Errorf("%s: veraPDF could not validate the file", files[job.Name])
 					continue
 				}
+				doc := files[job.Name]
+				known := knownFailures[filepath.ToSlash(doc)][f.flavour]
+				broken := map[string]bool{}
 				var unexpected []string
 				for _, rule := range job.Report.Rules {
 					id := rule.Clause + "-" + rule.Test
-					if _, known := knownFailures[f.flavour][id]; rule.Status == "failed" && !known {
+					if rule.Status != "failed" {
+						continue
+					}
+					broken[id] = true
+					if _, ok := known[id]; !ok {
 						unexpected = append(unexpected, id+": "+rule.Description)
 					}
 				}
 				if len(unexpected) > 0 {
 					sort.Strings(unexpected)
-					t.Errorf("%s breaks %s:\n%s", files[job.Name], f.variant, strings.Join(slices.Compact(unexpected), "\n"))
+					t.Errorf("%s breaks %s:\n%s", doc, f.variant, strings.Join(slices.Compact(unexpected), "\n"))
 					keepFailedFile(t, job.Name, f.flavour)
+				}
+				for id := range known {
+					if !broken[id] {
+						t.Errorf("%s no longer breaks rule %s of %s: remove it from the known failures", doc, id, f.variant)
+					}
 				}
 			}
 		})

@@ -23,7 +23,8 @@ type Properties struct {
 	// PDFVersion is the version the variant requires, used when none is
 	// given.
 	PDFVersion string
-	// Identifier asks for a file identifier when none is given.
+	// Identifier tells that the variant requires a file identifier, which
+	// every file has.
 	Identifier bool
 	// OutputIntent is the output intent the variant requires, used when
 	// none is given.
