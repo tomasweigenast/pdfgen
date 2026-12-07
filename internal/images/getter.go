@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"sync"
 
 	"github.com/tomasweigenast/pdfgen/internal/logging"
@@ -23,17 +25,35 @@ type Getter func(url, forcedMIME string, orientation Orientation) (Image, error)
 type cacheKey struct {
 	url         string
 	orientation Orientation
+	variant     variant
 }
 
-// Cache remembers loaded images, and the failures to load them, by URL and
-// orientation. The zero value is not usable; call NewCache.
+// variant is the part of Options that changes how an image is stored.
+type variant struct {
+	optimize bool
+	quality  int
+	dpi      int
+}
+
+func (o Options) variant() variant { return variant{o.OptimizeImages, o.JPEGQuality, o.DPI} }
+
+// Cache remembers loaded images, and the failures to load them, by URL,
+// orientation and image options. The bytes of raster images are kept in a
+// Store until they are written. The zero value is not usable; call NewCache
+// or NewCacheWithStore.
 type Cache struct {
 	mu     sync.Mutex
 	images map[cacheKey]Image
+	store  Store
 }
 
-// NewCache returns an empty cache.
-func NewCache() *Cache { return &Cache{images: make(map[cacheKey]Image)} }
+// NewCache returns an empty cache keeping the image bytes in memory.
+func NewCache() *Cache { return NewCacheWithStore(NewMemoryStore()) }
+
+// NewCacheWithStore returns an empty cache keeping the image bytes in store.
+func NewCacheWithStore(store Store) *Cache {
+	return &Cache{images: make(map[cacheKey]Image), store: store}
+}
 
 func (c *Cache) get(k cacheKey) (Image, bool) {
 	c.mu.Lock()
@@ -56,14 +76,17 @@ func NewGetter(ctx context.Context, fetcher urls.Fetcher, cache *Cache, opts Opt
 	}
 	var getter Getter
 	getter = func(url, forcedMIME string, orientation Orientation) (Image, error) {
-		key := cacheKey{url, orientation}
+		key := cacheKey{url, orientation, opts.variant()}
 		if img, ok := cache.get(key); ok {
 			return img, nil
 		}
 		env := SVGEnv{Context: ctx, Fetcher: fetcher, GetImage: getter, FontConfig: opts.FontConfig}
-		img, err := load(env, url, forcedMIME, orientation, opts)
+		img, err := load(env, cache.store, url, forcedMIME, orientation, opts)
 		if err != nil {
-			if urls.IsFatal(err) {
+			// A failing store or fetch stops the rendering and is not
+			// cached: a later rendering may succeed.
+			var se *storeError
+			if urls.IsFatal(err) || errors.As(err, &se) {
 				return nil, err
 			}
 			logging.Errorf("Failed to load image at %s: %s", logging.Repr(url), err)
@@ -75,12 +98,20 @@ func NewGetter(ctx context.Context, fetcher urls.Fetcher, cache *Cache, opts Opt
 	return getter
 }
 
-func load(env SVGEnv, url, forcedMIME string, orientation Orientation, opts Options) (Image, error) {
+func load(env SVGEnv, store Store, url, forcedMIME string, orientation Orientation, opts Options) (Image, error) {
 	resp, err := env.Fetcher.Fetch(env.Context, url, nil)
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
+	// A response read from a local file lets unchanged images be read
+	// again from that file when they are written.
+	var localPath string
+	if f, ok := resp.Body.(*os.File); ok {
+		if abs, err := filepath.Abs(f.Name()); err == nil {
+			localPath = abs
+		}
+	}
 	data, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return nil, err
@@ -99,8 +130,11 @@ func load(env SVGEnv, url, forcedMIME string, orientation Orientation, opts Opti
 			return img, nil
 		}
 	}
-	raster, err := NewRaster(imageID(url, orientation), data, orientation, opts)
+	raster, err := NewRaster(imageID(url, orientation, opts), data, orientation, opts)
 	if err == nil {
+		if err := raster.moveTo(store, localPath); err != nil {
+			return nil, &storeError{err}
+		}
 		return raster, nil
 	}
 	if mime == "image/svg+xml" {
@@ -111,6 +145,12 @@ func load(env SVGEnv, url, forcedMIME string, orientation Orientation, opts Opti
 	}
 	return nil, err
 }
+
+// storeError reports that the bytes of an image could not be stored.
+type storeError struct{ err error }
+
+func (e *storeError) Error() string { return "store image data: " + e.err.Error() }
+func (e *storeError) Unwrap() error { return e.err }
 
 // SVGEnv is what an SVG image needs from the document that embeds it: the
 // fetcher for the resources it references, the getter for its images and
@@ -135,12 +175,16 @@ var decodeSVG SVGDecoder = func([]byte, string, SVGEnv) (Image, error) { return 
 // SVG documents registers itself, as it depends on this one.
 func RegisterSVGDecoder(d SVGDecoder) { decodeSVG = d }
 
-// imageID names an image after its URL, and after its orientation when that
-// differs from the file's own, so that each variant has its own XObject.
-func imageID(url string, orientation Orientation) string {
+// imageID names an image after its URL, and after its orientation and image
+// options when they differ from the defaults, so that each variant has its
+// own XObject.
+func imageID(url string, orientation Orientation, opts Options) string {
 	key := url
 	if orientation != OrientationFromImage {
 		key = fmt.Sprintf("%s\x00%s", url, orientation)
+	}
+	if v := opts.variant(); v != (variant{}) {
+		key = fmt.Sprintf("%s\x00%t,%d,%d", key, v.optimize, v.quality, v.dpi)
 	}
 	sum := md5.Sum([]byte(key))
 	return hex.EncodeToString(sum[:])
