@@ -6,7 +6,6 @@ import (
 	"math"
 	"slices"
 
-	"github.com/tomasweigenast/pdfgen/internal/boxes"
 	"github.com/tomasweigenast/pdfgen/internal/html"
 	"github.com/tomasweigenast/pdfgen/internal/pdf/anchors"
 	"github.com/tomasweigenast/pdfgen/internal/pdf/fonts"
@@ -184,25 +183,27 @@ func paintDocument(file *writer.PDF, doc *Document, scale float64, compress bool
 	resolved := anchors.ResolveLinks(data)
 
 	var destinations []anchors.NamedDestination
-	var pageTags []*stream.Tags
+	var tagged []tags.Page
 	linkedFiles := &anchors.LinkedFiles{}
 	for i, page := range doc.Pages {
 		var marks *stream.Tags
+		var links, widgets anchors.BoxAnnotations
 		if opts.Tags {
 			marks = &stream.Tags{}
-			pageTags = append(pageTags, marks)
+			links, widgets = anchors.BoxAnnotations{}, anchors.BoxAnnotations{}
+			tagged = append(tagged, tags.Page{Box: page.Box, Marks: marks, Links: links, Widgets: widgets})
 		}
 		s, dict, contents := newPage(file, page, res, resourcesRef, scale, compress, marks, spaces)
 		if marks != nil {
 			tags.SetPageEntries(dict, i)
 		}
 		m := pageMatrix(scale, page.Height)
-		if annots := anchors.AddLinks(file, resolved[i].Links, m); len(annots) > 0 {
+		if annots := anchors.AddLinks(file, resolved[i].Links, m, links); len(annots) > 0 {
 			dict.Set("Annots", annots)
 		}
 		ref := file.AddPage(dict)
 		anchors.AddAnnotations(file, dict, resolved[i].Links, m, linkedFiles, opts.Fetcher, compress)
-		anchors.AddForms(file, dict, ref, contents, page.Forms, m, resourcesRef, s)
+		anchors.AddForms(file, dict, ref, contents, page.Forms, m, resourcesRef, s, widgets)
 		page.Paint(s, scale)
 		if err := file.Set(contents, s.Object()); err != nil {
 			return err
@@ -239,11 +240,7 @@ func paintDocument(file *writer.PDF, doc *Document, scale float64, compress bool
 	anchors.SetNameTree(file.Catalog(), destinations)
 
 	if opts.Tags {
-		pageBoxes := make([]*boxes.PageBox, len(doc.Pages))
-		for i, page := range doc.Pages {
-			pageBoxes[i] = page.Box
-		}
-		tags.Add(file, pageBoxes, pageTags, opts.PDFVersion)
+		tags.Add(file, tagged, opts.PDFVersion)
 	}
 
 	// The output intent is chosen from the color profiles of the document.

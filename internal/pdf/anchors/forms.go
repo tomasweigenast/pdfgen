@@ -96,8 +96,11 @@ func controlFace(f *boxes.BoxFields) *textfonts.Face {
 // page. The fields use the resources at resources and set their appearance
 // with streams cloned from s. m maps CSS pixels of the page to PDF user
 // space.
+//
+// widgets, when not nil, records the reference of the widget annotation of
+// each control under its box, for tagged PDF.
 func AddForms(file *writer.PDF, page *writer.Dict, pageRef, contents writer.Ref, forms []*Form,
-	m matrix.Matrix, resources writer.Ref, s *stream.Stream) {
+	m matrix.Matrix, resources writer.Ref, s *stream.Stream, widgets BoxAnnotations) {
 	count := 0
 	for _, form := range forms {
 		count += len(form.Controls)
@@ -286,7 +289,9 @@ func AddForms(file *writer.PDF, page *writer.Dict, pageRef, contents writer.Ref,
 				ref = file.Add(field)
 			}
 
-			f.WidgetAnnotation = field
+			if widgets != nil {
+				widgets[f] = ref
+			}
 			annots = append(annots, ref)
 			fieldRefs = append(fieldRefs, ref)
 			if named[form] == nil {

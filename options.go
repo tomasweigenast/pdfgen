@@ -16,7 +16,7 @@ import (
 // when the PDF file is written (WritePDF and WriteFile of Document), or
 // both. HTML.WritePDF and HTML.WriteFile do both with the same options.
 //
-// PDFVariant and PDFTags are not supported yet:
+// PDFVariant is not supported yet:
 // setting them makes rendering or writing fail with an error that names
 // the field.
 type Options struct {
@@ -130,10 +130,6 @@ func (o *Options) validateWrite() error {
 
 	if o.PDFVariant != "" {
 		return notSupported("PDFVariant")
-	}
-
-	if o.PDFTags {
-		return notSupported("PDFTags")
 	}
 
 	if o.Zoom < 0 || math.IsNaN(o.Zoom) || math.IsInf(o.Zoom, 0) {

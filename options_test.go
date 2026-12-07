@@ -91,7 +91,6 @@ func TestOptionsOfLaterMilestonesAreRejected(t *testing.T) {
 		render bool
 	}{
 		{"PDFVariant", pdfgen.Options{PDFVariant: "pdf/a-3b"}, true},
-		{"PDFTags", pdfgen.Options{PDFTags: true}, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.field, func(t *testing.T) {
