@@ -354,6 +354,26 @@ func TestFinisherErrorStopsWriting(t *testing.T) {
 	}
 }
 
+// failingWriter fails every write with err.
+type failingWriter struct{ err error }
+
+func (w failingWriter) Write([]byte) (int, error) { return 0, w.err }
+
+func TestWriteErrorIsWrapped(t *testing.T) {
+	doc, err := fromString(t, `<p>`).Render(pdfgen.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	errDisk := errors.New("disk full")
+	err = doc.WritePDF(failingWriter{errDisk}, pdfgen.Options{})
+	if !errors.Is(err, errDisk) {
+		t.Fatalf("WritePDF error = %v, want the error of the writer", err)
+	}
+	if n := strings.Count(err.Error(), "write PDF"); n != 1 {
+		t.Errorf("WritePDF error %q says %q %d times", err, "write PDF", n)
+	}
+}
+
 func TestAttachmentSources(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "data.txt")

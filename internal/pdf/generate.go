@@ -117,15 +117,12 @@ func Generate(doc *Document, w io.Writer, opts Options) error {
 		}
 	}
 
-	err = file.Write(w, writer.WriteOptions{
+	// The errors of the writer name it; callers say what was written.
+	return file.Write(w, writer.WriteOptions{
 		Version:    opts.PDFVersion,
 		Identifier: opts.Identifier,
 		Compress:   compress,
 	})
-	if err != nil {
-		return fmt.Errorf("write PDF: %w", err)
-	}
-	return nil
 }
 
 // fontConfigurations returns the font configurations of the pages of d, with
