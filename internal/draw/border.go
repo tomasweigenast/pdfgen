@@ -23,11 +23,11 @@ func drawBorder(s *stream.Stream, box boxes.Box) {
 	}
 
 	if hasColumns(box) && style.ColumnRuleWidth() != 0 {
-		drawColumnRules(s, box)
+		s.Artifact(func() { drawColumnRules(s, box) })
 	}
 
 	if sourceImage(base.BorderImage, style.BorderImageSource(), style) != nil {
-		drawBorderImage(s, box)
+		s.Artifact(func() { drawBorderImage(s, box) })
 		return
 	}
 
@@ -60,9 +60,11 @@ func drawBorder(s *stream.Stream, box boxes.Box) {
 	fourSides := widths[0] != 0 && widths[1] != 0 && widths[2] != 0 && widths[3] != 0
 
 	if sameStyle && (styles[0] == "solid" || styles[0] == "double") && singleColor && fourSides {
-		s.PushState()
-		drawRoundedBorder(s, box, styles[0], [2]syntax.Color{colors[0], colors[0]})
-		s.PopState()
+		s.Artifact(func() {
+			s.PushState()
+			drawRoundedBorder(s, box, styles[0], [2]syntax.Color{colors[0], colors[0]})
+			s.PopState()
+		})
 		return
 	}
 
@@ -72,9 +74,11 @@ func drawBorder(s *stream.Stream, box boxes.Box) {
 	border := box.RoundedBorderBox()
 	oneWidth := widths[1] == widths[0] && widths[2] == widths[0] && widths[3] == widths[0]
 	if sameStyle && (styles[0] == "dotted" || styles[0] == "dashed") && singleColor && fourSides && oneWidth && !hasCornerRadius(border) {
-		s.PushState()
-		drawDottedDashedBorder(s, border.Rect, styles[0], widths[0], colors[0])
-		s.PopState()
+		s.Artifact(func() {
+			s.PushState()
+			drawDottedDashedBorder(s, border.Rect, styles[0], widths[0], colors[0])
+			s.PopState()
+		})
 		return
 	}
 
@@ -86,10 +90,12 @@ func drawBorder(s *stream.Stream, box boxes.Box) {
 		if widths[i] == 0 || colors[i].Alpha == 0 {
 			continue
 		}
-		s.PushState()
-		clipBorderSegment(s, styles[i], borderSides[i], border.Rect, widths, radii)
-		drawRoundedBorder(s, box, styles[i], styledColors(styles[i], colors[i], borderSides[i]))
-		s.PopState()
+		s.Artifact(func() {
+			s.PushState()
+			clipBorderSegment(s, styles[i], borderSides[i], border.Rect, widths, radii)
+			drawRoundedBorder(s, box, styles[i], styledColors(styles[i], colors[i], borderSides[i]))
+			s.PopState()
+		})
 	}
 }
 

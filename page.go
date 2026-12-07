@@ -25,6 +25,12 @@ type Page struct {
 	// names: (x1, y1, x2, y2). When several anchors of the document share
 	// a name, only the first of them is a destination of the links.
 	Anchors map[string][4]float64
+	// Forms are the form controls of the page, grouped by form. The first
+	// entry holds the controls outside any form; the others are the forms
+	// of the page in document order, with or without controls. Controls
+	// are found only with the appearance property set to auto, which
+	// PDFForms does for all of them.
+	Forms []Form
 
 	// page is the page that is drawn, which Copy and WritePDF use. It is nil
 	// for a Page that does not come from a Document.
@@ -63,6 +69,23 @@ type Link struct {
 	Rect [4]float64
 }
 
+// Form is a form of a page, with the controls of the form that the page
+// shows.
+type Form struct {
+	Controls []FormControl
+}
+
+// FormControl is a form control: an input, select, textarea or button
+// element.
+type FormControl struct {
+	// Element is the tag name of the control, such as "input".
+	Element string
+	// Type and Name are the values of its type and name attributes.
+	Type, Name string
+	// Rect is the bounding box of its content area: (x1, y1, x2, y2).
+	Rect [4]float64
+}
+
 func newPage(p *pdf.Page) *Page {
 	page := &Page{
 		Width:  p.Width,
@@ -75,6 +98,16 @@ func newPage(p *pdf.Page) *Page {
 	}
 	for _, l := range p.Links {
 		page.Links = append(page.Links, linkOf(l))
+	}
+	for _, f := range p.Forms {
+		form := Form{}
+		for _, c := range f.Controls {
+			e := c.Box.Base().Element
+			form.Controls = append(form.Controls, FormControl{
+				Element: e.LocalName(), Type: e.Get("type"), Name: e.Get("name"), Rect: c.Rect,
+			})
+		}
+		page.Forms = append(page.Forms, form)
 	}
 	page.Anchors = maps.Clone(p.Anchors)
 	if page.Anchors == nil {

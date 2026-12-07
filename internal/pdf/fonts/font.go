@@ -53,12 +53,15 @@ type Font struct {
 	// embedded instead.
 	coords []subset.Coord
 	static bool
+	forms  bool // the font is used by form fields
 	// fullCIDs and fullGlyphs map glyph indices to CIDs and back when a
 	// whole CID-keyed font whose CIDs are not its glyph indices is embedded.
 	fullCIDs   []uint16
 	fullGlyphs map[uint16]uint16
 	// err is why the font cannot be embedded.
 	err error
+
+	bitmap bool // glyphs are bitmaps, written as a Type 3 font
 
 	order []uint16          // CID -> glyph index, in subset mode
 	cids  map[uint16]uint16 // glyph index -> CID, in subset mode
@@ -123,7 +126,10 @@ func newFont(face *textfonts.Face, full bool) *Font {
 	for _, v := range face.Variations {
 		f.coords = append(f.coords, subset.Coord{Tag: v.Tag.String(), Value: float64(v.Value)})
 	}
-	if !full {
+	if hasBitmapOnly(face.Raw, face.Index) {
+		// Codes are glyph indices and nothing is embedded to subset.
+		f.bitmap, f.identity = true, true
+	} else if !full {
 		f.parsed, err = subset.ParseInstance(face.Raw, face.Index, f.coords)
 		if errors.Is(err, subset.ErrVariations) {
 			f.warnStatic(err)

@@ -3,17 +3,29 @@ package anchors
 import (
 	"sort"
 
+	"github.com/tomasweigenast/pdfgen/internal/boxes"
 	"github.com/tomasweigenast/pdfgen/internal/matrix"
 	"github.com/tomasweigenast/pdfgen/internal/pdf/writer"
 	"github.com/tomasweigenast/pdfgen/internal/urls"
 )
 
+// BoxAnnotations records the reference of the annotation written for each
+// box, to link it to the structure element of the box in tagged PDF.
+type BoxAnnotations map[*boxes.BoxFields]writer.Ref
+
 // AddLinks adds a link annotation to file for each link and returns the
 // annotations' references, to be set as the /Annots of the page. m maps CSS
 // pixels of the page to PDF user space.
-func AddLinks(file *writer.PDF, links []Link, m matrix.Matrix) writer.Array {
+//
+// tagged is nil when the content is not tagged. Otherwise each annotation
+// gets its target as its alternate description (ISO 32000-1 §14.9.3) and is
+// recorded in tagged under the box of the link.
+func AddLinks(file *writer.PDF, links []Link, m matrix.Matrix, tagged BoxAnnotations) writer.Array {
 	var annots writer.Array
 	for _, link := range links {
+		if link.Attachment {
+			continue
+		}
 		x1, y1 := m.TransformPoint(link.Rect[0], link.Rect[1])
 		x2, y2 := m.TransformPoint(link.Rect[2], link.Rect[3])
 		annot := writer.NewDict(
@@ -22,6 +34,9 @@ func AddLinks(file *writer.PDF, links []Link, m matrix.Matrix) writer.Array {
 			"Rect", writer.Array{writer.Real(x1), writer.Real(y1), writer.Real(x2), writer.Real(y2)},
 			"BS", writer.NewDict("W", 0),
 		)
+		if tagged != nil {
+			annot.Set("Contents", writer.Text(link.Target))
+		}
 		if link.Kind == urls.LinkInternal {
 			annot.Set("Dest", writer.Text(link.Target))
 		} else {
@@ -32,8 +47,8 @@ func AddLinks(file *writer.PDF, links []Link, m matrix.Matrix) writer.Array {
 			))
 		}
 		ref := file.Add(annot)
-		if link.Box != nil {
-			link.Box.Base().LinkAnnotation = annot
+		if tagged != nil && link.Box != nil {
+			tagged[link.Box.Base()] = ref
 		}
 		annots = append(annots, ref)
 	}

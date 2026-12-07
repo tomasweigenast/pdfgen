@@ -16,8 +16,7 @@ import (
 // when the PDF file is written (WritePDF and WriteFile of Document), or
 // both. HTML.WritePDF and HTML.WriteFile do both with the same options.
 //
-// Attachments, AttachmentRelationships, PDFVariant, PDFForms and PDFTags are
-// not supported yet:
+// PDFVariant is not supported yet:
 // setting them makes rendering or writing fail with an error that names
 // the field.
 type Options struct {
@@ -110,10 +109,6 @@ func (o *Options) validateRender() error {
 		return notSupported("PDFVariant")
 	}
 
-	if o.PDFForms {
-		return notSupported("PDFForms")
-	}
-
 	if o.DPI < 0 {
 		return fmt.Errorf("invalid DPI %d: must not be negative", o.DPI)
 	}
@@ -127,24 +122,14 @@ func (o *Options) validateRender() error {
 
 // validateWrite checks the options used when writing the file.
 func (o *Options) validateWrite() error {
-	if len(o.Attachments) > 0 {
-		return notSupported("Attachments")
-	}
-
-	if len(o.AttachmentRelationships) > 0 {
-		return notSupported("AttachmentRelationships")
+	for _, a := range o.Attachments {
+		if a == nil {
+			return errors.New("nil attachment in options")
+		}
 	}
 
 	if o.PDFVariant != "" {
 		return notSupported("PDFVariant")
-	}
-
-	if o.PDFForms {
-		return notSupported("PDFForms")
-	}
-
-	if o.PDFTags {
-		return notSupported("PDFTags")
 	}
 
 	if o.Zoom < 0 || math.IsNaN(o.Zoom) || math.IsInf(o.Zoom, 0) {

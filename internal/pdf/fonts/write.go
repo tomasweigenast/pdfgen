@@ -34,6 +34,9 @@ type BuildOptions struct {
 func (r *Registry) Build(pdf *writer.PDF, o BuildOptions) (*writer.Dict, error) {
 	files := make(map[*Font]writer.Ref, len(r.fonts))
 	for _, f := range r.fonts {
+		if f.bitmap {
+			continue
+		}
 		data, err := f.fontFile(o)
 		if err != nil {
 			return nil, fmt.Errorf("embedding font %q: %w", f.Family, err)
@@ -50,7 +53,11 @@ func (r *Registry) Build(pdf *writer.PDF, o BuildOptions) (*writer.Dict, error) 
 
 	dict := writer.NewDict()
 	for _, f := range r.fonts {
-		dict.Set(writer.Name(f.Hash), pdf.Add(f.dictionary(pdf, files[f], r.full, o)))
+		if f.bitmap {
+			dict.Set(writer.Name(f.Hash), pdf.Add(f.bitmapDictionary(pdf, r.full || f.forms, o)))
+			continue
+		}
+		dict.Set(writer.Name(f.Hash), pdf.Add(f.dictionary(pdf, files[f], r.full || f.forms, o)))
 	}
 	return dict, nil
 }

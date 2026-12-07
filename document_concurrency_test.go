@@ -93,6 +93,7 @@ func TestWritePDFConcurrently(t *testing.T) {
 				{UncompressedPDF: true},
 				{Zoom: 2, FullFonts: true},
 				{Hinting: true, PDFVersion: "1.4"},
+				{PDFTags: true},
 			}
 			// Each PDF written alone, from a fresh rendering of the source,
 			// is what every concurrent write gives.

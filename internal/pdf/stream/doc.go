@@ -6,7 +6,11 @@
 // graphics states, transparency groups, tiling patterns and shadings in the
 // [Resources] it shares with the streams it creates.
 //
-// Fonts, images and marked content are not registered here: the code that
-// owns them adds entries to Resources.Font and the XObject category, and
-// brackets drawing with Content.BeginMarkedContent.
+// Fonts and images are not registered here: the code that owns them adds
+// entries to Resources.Font and the XObject category.
+//
+// For tagged PDF (ISO 32000-1 §14.7 and §14.8), [Stream.Marked] and
+// [Stream.Artifact] bracket drawing with marked-content sequences, and
+// [Tags] records, page by page, the marked-content identifier given to each
+// drawn element.
 package stream
