@@ -32,6 +32,8 @@ type Metadata struct {
 	// Custom holds the content of the first meta element of every other
 	// name, which is lower-cased.
 	Custom map[string]string
+	// CustomNames lists the names of Custom in document order.
+	CustomNames []string
 }
 
 // Attachment is a file to embed in the output, announced by a link element
@@ -104,6 +106,7 @@ func (m *Metadata) addMeta(e *Element) {
 	default:
 		if _, ok := m.Custom[name]; !ok {
 			m.Custom[name] = content
+			m.CustomNames = append(m.CustomNames, name)
 		}
 	}
 }

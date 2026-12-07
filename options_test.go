@@ -95,7 +95,6 @@ func TestOptionsOfLaterMilestonesAreRejected(t *testing.T) {
 		{"PDFForms", pdfgen.Options{PDFForms: true}, true},
 		{"PDFTags", pdfgen.Options{PDFTags: true}, false},
 		{"XMPMetadata", pdfgen.Options{XMPMetadata: []string{"meta.xmp"}}, false},
-		{"CustomMetadata", pdfgen.Options{CustomMetadata: true}, false},
 		{"OutputIntent", pdfgen.Options{OutputIntent: "srgb"}, true},
 	}
 	for _, tt := range tests {

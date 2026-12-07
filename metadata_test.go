@@ -1,6 +1,8 @@
 package pdfgen_test
 
 import (
+	"bytes"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -10,14 +12,15 @@ import (
 )
 
 // assertMeta renders source and compares its metadata with want. The
-// attachments, custom and XMP metadata of the document are not part of
-// Metadata yet.
+// attachments and XMP metadata of the document are not part of Metadata
+// yet.
 func assertMeta(t *testing.T, source string, want pdfgen.Metadata) {
 	t.Helper()
 	got := docRender(t, fakeHTML(t, source), pdfgen.Options{}).Metadata
 	if got.Title != want.Title || got.Description != want.Description || got.Generator != want.Generator ||
 		got.Lang != want.Lang || got.Created != want.Created || got.Modified != want.Modified ||
-		!slices.Equal(got.Authors, want.Authors) || !slices.Equal(got.Keywords, want.Keywords) {
+		!slices.Equal(got.Authors, want.Authors) || !slices.Equal(got.Keywords, want.Keywords) ||
+		!maps.Equal(got.Custom, want.Custom) {
 		t.Errorf("metadata = %+v\nwant %+v", got, want)
 	}
 }
@@ -60,6 +63,7 @@ func TestRenderedMetadataOfEveryField(t *testing.T) {
 		Created:     "2011-04",
 		Modified:    "2013",
 		Lang:        "en",
+		Custom:      map[string]string{"dummy": "ignored"},
 	})
 }
 
@@ -87,5 +91,48 @@ func TestRenderedMetadataWithInvalidDate(t *testing.T) {
 	}
 	if want := "Invalid date"; !strings.Contains(lines[0], want) {
 		t.Errorf("log %q does not contain %q", lines[0], want)
+	}
+}
+
+func TestCustomMetadata(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	out := writeFakePDF(t, fakeHTML(t, `<meta name=key content=value />`), pdfgen.Options{CustomMetadata: true})
+	if !bytes.Contains(out, []byte("/key")) || !bytes.Contains(out, []byte("value")) {
+		t.Errorf("PDF has no custom metadata:\n%s", out)
+	}
+}
+
+// fakeHTMLFromLatin1 parses an HTML document encoded in ISO-8859-1, as
+// read from a file.
+func fakeHTMLFromLatin1(t *testing.T, source string) *pdfgen.HTML {
+	t.Helper()
+	encoded := make([]byte, 0, len(source))
+	for _, r := range source {
+		encoded = append(encoded, byte(r))
+	}
+	return withTestUA(t, func() (*pdfgen.HTML, error) { return pdfgen.HTMLFromReader(bytes.NewReader(encoded)) })
+}
+
+func TestCustomMetadataWithoutASCIIName(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	out := writeFakePDF(t, fakeHTMLFromLatin1(t, `<meta name=é content=value />`), pdfgen.Options{CustomMetadata: true})
+	if bytes.Contains(out, []byte("value")) {
+		t.Errorf("PDF has custom metadata without a name:\n%s", out)
+	}
+}
+
+func TestCustomMetadataWithPartlyASCIIName(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	out := writeFakePDF(t, fakeHTMLFromLatin1(t, `<meta name=a.b/céd0 content=value />`), pdfgen.Options{CustomMetadata: true})
+	if !bytes.Contains(out, []byte("/abcd0")) || !bytes.Contains(out, []byte("value")) {
+		t.Errorf("PDF has no custom metadata named abcd0:\n%s", out)
+	}
+}
+
+func TestCustomMetadataIsOptional(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	out := writeFakePDF(t, fakeHTML(t, `<meta name=key content=value />`), pdfgen.Options{})
+	if bytes.Contains(out, []byte("/key")) {
+		t.Errorf("PDF has custom metadata without the option:\n%s", out)
 	}
 }

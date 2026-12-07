@@ -98,3 +98,24 @@ func w3cDateToPDF(s *string, attr string) (date string, ok bool) {
 	}
 	return b.String(), true
 }
+
+// SetCustomInfo adds the custom metadata of m, its meta elements of other
+// names, to the document information dictionary info, in document order.
+// Keys keep only the ASCII letters and digits of the names; names left
+// empty are skipped.
+func SetCustomInfo(info *writer.Dict, m *html.Metadata) {
+	if m == nil {
+		return
+	}
+	for _, name := range m.CustomNames {
+		key := strings.Map(func(r rune) rune {
+			if 'a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || '0' <= r && r <= '9' {
+				return r
+			}
+			return -1
+		}, name)
+		if key != "" {
+			info.Set(writer.Name(key), writer.Text(m.Custom[name]))
+		}
+	}
+}

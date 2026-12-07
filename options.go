@@ -17,7 +17,7 @@ import (
 // both. HTML.WritePDF and HTML.WriteFile do both with the same options.
 //
 // Attachments, AttachmentRelationships, PDFVariant, PDFForms, PDFTags,
-// XMPMetadata, CustomMetadata and OutputIntent are not supported yet:
+// XMPMetadata and OutputIntent are not supported yet:
 // setting them makes rendering or writing fail with an error that names
 // the field.
 type Options struct {
@@ -53,7 +53,8 @@ type Options struct {
 	XMPMetadata []string
 	// CustomMetadata stores the custom metadata of the HTML document, its
 	// meta elements with other names, in the information dictionary of the
-	// PDF file. Writing.
+	// PDF file. The keys keep the ASCII letters and digits of the names;
+	// names without any are skipped. Writing.
 	CustomMetadata bool
 	// PresentationalHints turns presentational HTML attributes, such as
 	// width and bgcolor, into styles. Render.
@@ -149,10 +150,6 @@ func (o *Options) validateWrite() error {
 
 	if len(o.XMPMetadata) > 0 {
 		return notSupported("XMPMetadata")
-	}
-
-	if o.CustomMetadata {
-		return notSupported("CustomMetadata")
 	}
 
 	if o.OutputIntent != "" {

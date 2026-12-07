@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 
 	"github.com/tomasweigenast/pdfgen/internal/html"
@@ -38,6 +39,9 @@ type Metadata struct {
 	// Created and Modified are W3C date-time strings.
 	Created  string
 	Modified string
+	// Custom maps the names of the other meta elements, lower-cased, to the
+	// content of the first element of each name.
+	Custom map[string]string
 }
 
 func newDocument(doc *pdf.Document) *Document {
@@ -139,6 +143,7 @@ func metadataOf(m *html.Metadata) Metadata {
 		Keywords:    m.Keywords,
 		Created:     deref(m.Created),
 		Modified:    deref(m.Modified),
+		Custom:      maps.Clone(m.Custom),
 	}
 }
 

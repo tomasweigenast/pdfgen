@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"slices"
 
 	"github.com/tomasweigenast/pdfgen/internal/boxes"
 	"github.com/tomasweigenast/pdfgen/internal/html"
@@ -45,6 +46,17 @@ type Options struct {
 	// Finisher, when not nil, is called with the complete file before it is
 	// written; its error stops the writing.
 	Finisher func(*writer.PDF) error
+	// XMP holds XML fragments for the XMP metadata packet, which the
+	// variants write.
+	XMP [][]byte
+	// XMPMetadata are the paths or URLs of files holding more fragments,
+	// opened with Fetcher.
+	XMPMetadata []string
+	// Fetcher opens the XMPMetadata files and the attachments.
+	Fetcher urls.Fetcher
+	// CustomMetadata stores the custom metadata of the document in the
+	// information dictionary.
+	CustomMetadata bool
 
 	// The options below are not written yet: the public API rejects them
 	// until they are.
@@ -60,14 +72,6 @@ type Options struct {
 	Forms bool
 	// Tags tags the content for accessibility.
 	Tags bool
-	// XMPMetadata are the paths or URLs of XMP metadata files, opened with
-	// Fetcher.
-	XMPMetadata []string
-	// Fetcher opens the XMPMetadata files.
-	Fetcher urls.Fetcher
-	// CustomMetadata stores the custom metadata of the document in the
-	// information dictionary.
-	CustomMetadata bool
 	// OutputIntent is "srgb", "device-cmyk" or the name of a color profile.
 	OutputIntent string
 }
@@ -107,7 +111,7 @@ func Generate(doc *Document, w io.Writer, opts Options) error {
 		opts.Tags = opts.Tags || v.Tags
 	}
 
-	var xmp [][]byte
+	xmp := slices.Clone(opts.XMP)
 
 	file := writer.New()
 	unlock := textfonts.LockAll(doc.fontConfigurations())
@@ -191,6 +195,9 @@ func paintDocument(file *writer.PDF, doc *Document, scale float64, compress bool
 	anchors.AddOutlines(file, doc.BookmarkTree(scale, true), file.PageRefs())
 
 	metadata.SetInfo(file.Info(), file.Catalog(), doc.Metadata)
+	if opts.CustomMetadata {
+		metadata.SetCustomInfo(file.Info(), doc.Metadata)
+	}
 
 	var linked []html.Attachment
 	if doc.Metadata != nil {

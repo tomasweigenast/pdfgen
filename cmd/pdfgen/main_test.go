@@ -416,7 +416,6 @@ func TestOptionsOfLaterMilestonesExitWithStatusOne(t *testing.T) {
 		{[]string{"--pdf-forms"}, "PDFForms"},
 		{[]string{"--pdf-tags"}, "PDFTags"},
 		{[]string{"--xmp-metadata", "metadata.xmp"}, "XMPMetadata"},
-		{[]string{"--custom-metadata"}, "CustomMetadata"},
 		{[]string{"--output-intent", "srgb"}, "OutputIntent"},
 	}
 	for _, tt := range tests {
@@ -432,5 +431,49 @@ func TestOptionsOfLaterMilestonesExitWithStatusOne(t *testing.T) {
 				t.Errorf("wrote %d bytes to standard output", len(res.stdout))
 			}
 		})
+	}
+}
+
+// latin1 encodes s in ISO-8859-1.
+func latin1(s string) string {
+	encoded := make([]byte, 0, len(s))
+	for _, r := range s {
+		encoded = append(encoded, byte(r))
+	}
+	return string(encoded)
+}
+
+func TestCustomMetadataOption(t *testing.T) {
+	tests := []struct {
+		name, html string
+		want       []string
+		absent     []string
+	}{
+		{"ascii name", `<meta name=key content=value />`, []string{"/key", "value"}, nil},
+		{"name without ascii", latin1(`<meta name=é content=value />`), nil, []string{"value"}},
+		{"partly ascii name", latin1(`<meta name=a.b/céd0 content=value />`), []string{"/abcd0", "value"}, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			res := runCmd(t, tt.html, "--custom-metadata", "--uncompressed-pdf", "-", "-")
+			if res.exit != 0 {
+				t.Fatalf("exit status = %d, stderr %q", res.exit, res.stderr)
+			}
+			for _, want := range tt.want {
+				if !bytes.Contains(res.stdout, []byte(want)) {
+					t.Errorf("PDF has no %q", want)
+				}
+			}
+			for _, absent := range tt.absent {
+				if bytes.Contains(res.stdout, []byte(absent)) {
+					t.Errorf("PDF has %q", absent)
+				}
+			}
+		})
+	}
+
+	res := runCmd(t, `<meta name=key content=value />`, "--uncompressed-pdf", "-", "-")
+	if bytes.Contains(res.stdout, []byte("/key")) {
+		t.Error("PDF has custom metadata without --custom-metadata")
 	}
 }
