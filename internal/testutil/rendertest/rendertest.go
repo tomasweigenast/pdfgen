@@ -29,7 +29,9 @@ func PDF(t testing.TB, html string, opts ...boxtest.Option) []byte {
 	pages := doc.RenderPages(t)
 
 	var out bytes.Buffer
-	err := pdf.Generate(pdf.NewDocument(pages, doc.HTML.Metadata()), &out, pdf.Options{
+	pdfDoc := pdf.NewDocument(pages, doc.HTML.Metadata())
+	pdfDoc.ColorProfiles = doc.ColorProfiles
+	err := pdf.Generate(pdfDoc, &out, pdf.Options{
 		Zoom:         testutil.PixelZoom,
 		Uncompressed: true,
 	})

@@ -32,6 +32,8 @@ func (h *HTML) Render(opts Options) (*Document, error) {
 		Fetcher:      h.fetcher,
 		FontConfig:   fontConfig.config,
 		CounterStyle: opts.CounterStyle.registry(),
+
+		ColorProfiles: &cascade.ColorProfiles{},
 	}
 	logging.Progressf("Step 2 - Fetching and parsing CSS")
 	collector := targets.NewCollector()
@@ -83,7 +85,9 @@ func (h *HTML) Render(opts Options) (*Document, error) {
 	if err != nil {
 		return nil, fmt.Errorf("lay out document: %w", err)
 	}
-	doc := newDocument(pdf.NewDocument(pages, h.doc.Metadata()))
+	pdfDoc := pdf.NewDocument(pages, h.doc.Metadata())
+	pdfDoc.ColorProfiles = env.ColorProfiles
+	doc := newDocument(pdfDoc)
 	doc.fetcher = h.fetcher
 	return doc, nil
 }

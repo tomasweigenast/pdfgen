@@ -51,17 +51,3 @@ func Lookup(name string) (Variant, bool) {
 	v, ok := registry[name]
 	return v, ok
 }
-
-// OutputProfile is the ICC profile of an output intent: its name and the
-// reference of its stream in the file.
-type OutputProfile struct {
-	Name    string
-	Profile writer.Ref
-}
-
-// SetOutputIntent sets the output intent of catalog to profile, for the
-// variant called variant, which chooses its subtype (ISO 32000-1 §14.11.5).
-// A nil profile sets nothing.
-//
-// Output intents are not written yet: it sets nothing.
-func SetOutputIntent(catalog *writer.Dict, variant string, profile *OutputProfile) {}
