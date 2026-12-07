@@ -252,10 +252,10 @@ func paintDocument(file *writer.PDF, doc *Document, scale float64, compress bool
 // newPage returns the stream to draw page on, its page dictionary and the
 // reference reserved for the stream, to be set once it is drawn. The
 // MediaBox of the page is the bleed area, its TrimBox the page box and its
-// BleedBox a margin of at most 10 points around the TrimBox. tags records
+// BleedBox a margin of at most 10 points around the TrimBox. marks records
 // the marked content of a tagged page; it is nil otherwise.
 func newPage(file *writer.PDF, page *Page, res *stream.Resources, resourcesRef writer.Ref,
-	scale float64, compress bool, tags *stream.Tags) (*stream.Stream, *writer.Dict, writer.Ref) {
+	scale float64, compress bool, marks *stream.Tags) (*stream.Stream, *writer.Dict, writer.Ref) {
 	bleed := page.Bleed
 	left, top := -scale*bleed.Left, -scale*bleed.Top
 	right := left + scale*(page.Width+bleed.Left+bleed.Right)
@@ -264,7 +264,7 @@ func newPage(file *writer.PDF, page *Page, res *stream.Resources, resourcesRef w
 	s := stream.New(res, stream.Options{
 		PageRectangle: [4]float64{left / scale, top / scale, (right - left) / scale, (bottom - top) / scale},
 		Compress:      compress,
-		Tags:          tags,
+		Tags:          marks,
 	})
 	// The origin of the page is its top-left corner, with y going down.
 	s.Transform(1, 0, 0, -1, 0, page.Height*scale)
