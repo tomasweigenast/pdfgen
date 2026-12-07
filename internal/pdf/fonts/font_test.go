@@ -220,3 +220,32 @@ func TestTJSerialization(t *testing.T) {
 		})
 	}
 }
+
+func TestWholeFontWithUnreadableTablesIsEmbeddedAsIs(t *testing.T) {
+	data, err := os.ReadFile(testutil.ResourcePath(t, "testfont.otf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	face, err := textfonts.NewFace(data, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A table directory that claims more tables than the data holds.
+	face.Raw = append([]byte(nil), data...)
+	face.Raw[4], face.Raw[5] = 0xFF, 0xFF
+	f := NewRegistry(true).Add(face)
+	if f.err != nil {
+		t.Fatalf("err = %v", f.err)
+	}
+	if got := f.CID(5); got != 5 {
+		t.Errorf("CID(5) = %d, want 5", got)
+	}
+}
+
+func TestMissingCodesDoNotTakeTheCodeOfAGlyph(t *testing.T) {
+	f := newTestFont(t, true)
+	f.fullCIDs = []uint16{0, 1, maxCID}
+	if got := f.MissingCID('x', 500); got != 0 {
+		t.Errorf("MissingCID = %d, want 0 (.notdef)", got)
+	}
+}

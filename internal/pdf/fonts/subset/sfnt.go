@@ -38,6 +38,9 @@ type Options struct {
 // subset several times.
 type Font struct {
 	sfnt *tdfont.SFNT
+	// cid is the CFF table of a CID-keyed font, which is subset apart from
+	// the other tables.
+	cid *cidCFF
 }
 
 // Parse reads the face at index of an sfnt or collection. WOFF data must be
@@ -53,14 +56,31 @@ func Parse(data []byte, index int) (*Font, error) {
 	if err := addEmptyOutlines(tables); err != nil {
 		return nil, err
 	}
+	var cid *cidCFF
+	if table, ok := tables["CFF "]; ok && isCIDKeyed(table) {
+		if cid, err = parseCIDCFF(table); err != nil {
+			return nil, fmt.Errorf("%w: CID-keyed CFF: %v", ErrUnsupported, err)
+		}
+		maxp := tables["maxp"]
+		if len(maxp) < 6 || int(binary.BigEndian.Uint16(maxp[4:])) != len(cid.charStrings) {
+			return nil, fmt.Errorf("%w: CID-keyed CFF: glyph count differs from maxp", ErrUnsupported)
+		}
+		// The other tables are subset by glyph index, whatever the
+		// outlines; a placeholder keeps the parser to them.
+		tables["CFF "] = placeholderCFF(len(cid.charStrings))
+	}
 
 	// A single face parses faster and without the collection directory.
 	standalone := writeSFNT(version, tables)
 	sf, err := parseSFNT(standalone)
 	if err != nil {
 		// The cmap is not needed to subset by glyph index, and some
-		// collections ship cmap formats the parser rejects.
+		// collections ship cmap formats the parser rejects. CFF outlines
+		// do not depend on it: an empty one stands in for it.
 		delete(tables, "cmap")
+		if _, cff := tables["CFF "]; cff {
+			tables["cmap"] = emptyCmap
+		}
 		var err2 error
 		sf, err2 = parseSFNT(writeSFNT(version, tables))
 		if err2 != nil {
@@ -73,7 +93,7 @@ func Parse(data []byte, index int) (*Font, error) {
 	if !sf.IsCFF && !sf.IsTrueType {
 		return nil, fmt.Errorf("%w: no outlines", ErrUnsupported)
 	}
-	return &Font{sfnt: sf}, nil
+	return &Font{sfnt: sf, cid: cid}, nil
 }
 
 func parseSFNT(data []byte) (sf *tdfont.SFNT, err error) {
@@ -84,6 +104,18 @@ func parseSFNT(data []byte) (sf *tdfont.SFNT, err error) {
 		}
 	}()
 	return tdfont.ParseSFNT(data, 0)
+}
+
+// subsetSFNT runs the subsetter, which may panic on malformed data that
+// parsing did not reject.
+func subsetSFNT(sf *tdfont.SFNT, glyphs []uint16, tags []string) (sub *tdfont.SFNT, err error) {
+	defer func() {
+		if value := recover(); value != nil {
+			sub = nil
+			err = fmt.Errorf("font subsetter panic: %v", value)
+		}
+	}()
+	return sf.Subset(glyphs, tdfont.SubsetOptions{Tables: tags})
 }
 
 // IsCFF reports whether the outlines are PostScript (CFF) outlines.
@@ -143,8 +175,15 @@ func (f *Font) Subset(glyphs []uint16, opts Options) ([]byte, error) {
 
 	// Flattening the charstrings first bounds the work done on the
 	// subroutines of a hostile font before the subsetter walks them.
+	var cidTable []byte
+	if f.cid != nil {
+		var err error
+		if cidTable, err = f.cid.subset(glyphs, opts); err != nil {
+			return nil, fmt.Errorf("subsetting font: %w", err)
+		}
+	}
 	var charStrings [][]byte
-	flatten := f.sfnt.IsCFF && !opts.KeepCharStrings
+	flatten := f.sfnt.IsCFF && f.cid == nil && !opts.KeepCharStrings
 	if flatten && !opts.Blank {
 		var err error
 		if charStrings, err = flattenCFF(f.sfnt.Tables["CFF "], glyphs, opts.Hinting); err != nil {
@@ -170,7 +209,7 @@ func (f *Font) Subset(glyphs []uint16, opts Options) ([]byte, error) {
 	}
 	// Subset gives up on glyphs it cannot find, and modifies the slice it is
 	// given.
-	sub, err := f.sfnt.Subset(append([]uint16(nil), glyphs...), tdfont.SubsetOptions{Tables: tags})
+	sub, err := subsetSFNT(f.sfnt, append([]uint16(nil), glyphs...), tags)
 	if err != nil {
 		return nil, fmt.Errorf("subsetting font: %w", err)
 	}
@@ -180,7 +219,7 @@ func (f *Font) Subset(glyphs []uint16, opts Options) ([]byte, error) {
 		if err := blankOutlines(tables); err != nil {
 			return nil, fmt.Errorf("blanking outlines: %w", err)
 		}
-	} else if opts.KeepNotdef {
+	} else if opts.KeepNotdef && f.cid == nil {
 		if err := f.restoreNotdef(tables, glyphs); err != nil {
 			return nil, fmt.Errorf("restoring .notdef: %w", err)
 		}
@@ -195,6 +234,9 @@ func (f *Font) Subset(glyphs []uint16, opts Options) ([]byte, error) {
 			return nil, fmt.Errorf("rewriting outlines: %w", err)
 		}
 	}
+	if cidTable != nil {
+		tables["CFF "] = cidTable
+	}
 	version := uint32(0x00010000)
 	if sub.IsCFF {
 		version = tagOTTO
@@ -203,6 +245,17 @@ func (f *Font) Subset(glyphs []uint16, opts Options) ([]byte, error) {
 }
 
 const tagOTTO = 0x4F54544F
+
+// emptyCmap is a cmap table that maps no character: one Windows Unicode BMP
+// subtable of format 4 with only the final segment.
+var emptyCmap = []byte{
+	0, 0, 0, 1, // version, one subtable
+	0, 3, 0, 1, 0, 0, 0, 12, // platform 3, encoding 1, offset
+	0, 4, 0, 24, 0, 0, // format 4, length, language
+	0, 2, 0, 2, 0, 0, 0, 0, // segCountX2, searchRange, entrySelector, rangeShift
+	0xFF, 0xFF, 0, 0, // endCode, reservedPad
+	0xFF, 0xFF, 0, 1, 0, 0, // startCode, idDelta, idRangeOffset
+}
 
 // readTables returns the tables of the face at index and its sfnt version.
 func readTables(b []byte, index int) (map[string][]byte, uint32, error) {

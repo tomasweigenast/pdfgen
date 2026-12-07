@@ -727,7 +727,6 @@ func TestTabulationCharacter(t *testing.T) {
 }
 
 func TestOtbFont(t *testing.T) {
-	t.Skip("not supported: bitmap-only fonts")
 	testutil.AssertPixels(t, `
 		____________________
 		__RR______RR________

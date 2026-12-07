@@ -25,6 +25,12 @@ type TJElement struct {
 // string per run of glyphs, with the adjustments between the strings. It
 // appends nothing when there are no elements.
 func AppendTJ(dst []byte, elements []TJElement) []byte {
+	return appendTJ(dst, elements, false)
+}
+
+// appendTJ is [AppendTJ] with codes of one byte when oneByte is set, as the
+// fonts of one-byte codes have. A code that does not fit is shown as code 0.
+func appendTJ(dst []byte, elements []TJElement, oneByte bool) []byte {
 	if len(elements) == 0 {
 		return dst
 	}
@@ -36,7 +42,15 @@ func AppendTJ(dst []byte, elements []TJElement) []byte {
 			dst = writer.AppendReal(dst, e.Before)
 			dst = append(dst, '<')
 		}
-		dst = append(dst, hex[e.CID>>12], hex[e.CID>>8&15], hex[e.CID>>4&15], hex[e.CID&15])
+		if oneByte {
+			cid := e.CID
+			if cid > 255 {
+				cid = 0
+			}
+			dst = append(dst, hex[cid>>4], hex[cid&15])
+		} else {
+			dst = append(dst, hex[e.CID>>12], hex[e.CID>>8&15], hex[e.CID>>4&15], hex[e.CID&15])
+		}
 		if e.Adjust != 0 {
 			dst = append(dst, '>')
 			dst = strconv.AppendInt(dst, int64(e.Adjust), 10)
@@ -53,3 +67,6 @@ func AppendTJ(dst []byte, elements []TJElement) []byte {
 // TJ returns the content of a TJ array for elements, ready for
 // [stream.Content.ShowText].
 func TJ(elements []TJElement) []byte { return AppendTJ(nil, elements) }
+
+// TJBytes is [TJ] for fonts that show one byte per glyph.
+func TJBytes(elements []TJElement) []byte { return appendTJ(nil, elements, true) }
