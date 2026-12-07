@@ -62,9 +62,10 @@ func NewDocument(pages []*boxes.PageBox, meta *html.Metadata) *Document {
 }
 
 // Copy returns a document made of a subset of the pages of d, with the same
-// metadata. Nil or empty pages mean every page.
+// metadata. A nil pages means every page, while an empty one means none. The
+// pages may belong to other documents.
 func (d *Document) Copy(pages []*Page) *Document {
-	if len(pages) == 0 {
+	if pages == nil {
 		pages = d.Pages
 	}
 	return &Document{Pages: slices.Clone(pages), Metadata: d.Metadata}
