@@ -65,7 +65,7 @@ func (f *Font) fontFile(o BuildOptions) ([]byte, error) {
 		if blank {
 			return subset.FullBlank(f.Face.Raw, f.Face.Index)
 		}
-		return subset.Full(f.Face.Raw, f.Face.Index)
+		return f.wholeFont()
 	}
 	opts := subset.Options{KeepNotdef: len(f.missing) > 0, Hinting: o.Hinting, Blank: blank}
 	data, err := f.parsed.Subset(f.order, opts)

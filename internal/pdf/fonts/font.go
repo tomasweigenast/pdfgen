@@ -2,6 +2,7 @@ package fonts
 
 import (
 	"crypto/md5"
+	"errors"
 	"fmt"
 	"math"
 	"regexp"
@@ -47,6 +48,11 @@ type Font struct {
 	glyphCount int
 	parsed     *subset.Font // nil when the font cannot be subset
 	identity   bool
+	// coords is the instance of a variable font to embed; static is set
+	// when its variations cannot be read and the default instance is
+	// embedded instead.
+	coords []subset.Coord
+	static bool
 	// fullCIDs and fullGlyphs map glyph indices to CIDs and back when a
 	// whole CID-keyed font whose CIDs are not its glyph indices is embedded.
 	fullCIDs   []uint16
@@ -114,8 +120,15 @@ func newFont(face *textfonts.Face, full bool) *Font {
 	if err == nil {
 		f.glyphCount = count
 	}
+	for _, v := range face.Variations {
+		f.coords = append(f.coords, subset.Coord{Tag: v.Tag.String(), Value: float64(v.Value)})
+	}
 	if !full {
-		f.parsed, err = subset.Parse(face.Raw, face.Index)
+		f.parsed, err = subset.ParseInstance(face.Raw, face.Index, f.coords)
+		if errors.Is(err, subset.ErrVariations) {
+			f.warnStatic(err)
+			f.parsed, err = subset.Parse(face.Raw, face.Index)
+		}
 		if err != nil {
 			logging.Warnf("Unable to subset %q, embedding the whole font: %v", f.Family, err)
 			f.identity = true
@@ -124,10 +137,29 @@ func newFont(face *textfonts.Face, full bool) *Font {
 	if f.identity && face.IsCFF {
 		f.setFullCIDs()
 	}
-	if len(face.Variations) > 0 {
-		logging.Warnf("Unable to instantiate %q variable font, embedding its default instance", f.Family)
-	}
 	return f
+}
+
+func (f *Font) warnStatic(err error) {
+	logging.Warnf("Unable to instantiate %q variable font, embedding its default instance: %v", f.Family, err)
+	f.static = true
+}
+
+// wholeFont returns the whole font program: the instance of a variable font,
+// or the font as it is.
+func (f *Font) wholeFont() ([]byte, error) {
+	if !f.static {
+		data, err := subset.FullInstance(f.Face.Raw, f.Face.Index, f.coords)
+		if err == nil {
+			return data, nil
+		}
+		// Data that cannot be read as a font is embedded as it is, as
+		// static fonts are.
+		if errors.Is(err, subset.ErrUnsupported) {
+			f.warnStatic(err)
+		}
+	}
+	return subset.Full(f.Face.Raw, f.Face.Index)
 }
 
 // setFullCIDs reads the CIDs of a whole CFF font, which a CIDFontType0 font
