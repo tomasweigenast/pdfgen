@@ -197,6 +197,9 @@ func (s *Stream) compressed(compress bool) bool {
 }
 
 func (s *Stream) appendTo(dst []byte, compress bool) []byte {
+	if s == nil {
+		return append(dst, "null"...)
+	}
 	compress = s.compressed(compress)
 	data := s.Data
 	d := s.Dict.Clone()

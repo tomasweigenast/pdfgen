@@ -104,6 +104,30 @@ func TestReserveAndSet(t *testing.T) {
 	}
 }
 
+func TestNilStreamIsWrittenAsNull(t *testing.T) {
+	var stream *Stream
+	for _, compress := range []bool{false, true} {
+		p := New()
+		p.Add(stream)
+		r := p.Reserve()
+		if err := p.Set(r, stream); err != nil {
+			t.Fatal(err)
+		}
+		p.Add(Array{stream})
+		p.Add(NewDict("Stream", stream))
+		// Version 1.4 keeps the objects out of object streams.
+		out := write(t, p, WriteOptions{OmitID: true, Compress: compress, Version: "1.4"})
+		if strings.Contains(out, "stream") {
+			t.Errorf("compress %v: a stream is written in %q", compress, out)
+		}
+		for _, want := range []string{"[null]", "/Stream null"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("compress %v: no %s in %q", compress, want, out)
+			}
+		}
+	}
+}
+
 func TestSetRejectsUnknownObjects(t *testing.T) {
 	p := New()
 	for _, num := range []int{-1, 0, 1, 2, 3, 99} {
