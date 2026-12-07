@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -248,4 +249,21 @@ func ExampleFetcher() {
 	// Output:
 	// 100
 	// true memory:missing.css
+}
+
+// Receive the warnings about content that is skipped, here as JSON lines.
+func ExampleSetLogger() {
+	var warnings bytes.Buffer
+	pdfgen.SetLogger(slog.New(slog.NewJSONHandler(&warnings, &slog.HandlerOptions{Level: slog.LevelWarn})))
+	defer pdfgen.SetLogger(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn})))
+
+	doc, err := pdfgen.HTMLFromString(`<p style="color: not-a-color">Text</p>`)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err := doc.WritePDF(io.Discard, pdfgen.Options{}); err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(strings.Contains(warnings.String(), `"level":"WARN"`))
+	// Output: true
 }
