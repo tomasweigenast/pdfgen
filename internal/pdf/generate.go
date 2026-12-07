@@ -111,11 +111,17 @@ func Generate(doc *Document, w io.Writer, opts Options) error {
 		opts.Tags = opts.Tags || v.Tags
 	}
 
-	xmp := slices.Clone(opts.XMP)
+	// The XMP metadata files are read before the fonts are locked, as their
+	// fetching may take time.
+	files, err := metadata.FetchXMP(opts.Fetcher, opts.XMPMetadata)
+	if err != nil {
+		return err
+	}
+	xmp := append(slices.Clone(opts.XMP), files...)
 
 	file := writer.New()
 	unlock := textfonts.LockAll(doc.fontConfigurations())
-	err := paintDocument(file, doc, scale, compress, opts, variant, xmp)
+	err = paintDocument(file, doc, scale, compress, opts, variant, xmp)
 	unlock()
 	if err != nil {
 		return err

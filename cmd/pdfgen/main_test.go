@@ -415,7 +415,6 @@ func TestOptionsOfLaterMilestonesExitWithStatusOne(t *testing.T) {
 		{[]string{"--pdf-variant", "pdf/a-3b"}, "PDFVariant"},
 		{[]string{"--pdf-forms"}, "PDFForms"},
 		{[]string{"--pdf-tags"}, "PDFTags"},
-		{[]string{"--xmp-metadata", "metadata.xmp"}, "XMPMetadata"},
 		{[]string{"--output-intent", "srgb"}, "OutputIntent"},
 	}
 	for _, tt := range tests {
@@ -475,5 +474,26 @@ func TestCustomMetadataOption(t *testing.T) {
 	res := runCmd(t, `<meta name=key content=value />`, "--uncompressed-pdf", "-", "-")
 	if bytes.Contains(res.stdout, []byte("/key")) {
 		t.Error("PDF has custom metadata without --custom-metadata")
+	}
+}
+
+func TestXMPMetadataOption(t *testing.T) {
+	dir := t.TempDir()
+	xmp := writeFile(t, dir, "meta.xmp", "<x:custom/>")
+	res := runCmd(t, page, "--xmp-metadata", xmp, "-", "-")
+	if res.exit != 0 {
+		t.Errorf("exit status = %d, stderr %q", res.exit, res.stderr)
+	}
+	parsePDF(t, res.stdout)
+
+	res = runCmd(t, page, "--xmp-metadata", filepath.Join(dir, "missing.xmp"), "-", "-")
+	if res.exit != 1 {
+		t.Errorf("exit status with a missing file = %d, want 1", res.exit)
+	}
+	if !bytes.Contains(res.stderr, []byte("missing.xmp")) {
+		t.Errorf("stderr %q does not name the missing file", res.stderr)
+	}
+	if len(res.stdout) != 0 {
+		t.Errorf("wrote %d bytes to standard output", len(res.stdout))
 	}
 }

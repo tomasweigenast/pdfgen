@@ -16,8 +16,8 @@ import (
 // when the PDF file is written (WritePDF and WriteFile of Document), or
 // both. HTML.WritePDF and HTML.WriteFile do both with the same options.
 //
-// Attachments, AttachmentRelationships, PDFVariant, PDFForms, PDFTags,
-// XMPMetadata and OutputIntent are not supported yet:
+// Attachments, AttachmentRelationships, PDFVariant, PDFForms, PDFTags and
+// OutputIntent are not supported yet:
 // setting them makes rendering or writing fail with an error that names
 // the field.
 type Options struct {
@@ -48,8 +48,11 @@ type Options struct {
 	// UncompressedPDF writes streams and objects as they are, which makes the
 	// file larger and easier to debug. Writing.
 	UncompressedPDF bool
-	// XMPMetadata are the paths or URLs of XMP metadata files to embed in
-	// the PDF file, opened with the fetcher of the document. Writing.
+	// XMPMetadata are the paths or URLs of files holding XML fragments to
+	// add to the XMP metadata packet of the PDF file, after those of
+	// Document.Metadata.XMPMetadata. They are opened with the fetcher of
+	// the document, and an error stops the writing. Only the variants of
+	// PDFVariant write an XMP metadata packet. Writing.
 	XMPMetadata []string
 	// CustomMetadata stores the custom metadata of the HTML document, its
 	// meta elements with other names, in the information dictionary of the
@@ -146,10 +149,6 @@ func (o *Options) validateWrite() error {
 
 	if o.PDFTags {
 		return notSupported("PDFTags")
-	}
-
-	if len(o.XMPMetadata) > 0 {
-		return notSupported("XMPMetadata")
 	}
 
 	if o.OutputIntent != "" {
