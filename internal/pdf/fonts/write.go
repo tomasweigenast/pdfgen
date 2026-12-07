@@ -2,6 +2,7 @@ package fonts
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -10,6 +11,7 @@ import (
 
 	gtfont "github.com/go-text/typesetting/font"
 
+	"github.com/tomasweigenast/pdfgen/internal/logging"
 	"github.com/tomasweigenast/pdfgen/internal/pdf/fonts/subset"
 	"github.com/tomasweigenast/pdfgen/internal/pdf/writer"
 )
@@ -18,7 +20,7 @@ import (
 type BuildOptions struct {
 	// Compress selects Flate for the font programs and CMaps.
 	Compress bool
-	// Hinting keeps the hinting programs of subset TrueType fonts.
+	// Hinting keeps the hints of subset fonts.
 	Hinting bool
 	// PDFVersion is the version of the file, such as "1.7". Up to 1.4 each
 	// font descriptor gets a CIDSet, which that version requires of subsets
@@ -62,7 +64,16 @@ func (f *Font) fontFile(o BuildOptions) ([]byte, error) {
 		}
 		return subset.Full(f.Face.Raw, f.Face.Index)
 	}
-	return f.parsed.Subset(f.order, subset.Options{KeepNotdef: len(f.missing) > 0, Hinting: o.Hinting, Blank: blank})
+	opts := subset.Options{KeepNotdef: len(f.missing) > 0, Hinting: o.Hinting, Blank: blank}
+	data, err := f.parsed.Subset(f.order, opts)
+	if errors.Is(err, subset.ErrCharStrings) {
+		// The glyphs are already numbered for the subset: the whole font
+		// cannot replace it, but a subset of the charstrings as they are can.
+		logging.Warnf("Unable to optimize %q, keeping its glyph programs as they are: %v", f.Family, err)
+		opts.KeepCharStrings = true
+		data, err = f.parsed.Subset(f.order, opts)
+	}
+	return data, err
 }
 
 // tables returns the advances and the texts to write: those of the glyphs
