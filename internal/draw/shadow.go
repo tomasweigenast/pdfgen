@@ -39,9 +39,11 @@ func drawBoxShadows(s *stream.Stream, clipped []boxes.RoundedBox, style *compute
 			rendering: string(style.ImageRendering()),
 		}
 		for _, b := range clipped {
-			s.PushState()
-			shadow.draw(s, b)
-			s.PopState()
+			s.Artifact(func() {
+				s.PushState()
+				shadow.draw(s, b)
+				s.PopState()
+			})
 		}
 	}
 }
