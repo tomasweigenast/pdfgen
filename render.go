@@ -39,6 +39,7 @@ func (h *HTML) Render(opts Options) (*Document, error) {
 		Environment:         env,
 		PresentationalHints: opts.PresentationalHints,
 		Targets:             collector,
+		Forms:               opts.PDFForms,
 	}
 	for _, css := range h.uaStylesheets {
 		sheet, err := css.stylesheet(env)
@@ -46,6 +47,10 @@ func (h *HTML) Render(opts Options) (*Document, error) {
 			return nil, fmt.Errorf("load user agent stylesheet: %w", err)
 		}
 		cascadeOpts.UAStylesheets = append(cascadeOpts.UAStylesheets, sheet)
+	}
+	if h.uaStylesheets != nil && opts.PDFForms {
+		// The styles of form controls follow replaced user agent styles too.
+		cascadeOpts.UAStylesheets = append(cascadeOpts.UAStylesheets, cascade.UAStylesheets(true)[1])
 	}
 	for _, css := range opts.Stylesheets {
 		sheet, err := css.stylesheet(env)

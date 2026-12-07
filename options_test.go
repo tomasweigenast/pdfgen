@@ -92,7 +92,6 @@ func TestOptionsOfLaterMilestonesAreRejected(t *testing.T) {
 		{"Attachments", pdfgen.Options{Attachments: []*pdfgen.Attachment{pdfgen.AttachmentFromString("data")}}, false},
 		{"AttachmentRelationships", pdfgen.Options{AttachmentRelationships: []string{"Data"}}, false},
 		{"PDFVariant", pdfgen.Options{PDFVariant: "pdf/a-3b"}, true},
-		{"PDFForms", pdfgen.Options{PDFForms: true}, true},
 		{"PDFTags", pdfgen.Options{PDFTags: true}, false},
 		{"OutputIntent", pdfgen.Options{OutputIntent: "srgb"}, true},
 	}

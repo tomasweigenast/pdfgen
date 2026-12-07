@@ -28,6 +28,8 @@ type Options struct {
 	PresentationalHints bool
 	// Stylesheets are user stylesheets.
 	Stylesheets []string
+	// Forms adds the user agent stylesheet of form controls.
+	Forms bool
 }
 
 // Document is an HTML document with its computed styles and a builder for
@@ -63,7 +65,11 @@ func NewDocument(t testing.TB, source string, opts Options) *Document {
 	}
 	if !opts.DefaultUA {
 		cascadeOpts.UAStylesheets = []*cascade.Stylesheet{csstest.UAStylesheet(t, env)}
+		if opts.Forms {
+			cascadeOpts.UAStylesheets = append(cascadeOpts.UAStylesheets, cascade.UAStylesheets(true)[1])
+		}
 	}
+	cascadeOpts.Forms = opts.Forms
 	for _, css := range opts.Stylesheets {
 		cascadeOpts.UserStylesheets = append(cascadeOpts.UserStylesheets, cascade.ParseStylesheet(css, baseURL, env))
 	}
