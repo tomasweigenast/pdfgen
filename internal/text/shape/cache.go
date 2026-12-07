@@ -1,8 +1,10 @@
 package shape
 
 import (
+	"encoding/binary"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/go-text/typesetting/language"
 
@@ -34,8 +36,11 @@ type cacheKey struct {
 	script      language.Script
 	rtl, hyphen bool
 	// text holds the run with its context, which starts before characters
-	// before the run.
+	// before the run. It is UTF-8 when every character is valid Unicode, and
+	// otherwise, with raw set, four bytes per character, which keeps apart
+	// the characters that UTF-8 would all turn into U+FFFD.
 	text          string
+	raw           bool
 	before, count int
 }
 
@@ -54,8 +59,9 @@ func (c *Cache) Shape(r Run) []Glyph {
 	key := cacheKey{
 		face: r.Face, size: r.Size, features: featuresKey(r.Features),
 		lang: r.Lang, script: r.Script, rtl: r.RTL, hyphen: r.Hyphen,
-		text: string(r.Text[from:to]), before: r.Start - from, count: r.End - r.Start,
+		before: r.Start - from, count: r.End - r.Start,
 	}
+	key.text, key.raw = runesKey(r.Text[from:to])
 	if glyphs, ok := c.runs[key]; ok {
 		return glyphs
 	}
@@ -69,6 +75,19 @@ func (c *Cache) Shape(r Run) []Glyph {
 		c.runes += key.count
 	}
 	return glyphs
+}
+
+func runesKey(text []rune) (key string, raw bool) {
+	for _, r := range text {
+		if !utf8.ValidRune(r) {
+			b := make([]byte, 0, 4*len(text))
+			for _, r := range text {
+				b = binary.LittleEndian.AppendUint32(b, uint32(r))
+			}
+			return string(b), true
+		}
+	}
+	return string(text), false
 }
 
 func featuresKey(features []fonts.Feature) string {

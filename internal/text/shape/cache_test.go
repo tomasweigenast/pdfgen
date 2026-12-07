@@ -87,3 +87,14 @@ func TestCacheKeepsItsSize(t *testing.T) {
 		}
 	}
 }
+
+func TestCacheTellsInvalidCharactersApart(t *testing.T) {
+	c := NewCache(GoText{})
+	face := testFace(t)
+	for _, text := range [][]rune{{'a', 0xd800, 'b'}, {'a', 0x110000, 'b'}, {'a', 0xfffd, 'b'}} {
+		c.Shape(Run{Text: text, End: len(text), Face: face, Size: 16})
+	}
+	if len(c.runs) != 3 {
+		t.Errorf("%d runs kept for 3 texts", len(c.runs))
+	}
+}
