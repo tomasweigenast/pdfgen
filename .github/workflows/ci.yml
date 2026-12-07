@@ -232,10 +232,70 @@ jobs:
       - name: Smoke test runtime
         run: bash .github/scripts/container-smoke.sh
 
+  # Validate the PDF/A and PDF/UA variants of the samples with veraPDF. Only
+  # Linux runs it; the test is skipped where veraPDF is not installed.
+  verapdf:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      VERAPDF_VERSION: '1.30.4'
+      VERAPDF_SHA256: 04415ef3f149526a3048b9889723e81320ddf013bd891bcc7f0f297f3eadcc23
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install veraPDF
+        env:
+          DOWNLOAD_DIR: ${{ runner.temp }}/verapdf-download
+          INSTALL_DIR: ${{ runner.temp }}/verapdf
+        run: |
+          mkdir -p "$DOWNLOAD_DIR"
+          archive="verapdf-greenfield-$VERAPDF_VERSION-installer.zip"
+          curl --fail --silent --show-error --location --retry 3 \
+            --output "$DOWNLOAD_DIR/$archive" \
+            "https://software.verapdf.org/rel/${VERAPDF_VERSION%.*}/$archive"
+          echo "$VERAPDF_SHA256  $DOWNLOAD_DIR/$archive" | sha256sum --check --strict -
+          unzip -q "$DOWNLOAD_DIR/$archive" -d "$DOWNLOAD_DIR/installer"
+          cat > "$DOWNLOAD_DIR/auto-install.xml" <<EOF
+          <?xml version="1.0" encoding="UTF-8" standalone="no"?>
+          <AutomatedInstallation langpack="eng">
+            <com.izforge.izpack.panels.htmlhello.HTMLHelloPanel id="welcome"/>
+            <com.izforge.izpack.panels.target.TargetPanel id="install_dir">
+              <installpath>$INSTALL_DIR</installpath>
+            </com.izforge.izpack.panels.target.TargetPanel>
+            <com.izforge.izpack.panels.packs.PacksPanel id="sdk_pack_select">
+              <pack index="0" name="veraPDF Runtime" selected="true"/>
+              <pack index="1" name="veraPDF Mac and *nix Scripts" selected="true"/>
+              <pack index="2" name="veraPDF Validation model" selected="false"/>
+              <pack index="3" name="veraPDF Documentation" selected="false"/>
+              <pack index="4" name="veraPDF Sample Plugins" selected="false"/>
+            </com.izforge.izpack.panels.packs.PacksPanel>
+            <com.izforge.izpack.panels.install.InstallPanel id="install"/>
+            <com.izforge.izpack.panels.finish.FinishPanel id="finish"/>
+          </AutomatedInstallation>
+          EOF
+          java -jar "$DOWNLOAD_DIR/installer/verapdf-greenfield-$VERAPDF_VERSION/verapdf-izpack-installer-$VERAPDF_VERSION.jar" "$DOWNLOAD_DIR/auto-install.xml"
+          echo "$INSTALL_DIR" >> "$GITHUB_PATH"
+      - run: verapdf --version
+      - name: Validate the PDF variants
+        env:
+          VERAPDF_REQUIRED: '1'
+        run: go test -count=1 -v -run TestVeraPDF .
+
   result:
     name: CI result
     if: always()
-    needs: [lint, build, test, packaging, container]
+    needs: [lint, build, test, verapdf, packaging, container]
     runs-on: ubuntu-latest
     steps:
       - name: Require all checks

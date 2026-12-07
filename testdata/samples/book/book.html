@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>A Short Book of Shapes</title>
+<meta name="author" content="pdfgen samples">
+<meta name="description" content="A small book with chapters, a table of contents, notes and figures">
+<meta name="keywords" content="sample, book, shapes">
+<style>
+  @page {
+    size: A5;
+    margin: 18mm 15mm 20mm;
+    @top-center { content: string(chapter); font-size: 8pt; color: #555; }
+    @bottom-center { content: counter(page); font-size: 9pt; }
+  }
+  @page :first { @top-center { content: none; } }
+  @page { @footnote { border-top: 0.5pt solid #777; padding-top: 3pt; } }
+  html { font-family: serif; font-size: 10.5pt; line-height: 1.4; counter-reset: chapter; }
+  h1 { string-set: chapter content(); font-size: 22pt; margin: 0 0 12pt; }
+  h2 { font-size: 15pt; margin: 18pt 0 6pt; counter-increment: chapter; }
+  h2::before { content: "Chapter " counter(chapter) ". "; color: #7a3b2e; }
+  h2 { break-before: page; string-set: chapter content(); }
+  p { margin: 0 0 8pt; text-align: justify; }
+  .cover { text-align: center; padding-top: 50mm; }
+  .cover p { text-align: center; }
+  h2.plain { counter-increment: none; }
+  h2.plain::before { content: none; }
+  nav ol { list-style: none; padding: 0; }
+  nav a { text-decoration: none; color: inherit; }
+  nav a::after { content: leader(".") target-counter(attr(href), page); }
+  figure { margin: 10pt 0; text-align: center; break-inside: avoid; }
+  figure img { width: 60mm; }
+  figcaption { font-size: 9pt; font-style: italic; }
+  .note { float: footnote; footnote-display: block; font-size: 8.5pt; }
+  blockquote { margin: 8pt 0 8pt 12pt; font-style: italic; }
+</style>
+</head>
+<body>
+<section class="cover">
+  <h1>A Short Book of Shapes</h1>
+  <p>Circles, squares and triangles</p>
+  <p>Written for the pdfgen sample collection</p>
+</section>
+
+<nav id="toc" aria-label="Contents">
+  <h2 class="plain">Contents</h2>
+  <ol>
+    <li><a href="#circles">Circles</a></li>
+    <li><a href="#squares">Squares</a></li>
+    <li><a href="#triangles">Triangles</a></li>
+  </ol>
+</nav>
+
+<article>
+  <h2 id="circles">Circles</h2>
+  <p>A circle is the set of points at a fixed distance from a centre.<span class="note">The fixed distance is called the radius.</span>
+  Nothing is simpler to describe, and few things are as pleasant to draw.</p>
+  <figure>
+    <img src="figure.svg" alt="A red circle, a blue square and a green triangle on a cream background">
+    <figcaption>Figure 1. The three shapes of this book.</figcaption>
+  </figure>
+  <p>Ancient builders used a rope and a peg. Today we use
+  <a href="https://example.com/compass">a compass</a>, or a computer.</p>
+  <blockquote>Every point is as far from the centre as every other.</blockquote>
+
+  <h2 id="squares">Squares</h2>
+  <p>A square has four equal sides and four right angles.<span class="note">A square is also a rectangle and a rhombus.</span>
+  Tiles, windows and chessboards are squares or made of them.</p>
+  <ol>
+    <li>Draw a line segment.</li>
+    <li>Raise a perpendicular at each end.</li>
+    <li>Close the figure with a fourth side.</li>
+  </ol>
+  <p>See also <a href="#circles">the chapter on circles</a> for a rounder view.</p>
+
+  <h2 id="triangles">Triangles</h2>
+  <p>Three points, three sides, one rigid shape. Bridges and roofs rely on it.</p>
+  <ul>
+    <li>Equilateral: three equal sides.</li>
+    <li>Isosceles: two equal sides.</li>
+    <li>Scalene: no equal sides.</li>
+  </ul>
+  <p>Le triangle est une forme <span lang="fr">très ancienne</span> in the language of geometry.</p>
+</article>
+</body>
+</html>
