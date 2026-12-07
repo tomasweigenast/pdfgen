@@ -15,11 +15,14 @@ import (
 // with -ldflags.
 var Version = "dev"
 
+// producer names the software that wrote the file.
+func producer() string { return "pdfgen " + Version }
+
 // SetInfo fills the document information dictionary info from the metadata
 // of the source document, and the language of the catalog. A nil m only sets
 // the producer.
 func SetInfo(info, catalog *writer.Dict, m *html.Metadata) {
-	info.Set("Producer", writer.Text("pdfgen "+Version))
+	info.Set("Producer", writer.Text(producer()))
 	if m == nil {
 		return
 	}
