@@ -53,11 +53,16 @@ type Environment struct {
 // stops the rendering (see urls.IsFatal).
 func (env *Environment) Err() error { return env.fatal }
 
-// check records err if it is fatal.
-func (env *Environment) check(err error) {
-	if env.fatal == nil && urls.IsFatal(err) {
+// check records err if it is fatal, and reports whether it is. A fatal error
+// is not logged: it stops the rendering.
+func (env *Environment) check(err error) bool {
+	if !urls.IsFatal(err) {
+		return false
+	}
+	if env.fatal == nil {
 		env.fatal = err
 	}
+	return true
 }
 
 func (env *Environment) mediaType() string {
@@ -333,8 +338,9 @@ func (s *Stylesheet) importRule(rule *syntax.AtRule, layer string, layered bool)
 		return
 	}
 	if _, err := loadStylesheet(url, s.env, false, s, newLayer, newLayered); err != nil {
-		s.env.check(err)
-		logging.Errorf("Failed to load stylesheet at %s : %s", url, err)
+		if !s.env.check(err) {
+			logging.Errorf("Failed to load stylesheet at %s : %s", url, err)
+		}
 	}
 }
 

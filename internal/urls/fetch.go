@@ -1,7 +1,6 @@
 package urls
 
 import (
-	"compress/flate"
 	"compress/gzip"
 	"context"
 	"crypto/tls"
@@ -215,9 +214,7 @@ func (f *DefaultFetcher) fetchHTTP(ctx context.Context, url string, headers http
 	}
 
 	body := decodeBody(resp.Body, resp.Header.Get("Content-Encoding"))
-	if body != io.ReadCloser(resp.Body) {
-		resp.Header.Del("Content-Encoding")
-	}
+	resp.Header.Del("Content-Encoding")
 	out := &Response{
 		URL:    resp.Request.URL.String(),
 		Status: resp.StatusCode,
@@ -241,14 +238,12 @@ func parseContentType(value string) (mimeType, charset string) {
 	return mt, params["charset"]
 }
 
-// decodeBody undoes a gzip or deflate content coding. The decoder starts
-// reading on first use, so an empty body is not an error until it is read.
+// decodeBody undoes a gzip content coding. Any other coding is left as is. The
+// decoder starts reading on first use, so an empty body is not an error until
+// it is read.
 func decodeBody(body io.ReadCloser, coding string) io.ReadCloser {
-	switch strings.ToLower(strings.TrimSpace(coding)) {
-	case "gzip", "x-gzip":
+	if coding == "gzip" {
 		return &decodedBody{src: body, open: func(r io.Reader) (io.Reader, error) { return gzip.NewReader(r) }}
-	case "deflate":
-		return &decodedBody{src: body, open: func(r io.Reader) (io.Reader, error) { return flate.NewReader(r), nil }}
 	}
 	return body
 }
