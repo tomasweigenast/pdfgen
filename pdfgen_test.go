@@ -301,6 +301,18 @@ func TestBaseURLResolvesResources(t *testing.T) {
 			}
 			return h
 		}},
+		{"opened file", func(t *testing.T) *pdfgen.HTML {
+			f, err := os.Open(filepath.Join(dir, "page.html"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer f.Close()
+			h, err := pdfgen.HTMLFromReader(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return h
+		}},
 		{"url", func(t *testing.T) *pdfgen.HTML {
 			h, err := pdfgen.HTMLFromURL(server.URL + "/page.html")
 			if err != nil {

@@ -1,6 +1,9 @@
 package pdfgen
 
 import (
+	"io"
+	"os"
+
 	"github.com/tomasweigenast/pdfgen/internal/urls"
 )
 
@@ -71,4 +74,14 @@ func WithFetcher(f Fetcher) SourceOption {
 // "print" by default.
 func WithMediaType(mediaType string) SourceOption {
 	return func(c *sourceConfig) { c.mediaType = mediaType }
+}
+
+// readerName returns the name of a reader that has one, such as an opened
+// *os.File, to serve as its base URL. The standard input has none.
+func readerName(r io.Reader) string {
+	named, ok := r.(interface{ Name() string })
+	if !ok || r == io.Reader(os.Stdin) {
+		return ""
+	}
+	return named.Name()
 }
