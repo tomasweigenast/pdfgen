@@ -27,6 +27,9 @@ type Options struct {
 	ColorProfiles map[string]bool
 	// Compress selects Flate for the stream data.
 	Compress bool
+	// Tags records the marked-content sequences of a tagged page; nil
+	// draws untagged content.
+	Tags *Tags
 }
 
 type colorState struct {
