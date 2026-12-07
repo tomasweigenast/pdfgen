@@ -32,6 +32,9 @@ type Options struct {
 	// Identifier is the first element of the file identifier; empty derives
 	// it from the content.
 	Identifier []byte
+	// Finisher, when not nil, is called with the complete file before it is
+	// written; its error stops the writing.
+	Finisher func(*writer.PDF) error
 }
 
 // WritePDF writes the document as a PDF file to w.
@@ -81,6 +84,12 @@ func Generate(doc *Document, w io.Writer, opts Options) error {
 	res.Font = file.Add(fontDict)
 	if err := res.Embed(file, resourcesRef); err != nil {
 		return fmt.Errorf("embed resources: %w", err)
+	}
+
+	if opts.Finisher != nil {
+		if err := opts.Finisher(file); err != nil {
+			return fmt.Errorf("finisher: %w", err)
+		}
 	}
 
 	err = file.Write(w, writer.WriteOptions{

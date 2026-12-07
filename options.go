@@ -42,6 +42,9 @@ type Options struct {
 	// FontConfig provides the fonts. Nil makes a new configuration for the
 	// rendering.
 	FontConfig *FontConfiguration
+	// Finisher, when not nil, post-processes the PDF file before it is
+	// written.
+	Finisher Finisher
 }
 
 var pdfVersionPattern = regexp.MustCompile(`^[1-9]\.[0-9]$`)

@@ -9,6 +9,7 @@ import (
 	"github.com/tomasweigenast/pdfgen/internal/html"
 	"github.com/tomasweigenast/pdfgen/internal/logging"
 	"github.com/tomasweigenast/pdfgen/internal/pdf"
+	"github.com/tomasweigenast/pdfgen/internal/pdf/writer"
 )
 
 // Document is a laid-out document: its pages, ready to be written as a PDF
@@ -83,12 +84,16 @@ func (d *Document) WritePDF(w io.Writer, opts Options) error {
 		return err
 	}
 	logging.Progressf("Step 6 - Drawing pages and generating PDF")
-	err := d.doc.WritePDF(w, pdf.Options{
+	pdfOpts := pdf.Options{
 		Zoom:         opts.Zoom,
 		Uncompressed: opts.UncompressedPDF,
 		PDFVersion:   opts.PDFVersion,
 		Identifier:   opts.PDFIdentifier,
-	})
+	}
+	if opts.Finisher != nil {
+		pdfOpts.Finisher = func(p *writer.PDF) error { return opts.Finisher(d, p) }
+	}
+	err := d.doc.WritePDF(w, pdfOpts)
 	if err != nil {
 		return fmt.Errorf("write PDF: %w", err)
 	}
