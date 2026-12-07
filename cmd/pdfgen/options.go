@@ -1,5 +1,7 @@
 package main
 
+import "github.com/tomasweigenast/pdfgen/internal/pdf/variants"
+
 // The table below is the single description of the command line: the argument
 // parser, the flag set, the usage line and the help text all read it.
 
@@ -64,11 +66,7 @@ func (o *option) names() string {
 }
 
 // pdfVariants are the values of --pdf-variant.
-var pdfVariants = []string{
-	"pdf/a-1b", "pdf/a-2b", "pdf/a-3b", "pdf/a-2u", "pdf/a-3u", "pdf/a-4u",
-	"pdf/a-1a", "pdf/a-2a", "pdf/a-3a", "pdf/a-4e", "pdf/a-4f",
-	"pdf/ua-1", "pdf/ua-2", "pdf/x-1a", "pdf/x-3", "pdf/x-4", "pdf/x-5g", "debug",
-}
+var pdfVariants = variants.Names()
 
 // options lists every flag. The order matters: it is the order of the help,
 // and of the candidates that an ambiguous abbreviation reports.

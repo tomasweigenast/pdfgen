@@ -78,41 +78,6 @@ func TestOptionsCoverEveryDefaultOption(t *testing.T) {
 	}
 }
 
-func TestOptionsOfLaterMilestonesAreRejected(t *testing.T) {
-	h := fromString(t, `<p>`)
-	doc, err := h.Render(pdfgen.Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	tests := []struct {
-		field string
-		opts  pdfgen.Options
-		// render tells whether rendering uses the option, besides writing.
-		render bool
-	}{
-		{"PDFVariant", pdfgen.Options{PDFVariant: "pdf/a-3b"}, true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.field, func(t *testing.T) {
-			want := tt.field + " is not supported yet"
-			_, err := h.Render(tt.opts)
-			switch {
-			case tt.render && (err == nil || !strings.Contains(err.Error(), want)):
-				t.Errorf("Render error = %v, want %q", err, want)
-			case !tt.render && err != nil:
-				t.Errorf("Render error = %v, want none", err)
-			}
-			var out bytes.Buffer
-			if err := doc.WritePDF(&out, tt.opts); err == nil || !strings.Contains(err.Error(), want) {
-				t.Errorf("WritePDF error = %v, want %q", err, want)
-			}
-			if out.Len() != 0 {
-				t.Errorf("WritePDF wrote %d bytes before failing", out.Len())
-			}
-		})
-	}
-}
-
 func TestJPEGQualityIsClamped(t *testing.T) {
 	testutil.AssertNoLogs(t)
 	h := fromString(t, `<img src="not-optimized.jpg">`, pdfgen.WithBaseURL(testutil.ResourceURL(t, "x")))
