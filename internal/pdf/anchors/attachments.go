@@ -3,6 +3,7 @@ package anchors
 import (
 	"context"
 	"crypto/md5"
+	"fmt"
 	"io"
 	"mime"
 	"net/url"
@@ -182,7 +183,11 @@ func EmbedFiles(file *writer.PDF, linked []html.Attachment, attachments []Attach
 		all = append(all, a)
 	}
 
-	var names writer.Array
+	type entry struct {
+		name string
+		ref  writer.Ref
+	}
+	var entries []entry
 	embeddedFiles := all[:0:0]
 	for _, a := range all {
 		ref, name, ok := embedFile(file, a, compress)
@@ -191,9 +196,15 @@ func EmbedFiles(file *writer.PDF, linked []html.Attachment, attachments []Attach
 		}
 		a.Spec = ref
 		embeddedFiles = append(embeddedFiles, a)
-		names = append(names, writer.Text(name), ref)
+		entries = append(entries, entry{name, ref})
 	}
-	if len(names) > 0 {
+	if len(entries) > 0 {
+		// Name trees are sorted by key, and the key is the /F string.
+		slices.SortStableFunc(entries, func(a, b entry) int { return strings.Compare(a.name, b.name) })
+		names := make(writer.Array, 0, 2*len(entries))
+		for _, e := range entries {
+			names = append(names, writer.Literal([]byte(e.name)), e.ref)
+		}
 		tree := file.Add(writer.NewDict("Names", names))
 		existing, _ := file.Catalog().Get("Names")
 		dict, ok := existing.(*writer.Dict)
@@ -206,11 +217,17 @@ func EmbedFiles(file *writer.PDF, linked []html.Attachment, attachments []Attach
 	return embeddedFiles
 }
 
+// maxAttachmentSize is the size above which an attachment is not embedded.
+// A file is held in memory, and again when compressed, so the limit bounds
+// the memory a source can take.
+var maxAttachmentSize = 256 << 20
+
 // embedFile writes the file specification of a, with the stream of the
 // file, and returns its reference and file name. ok is false, after
 // logging the reason, when the file cannot be read.
 func embedFile(file *writer.PDF, a Attachment, compress bool) (ref writer.Ref, name string, ok bool) {
 	if a.Open == nil {
+		logging.Errorf("Failed to load attachment: no source")
 		return writer.Ref{}, "", false
 	}
 	src, err := a.Open()
@@ -218,8 +235,11 @@ func embedFile(file *writer.PDF, a Attachment, compress bool) (ref writer.Ref, n
 		logging.Errorf("Failed to load attachment: %v", err)
 		return writer.Ref{}, "", false
 	}
-	data, err := io.ReadAll(src.Body)
+	data, err := io.ReadAll(io.LimitReader(src.Body, int64(maxAttachmentSize)+1))
 	src.Body.Close()
+	if err == nil && len(data) > maxAttachmentSize {
+		err = fmt.Errorf("attachment is larger than %d bytes", maxAttachmentSize)
+	}
 	if err != nil {
 		logging.Errorf("Failed to load attachment: %v", err)
 		return writer.Ref{}, "", false
@@ -262,7 +282,9 @@ func fileName(a Attachment, src *urls.Source) string {
 	}
 	if src.BaseURL != "" && !strings.HasPrefix(src.BaseURL, "data:") {
 		if u, err := url.Parse(src.BaseURL); err == nil && u.Path != "" {
-			return path.Base(u.Path)
+			if base := path.Base(u.Path); base != "/" && base != "." {
+				return base
+			}
 		}
 	}
 	return "attachment.bin"
