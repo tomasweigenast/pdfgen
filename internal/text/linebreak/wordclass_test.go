@@ -21,7 +21,7 @@ func TestWhiteCommonCharacters(t *testing.T) {
 }
 
 func BenchmarkWordBreakClass(b *testing.B) {
-	text := []rune("The quick brown fox, jumps over 12.5 lazy dogs: café naïve.")
+	const text = "The quick brown fox, jumps over 12.5 lazy dogs: café naïve."
 	for b.Loop() {
 		prev := wbOther
 		for _, r := range text {
