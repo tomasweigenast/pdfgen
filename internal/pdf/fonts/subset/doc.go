@@ -10,6 +10,8 @@
 // CFF charstrings are flattened: subroutine calls are replaced by the code
 // they run, and the subset has no subroutines.
 //
-// Supported sources are TrueType outlines (glyf) and name-keyed CFF.
-// CID-keyed CFF and CFF2 are reported with [ErrUnsupported].
+// Supported sources are TrueType outlines (glyf) and CFF, name-keyed or
+// CID-keyed. The glyphs of a CID-keyed subset get their index as CID, so
+// that a PDF CIDFontType0 font selects them like the glyphs of the other
+// subsets. CFF2 is reported with [ErrUnsupported].
 package subset

@@ -157,11 +157,45 @@ func blankOutlines(tables map[string][]byte) error {
 		return rewriteGlyf(tables, func(int, []byte) []byte { return nil })
 	}
 	if cff, ok := tables["CFF "]; ok {
+		if isCIDKeyed(cff) {
+			return blankCIDCFF(tables)
+		}
 		blank, err := blankCFF(cff)
 		if err != nil {
 			return err
 		}
 		tables["CFF "] = blank
 	}
+	return nil
+}
+
+// blankCIDCFF empties every glyph of a CID-keyed CFF table, keeping its
+// charset.
+func blankCIDCFF(tables map[string][]byte) error {
+	c, err := parseCIDCFF(tables["CFF "])
+	if err != nil {
+		return err
+	}
+	// The glyphs keep their CIDs: the font is embedded whole, and the codes
+	// drawn are the CIDs of its charset.
+	cids, err := cidCharset(tables["CFF "])
+	if err != nil {
+		return err
+	}
+	glyphs := make([]uint16, len(c.charStrings))
+	cidCount := 0
+	for i := range glyphs {
+		glyphs[i] = uint16(i)
+		cidCount = max(cidCount, int(cids[i])+1)
+	}
+	charset := []byte{0}
+	for _, cid := range cids[1:] {
+		charset = binary.BigEndian.AppendUint16(charset, cid)
+	}
+	blank, err := c.write(glyphs, Options{Blank: true}, charset, cidCount)
+	if err != nil {
+		return err
+	}
+	tables["CFF "] = blank
 	return nil
 }
