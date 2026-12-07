@@ -6,7 +6,7 @@ pdfgen lays out HTML and CSS for paged media and writes PDF files. It targets pr
 
 Inspired by [WeasyPrint](https://github.com/Kozea/WeasyPrint).
 
-> **Status:** usable for documents such as invoices, reports, books and tickets. Not supported yet: PDF/A, PDF/UA and PDF/X variants, tagged PDF, PDF forms, embedded attachments, XMP metadata, output intents and color profiles. The options for these features exist and fail with an error that names them.
+> **Status:** usable for documents such as invoices, reports, books and tickets, including tagged, accessible and archival PDF files with forms and attachments.
 
 ## Features
 
@@ -18,7 +18,9 @@ Inspired by [WeasyPrint](https://github.com/Kozea/WeasyPrint).
   - Fonts 4 (`@font-face`, system fonts, OpenType features, variable fonts), Text 3 (hyphenation, line breaking, justification, bidirectional text), Colors 4/5, gradients, transforms and `@counter-style`.
 - Text shaping with ligatures, kerning and complex scripts; color fonts (COLR, SVG and bitmap glyphs).
 - Images: PNG, JPEG, GIF, WebP, BMP, TIFF and SVG, with a built-in SVG renderer.
-- PDF output: subset fonts, links, named destinations, outlines, document metadata, optional image recompression and resolution limits.
+- PDF output: subset fonts (TrueType, CFF, CID-keyed CFF, variable fonts at their instance, bitmap fonts), links, named destinations, outlines, document metadata, optional image recompression and resolution limits.
+- Tagged PDF for accessibility, PDF form fields from HTML form controls, embedded attachments, XMP metadata, ICC color profiles (`@color-profile`, `device-cmyk()`) and output intents.
+- PDF/A (1b, 2b, 3b, 2u, 3u, 4u, 1a, 2a, 3a, 4e, 4f), PDF/UA (1, 2) and PDF/X (1a, 3, 4, 5g) variants; see [PDF standards](#pdf-standards).
 
 ## Quick start
 
@@ -98,17 +100,17 @@ their value attached (`-j80`). `pdfgen -h` lists them all:
 | | `-i`, `--info` | print information about the system and exit |
 | | `--version` | print the version and exit |
 | Rendering | `-s`, `--stylesheet STYLESHEET` | user stylesheet, a file path or a URL; repeatable |
-| | `-a`, `--attachment ATTACHMENT` | file to embed in the PDF; repeatable (not supported yet) |
-| | `--attachment-relationship RELATIONSHIP` | relationship of the next attachment, such as `Source` or `Data`; repeatable (not supported yet) |
+| | `-a`, `--attachment ATTACHMENT` | file to embed in the PDF; repeatable |
+| | `--attachment-relationship RELATIONSHIP` | relationship of the next attachment, such as `Source` or `Data`; repeatable |
 | | `--pdf-identifier IDENTIFIER` | identifier of the PDF file |
-| | `--pdf-variant VARIANT` | PDF standard to conform to, such as `pdf/a-3b` or `pdf/ua-1` (not supported yet) |
+| | `--pdf-variant VARIANT` | PDF standard to conform to, such as `pdf/a-3b` or `pdf/ua-1` |
 | | `--pdf-version VERSION` | version of the PDF format, such as `1.7` |
-| | `--pdf-forms` | turn form controls into PDF form fields (not supported yet) |
-| | `--pdf-tags` | tag the PDF for accessibility (not supported yet) |
+| | `--pdf-forms` | turn form controls into PDF form fields |
+| | `--pdf-tags` | tag the PDF for accessibility |
 | | `--uncompressed-pdf` | write the PDF without compressing it, to ease debugging |
-| | `--xmp-metadata XMP` | XMP metadata file to embed; repeatable (not supported yet) |
-| | `--custom-metadata` | store custom `meta` elements in the PDF metadata (not supported yet) |
-| | `--output-intent INTENT` | `srgb`, `device-cmyk` or a color profile name (not supported yet) |
+| | `--xmp-metadata XMP` | XMP metadata file to embed; repeatable |
+| | `--custom-metadata` | store custom `meta` elements in the PDF metadata |
+| | `--output-intent INTENT` | `srgb`, `device-cmyk` or a color profile name |
 | | `-p`, `--presentational-hints` | turn presentational HTML attributes into styles |
 | | `--optimize-images` | recompress images losslessly as tightly as possible |
 | | `-j`, `--jpeg-quality QUALITY` | recompress JPEG images at this quality, 1 to 100 |
@@ -138,7 +140,7 @@ Exit status:
 | Status | Meaning |
 |---|---|
 | 0 | the PDF was written (or `--help`, `--info`, `--version`) |
-| 1 | the conversion failed, for example an input that cannot be read or an option that is not supported yet; nothing is written |
+| 1 | the conversion failed, for example an input or an XMP metadata file that cannot be read; nothing is written |
 | 2 | the command line is wrong: an unknown option, a missing argument or an invalid value |
 
 ## Go library
@@ -208,6 +210,53 @@ Stylesheets can also come from files and URLs (`CSSFromFile`, `CSSFromURL`,
 `CSSFromReader`, `CSSGuess`). `PresentationalHints` turns attributes such as
 `bgcolor` into styles, `FullFonts` and `Hinting` control font embedding, and a
 `FontConfiguration` or a `CounterStyle` can be shared between renderings.
+
+### PDF standards
+
+`PDFVariant` (`--pdf-variant`) writes a file for a PDF standard: it sets the
+PDF version, adds the identification of the standard to the XMP metadata,
+and adds the output intent and the other entries that the standard requires.
+
+| Standard | Variants |
+|---|---|
+| PDF/A, archiving | `pdf/a-1b`, `pdf/a-2b`, `pdf/a-3b`, `pdf/a-2u`, `pdf/a-3u`, `pdf/a-4u`, `pdf/a-1a`, `pdf/a-2a`, `pdf/a-3a`, `pdf/a-4e`, `pdf/a-4f` |
+| PDF/UA, accessibility | `pdf/ua-1`, `pdf/ua-2` |
+| PDF/X, printing | `pdf/x-1a`, `pdf/x-3`, `pdf/x-4`, `pdf/x-5g` |
+
+The PDF/UA variants and the PDF/A variants of level A tag the content, which
+`PDFTags` (`--pdf-tags`) also does on its own: the file gets a structure tree
+of headings, paragraphs, lists, tables, figures with their `alt` text, links
+and form fields, and the language of the document from its `lang`
+attribute. `PDFForms` (`--pdf-forms`) turns form controls into PDF form
+fields, and so does `appearance: auto` on a control without it. Attachments
+come from `Attachments` (`-a`) and from `<link rel=attachment>` and
+`<a rel=attachment>` elements; PDF/A-3 and later give each one its
+relationship to the document.
+
+```go
+data := pdfgen.AttachmentFromString(`{"order": 1}`)
+data.Name = "order.json"
+data.Relationship = "Data"
+err := doc.WriteFile("order.pdf", pdfgen.Options{
+	PDFVariant:  "pdf/a-3b",
+	PDFTags:     true,
+	PDFForms:    true,
+	Attachments: []*pdfgen.Attachment{data},
+})
+```
+
+Color profiles declared with `@color-profile` are embedded, and the output
+intent of the file (`OutputIntent`, `--output-intent`) can be `srgb`,
+`device-cmyk` or one of these profiles. `XMPMetadata` adds XML fragments to the
+XMP metadata of the variants, and `CustomMetadata` stores the other `meta`
+elements of the document in the PDF metadata.
+
+The continuous integration checks sample documents with veraPDF in every
+PDF/A and PDF/UA variant. A file can still break some rules of a standard,
+depending on its content: form fields leave their appearance to the viewer,
+images are interpolated unless `image-rendering` asks otherwise, PDF/A-1
+files keep their transparency, and PDF/UA-2 asks for structure that the
+HTML elements do not give, such as the numbering of lists.
 
 ### Render once, write many times, combine documents
 
