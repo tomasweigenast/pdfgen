@@ -86,9 +86,49 @@ func TestMissingGlyphsOfBitmapFontsAreBlank(t *testing.T) {
 		s.EndText()
 	})
 	validate(t, pdf)
-	for _, want := range []string{"/FirstChar 5", "/LastChar 5", "/Widths [0]", "[<05>] TJ"} {
+	for _, want := range []string{"/FirstChar 5", "/LastChar 5", "/Differences [5 /5]", "/Widths [0]", "[<05>] TJ"} {
 		if !bytes.Contains(pdf, []byte(want)) {
 			t.Errorf("output lacks %q", want)
 		}
+	}
+}
+
+func TestBitmapFontAdjustmentsAreInThousandthsOfOneUnit(t *testing.T) {
+	face := loadFace(t, testutil.ResourcePath(t, "testfont.otb"))
+	pdf := buildPDF(t, 20, 6, fonts.BuildOptions{}, fonts.NewRegistry(false), func(s *stream.Stream) {
+		font := s.AddFont(face)
+		cid := font.CID(3)
+		font.SetText(cid, "A")
+		s.BeginText()
+		s.SetTextMatrix(1, 0, 0, -1, 0, 4)
+		s.SetFont(font, 4)
+		s.ShowGlyphs([]fonts.TJElement{{CID: cid, Before: -250, Adjust: -250}, {CID: cid}})
+		s.EndText()
+	})
+	if !bytes.Contains(pdf, []byte(" 1 Tf\n[<>-250<03>-250<03>] TJ")) {
+		t.Errorf("unexpected text: %q", pdf)
+	}
+}
+
+func TestBitmapFontCodesBeyondOneByte(t *testing.T) {
+	face := loadFace(t, testutil.ResourcePath(t, "testfont.otb"))
+	pdf := buildPDF(t, 8, 6, fonts.BuildOptions{}, fonts.NewRegistry(false), func(s *stream.Stream) {
+		font := s.AddFont(face)
+		cid := font.MissingCID('☃', 1000)
+		font.SetText(cid, "☃")
+		s.BeginText()
+		s.SetFont(font, 4)
+		s.ShowGlyphs([]fonts.TJElement{{CID: 300}, {CID: cid}})
+		s.EndText()
+	})
+	validate(t, pdf)
+	// A code that does not fit a byte is shown as code 0.
+	for _, want := range []string{"[<0005>] TJ", "/FirstChar 5", "/Differences [5 /5]"} {
+		if !bytes.Contains(pdf, []byte(want)) {
+			t.Errorf("output lacks %q", want)
+		}
+	}
+	if bytes.Contains(pdf, []byte("/300")) {
+		t.Error("a glyph beyond the 256th has a character procedure")
 	}
 }

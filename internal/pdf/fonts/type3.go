@@ -49,12 +49,19 @@ func (f *Font) bitmapDictionary(pdf *writer.PDF, full bool, o BuildOptions) *wri
 		first = max(first, 0)
 	}
 
+	if f.usesCodesAbove(maxBitmapCode) {
+		logging.Warnf("Too many glyphs used from %q, glyphs beyond the 256th are shown as .notdef", f.Family)
+	}
+
 	var differences writer.Array
 	for _, code := range sortedKeys(widths) {
 		if code > maxBitmapCode {
 			break
 		}
-		if code == 0 || !has(widths, code-1) {
+		if !chars[code] {
+			continue
+		}
+		if code == 0 || !chars[code-1] || !has(widths, code-1) {
 			differences = append(differences, writer.Int(code))
 		}
 		differences = append(differences, writer.Name(strconv.Itoa(int(code))))
@@ -111,4 +118,19 @@ func (f *Font) bitmapDictionary(pdf *writer.PDF, full bool, o BuildOptions) *wri
 func has(m map[uint16]float64, k uint16) bool {
 	_, ok := m[k]
 	return ok
+}
+
+// usesCodesAbove reports whether text was shown with a code above max.
+func (f *Font) usesCodesAbove(max uint16) bool {
+	for code := range f.widths {
+		if code > max {
+			return true
+		}
+	}
+	for code := range f.text {
+		if code > max {
+			return true
+		}
+	}
+	return false
 }

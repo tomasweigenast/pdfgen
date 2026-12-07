@@ -126,3 +126,17 @@ func FuzzBitmapTables(f *testing.F) {
 		}
 	})
 }
+
+func TestOverlappingRangesWithoutMetricsDoNotHideOthers(t *testing.T) {
+	ranges := []indexRange{
+		{first: 0, last: 10},
+		{first: 3, last: 4, metrics: &glyphMetrics{height: 2, width: 2, advance: 2, bearingY: 2}},
+	}
+	g := &bitmapGlyph{format: 5}
+	if !g.setMetrics([]byte{0xc0}, 3, ranges) || g.height != 2 || g.width != 2 {
+		t.Errorf("glyph = %+v", g)
+	}
+	if g.setMetrics([]byte{0xc0}, 7, ranges) {
+		t.Error("glyph 7 has no metrics")
+	}
+}

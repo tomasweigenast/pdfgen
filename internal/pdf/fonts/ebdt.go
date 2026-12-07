@@ -15,9 +15,10 @@ import (
 // a few bytes may claim millions of glyphs.
 const (
 	// maxBitmapEntries is the number of glyph locations read from the index
-	// subtables of the strike. Every glyph has at most one, so a font that
-	// needs more repeats glyphs over several ranges.
-	maxBitmapEntries = 1 << 20
+	// subtables of the strike. Glyph indices have 16 bits and every glyph has
+	// one location, so a font that needs more than twice that repeats glyphs
+	// over several ranges.
+	maxBitmapEntries = 1 << 17
 	// bitmapHeaderSize is the size of the header of EBLC, where the records
 	// of the strikes start.
 	bitmapHeaderSize = 8
@@ -141,12 +142,12 @@ func parseBitmapStrike(eblc, ebdt []byte, family string) (*bitmapStrike, error) 
 
 	strike := &bitmapStrike{glyphs: map[uint16]*bitmapGlyph{}}
 	for _, loc := range locs {
-		if loc.start >= len(ebdt) || loc.end <= loc.start {
+		if loc.start >= int64(len(ebdt)) || loc.end <= loc.start {
 			// A glyph without data is not drawn.
 			continue
 		}
 		g := &bitmapGlyph{format: loc.format}
-		data := ebdt[loc.start:min(loc.end, len(ebdt))]
+		data := ebdt[loc.start:min(loc.end, int64(len(ebdt)))]
 		if !g.setMetrics(data, int(loc.gid), ranges) {
 			logging.Warnf("Unknown bitmap metrics in %q for glyph: %d", family, loc.gid)
 			continue
@@ -173,7 +174,7 @@ func (g *bitmapGlyph) setMetrics(data []byte, gid int, ranges []indexRange) bool
 		for _, r := range ranges {
 			if int(r.first) <= gid && gid <= int(r.last) {
 				if r.metrics == nil {
-					return false
+					continue
 				}
 				g.height, g.width = r.metrics.height, r.metrics.width
 				g.advance = r.metrics.width
@@ -208,7 +209,7 @@ func (g *bitmapGlyph) setMetrics(data []byte, gid int, ranges []indexRange) bool
 type location struct {
 	gid        uint16
 	format     int
-	start, end int
+	start, end int64
 }
 
 // readLocations returns the data location of every glyph of the first strike
@@ -260,7 +261,7 @@ func readIndexSubtable(eblc []byte, table, first, last, budget int) (out []locat
 	}
 	body := table + 8
 	n := last - first + 1
-	add := func(gid, start, end int) {
+	add := func(gid int, start, end int64) {
 		if len(out) < budget {
 			out = append(out, location{gid: uint16(gid), format: imageFormat, start: start, end: end})
 		}
@@ -272,7 +273,7 @@ func readIndexSubtable(eblc []byte, table, first, last, budget int) (out []locat
 		if format == 3 {
 			size = 2
 		}
-		if body+(n+1)*size > len(eblc) {
+		if (len(eblc)-body)/size < n+1 {
 			return nil, nil, false
 		}
 		read := func(i int) int {
@@ -284,7 +285,7 @@ func readIndexSubtable(eblc []byte, table, first, last, budget int) (out []locat
 			return v
 		}
 		for i := 0; i < n && len(out) < budget; i++ {
-			add(first+i, base+read(i), base+read(i+1))
+			add(first+i, int64(base)+int64(read(i)), int64(base)+int64(read(i+1)))
 		}
 	case 2:
 		imageSize, ok := u32(eblc, body)
@@ -294,30 +295,30 @@ func readIndexSubtable(eblc []byte, table, first, last, budget int) (out []locat
 		}
 		metrics = m
 		for i := 0; i < n && len(out) < budget; i++ {
-			add(first+i, base+imageSize*i, base+imageSize*(i+1))
+			add(first+i, int64(base)+int64(imageSize)*int64(i), int64(base)+int64(imageSize)*int64(i+1))
 		}
 	case 4:
 		num, ok := u32(eblc, body)
-		if !ok || num < 0 || body+4+(num+1)*4 > len(eblc) {
+		if !ok || num < 0 || (len(eblc)-body-4)/4 < num+1 {
 			return nil, nil, false
 		}
 		for i := 0; i < num && len(out) < budget; i++ {
 			gid, _ := u16(eblc, body+4+i*4)
 			start, _ := u16(eblc, body+4+i*4+2)
 			end, _ := u16(eblc, body+4+(i+1)*4+2)
-			add(gid, base+start, base+end)
+			add(gid, int64(base)+int64(start), int64(base)+int64(end))
 		}
 	case 5:
 		imageSize, ok := u32(eblc, body)
 		m, ok2 := readBigMetrics(eblc, body+4)
 		num, ok3 := u32(eblc, body+12)
-		if !ok || !ok2 || !ok3 || body+16+num*2 > len(eblc) {
+		if !ok || !ok2 || !ok3 || (len(eblc)-body-16)/2 < num {
 			return nil, nil, false
 		}
 		metrics = m
 		for i := 0; i < num && len(out) < budget; i++ {
 			gid, _ := u16(eblc, body+16+i*2)
-			add(gid, base+imageSize*i, base+imageSize*(i+1))
+			add(gid, int64(base)+int64(imageSize)*int64(i), int64(base)+int64(imageSize)*int64(i+1))
 		}
 	default:
 		return nil, nil, false

@@ -161,6 +161,7 @@ func (s *Stream) SetFontSize(font string, size float64) {
 		return
 	}
 	s.font = &fontState{font, size}
+	s.byteCodes = false
 	s.Content.SetFontSize(font, size)
 }
 
@@ -174,11 +175,11 @@ func (s *Stream) AddFont(face *textfonts.Face) *fonts.Font {
 // resource is named after the font hash. Bitmap fonts are shown at size 1,
 // a unit per pixel of their glyphs.
 func (s *Stream) SetFont(font *fonts.Font, size float64) {
-	s.byteCodes = font.Bitmap()
-	if s.byteCodes {
+	if font.Bitmap() {
 		size = 1
 	}
 	s.SetFontSize(font.Hash, size)
+	s.byteCodes = font.Bitmap()
 }
 
 // ShowGlyphs shows glyphs by CID with their adjustments (TJ). Nothing is
