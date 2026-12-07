@@ -26,6 +26,11 @@ type cacheKey struct {
 	url         string
 	orientation Orientation
 	variant     variant
+	// fonts is set for SVG images, which are only shared by the renderings
+	// that draw their text with the same font configuration: drawing them
+	// changes their state, and they are drawn with that configuration
+	// locked.
+	fonts *fonts.FontConfiguration
 }
 
 // variant is the part of Options that changes how an image is stored.
@@ -38,8 +43,8 @@ type variant struct {
 func (o Options) variant() variant { return variant{o.OptimizeImages, o.JPEGQuality, o.DPI} }
 
 // Cache remembers loaded images, and the failures to load them, by URL,
-// orientation and image options. The bytes of raster images are kept in a
-// Store until they are written. The zero value is not usable; call NewCache
+// orientation and image options, and SVG images also by font configuration.
+// The bytes of raster images are kept in a Store until they are written. The zero value is not usable; call NewCache
 // or NewCacheWithStore.
 type Cache struct {
 	mu     sync.Mutex
@@ -76,8 +81,13 @@ func NewGetter(ctx context.Context, fetcher urls.Fetcher, cache *Cache, opts Opt
 	}
 	var getter Getter
 	getter = func(url, forcedMIME string, orientation Orientation) (Image, error) {
-		key := cacheKey{url, orientation, opts.variant()}
+		key := cacheKey{url, orientation, opts.variant(), nil}
 		if img, ok := cache.get(key); ok {
+			return img, nil
+		}
+		svgKey := key
+		svgKey.fonts = opts.FontConfig
+		if img, ok := cache.get(svgKey); ok {
 			return img, nil
 		}
 		env := SVGEnv{Context: ctx, Fetcher: fetcher, GetImage: getter, FontConfig: opts.FontConfig}
@@ -91,6 +101,9 @@ func NewGetter(ctx context.Context, fetcher urls.Fetcher, cache *Cache, opts Opt
 			}
 			logging.Errorf("Failed to load image at %s: %s", logging.Repr(url), err)
 			img = nil
+		}
+		if _, raster := img.(*Raster); img != nil && !raster {
+			key = svgKey
 		}
 		cache.put(key, img)
 		return img, nil

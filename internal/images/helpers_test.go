@@ -220,3 +220,18 @@ func rasterImage(t testing.TB, r *Raster) image.Image {
 	}
 	return img
 }
+
+// predict is the value a PNG filter subtracts from a byte.
+func predict(kind int, left, up, upLeft byte) byte {
+	switch kind {
+	case 1:
+		return left
+	case 2:
+		return up
+	case 3:
+		return byte((int(left) + int(up)) / 2)
+	case 4:
+		return paeth(left, up, upLeft)
+	}
+	return 0
+}

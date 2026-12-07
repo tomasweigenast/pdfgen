@@ -11,6 +11,7 @@ import (
 	"github.com/tomasweigenast/pdfgen/internal/pdf/metadata"
 	"github.com/tomasweigenast/pdfgen/internal/pdf/stream"
 	"github.com/tomasweigenast/pdfgen/internal/pdf/writer"
+	textfonts "github.com/tomasweigenast/pdfgen/internal/text/fonts"
 	"github.com/tomasweigenast/pdfgen/internal/urls"
 )
 
@@ -90,6 +91,10 @@ func (d *Document) WritePDF(w io.Writer, opts Options) error {
 }
 
 // Generate writes doc as a PDF file to w.
+//
+// Several goroutines can write the same document at the same time: the pages
+// are drawn and their fonts and images embedded with the font configurations
+// of the document locked, and the file is assembled and compressed without.
 func Generate(doc *Document, w io.Writer, opts Options) error {
 	zoom := opts.Zoom
 	if zoom == 0 {
@@ -99,6 +104,48 @@ func Generate(doc *Document, w io.Writer, opts Options) error {
 	compress := !opts.Uncompressed
 
 	file := writer.New()
+	unlock := textfonts.LockAll(doc.fontConfigurations())
+	err := paintDocument(file, doc, scale, compress, opts)
+	unlock()
+	if err != nil {
+		return err
+	}
+
+	if opts.Finisher != nil {
+		if err := opts.Finisher(file); err != nil {
+			return fmt.Errorf("finisher: %w", err)
+		}
+	}
+
+	err = file.Write(w, writer.WriteOptions{
+		Version:    opts.PDFVersion,
+		Identifier: opts.Identifier,
+		Compress:   compress,
+	})
+	if err != nil {
+		return fmt.Errorf("write PDF: %w", err)
+	}
+	return nil
+}
+
+// fontConfigurations returns the font configurations of the pages of d, with
+// which they were laid out.
+func (d *Document) fontConfigurations() []*textfonts.FontConfiguration {
+	var fcs []*textfonts.FontConfiguration
+	for _, page := range d.Pages {
+		if page.Box == nil || page.Box.Style == nil {
+			continue
+		}
+		if ctx := page.Box.Style.Context(); ctx != nil {
+			fcs = append(fcs, ctx.FontConfig)
+		}
+	}
+	return fcs
+}
+
+// paintDocument adds the pages of doc to file, with their links, the
+// outlines, the metadata, and the fonts and images they use.
+func paintDocument(file *writer.PDF, doc *Document, scale float64, compress bool, opts Options) error {
 	colorSpaces := file.Add(stream.LabColorSpaces())
 	resourcesRef := file.Reserve()
 	res := stream.NewResources(colorSpaces)
@@ -135,21 +182,6 @@ func Generate(doc *Document, w io.Writer, opts Options) error {
 	res.Font = file.Add(fontDict)
 	if err := res.Embed(file, resourcesRef); err != nil {
 		return fmt.Errorf("embed resources: %w", err)
-	}
-
-	if opts.Finisher != nil {
-		if err := opts.Finisher(file); err != nil {
-			return fmt.Errorf("finisher: %w", err)
-		}
-	}
-
-	err = file.Write(w, writer.WriteOptions{
-		Version:    opts.PDFVersion,
-		Identifier: opts.Identifier,
-		Compress:   compress,
-	})
-	if err != nil {
-		return fmt.Errorf("write PDF: %w", err)
 	}
 	return nil
 }

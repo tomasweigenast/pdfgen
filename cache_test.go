@@ -246,13 +246,17 @@ func cacheHeapAfterRender(t *testing.T, dir string, count, size int, opts pdfgen
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Objects kept in a sync.Pool survive one collection, so each reading
+	// is made after two: what earlier tests pooled is not counted.
 	var before, after runtime.MemStats
+	runtime.GC()
 	runtime.GC()
 	runtime.ReadMemStats(&before)
 	doc, err := h.Render(opts)
 	if err != nil {
 		t.Fatal(err)
 	}
+	runtime.GC()
 	runtime.GC()
 	runtime.ReadMemStats(&after)
 	if err := doc.WritePDF(io.Discard, opts); err != nil {

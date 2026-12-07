@@ -79,9 +79,13 @@ func metadataOf(m *html.Metadata) Metadata {
 
 // WritePDF writes the document as a PDF file to w.
 //
-// A Document must not be written by several goroutines at the same time:
-// drawing its pages reuses state cached in the document. Separate documents
-// can be rendered and written concurrently.
+// A Document can be written by several goroutines at the same time, and
+// each file is the same as when it is written alone. The writes take turns
+// to draw the pages and embed their fonts and images, which use state that
+// the document and its fonts keep, and run in parallel while they assemble
+// and compress their files. Separate documents can be rendered and written
+// concurrently, as long as they share no FontConfiguration with a rendering
+// running at the same time.
 func (d *Document) WritePDF(w io.Writer, opts Options) error {
 	if err := opts.validateWrite(); err != nil {
 		return err

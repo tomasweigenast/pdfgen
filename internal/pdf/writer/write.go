@@ -7,7 +7,10 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"runtime"
 	"strconv"
+	"sync"
+	"sync/atomic"
 )
 
 // WriteOptions control the serialization of a document.
@@ -48,6 +51,7 @@ func (p *PDF) Write(w io.Writer, o WriteOptions) error {
 	}
 
 	e := &encoder{w: bufio.NewWriter(w), opts: o, objs: objs, info: info}
+	e.compressStreams()
 	if o.Version >= "1.5" && o.Compress {
 		e.writeCompressed()
 	} else {
@@ -69,6 +73,9 @@ type encoder struct {
 	info int      // number of the information dictionary, 0 if absent
 	pos  int64
 	err  error
+	// compressed holds the serialization of the streams to compress, by
+	// object number.
+	compressed [][]byte
 }
 
 func (e *encoder) write(b []byte) {
@@ -96,7 +103,46 @@ func (e *encoder) writeIndirect(num int, data []byte) {
 }
 
 func (e *encoder) data(num int) []byte {
+	if e.compressed != nil && e.compressed[num] != nil {
+		data := e.compressed[num]
+		e.compressed[num] = nil
+		return data
+	}
 	return e.objs[num].appendTo(nil, e.opts.Compress)
+}
+
+// compressStreams serializes the streams to compress in parallel, as the
+// compression takes most of the time of writing. They are then written in
+// order, so the file does not depend on the number of threads. A few
+// goroutines get most of the gain; each one more keeps a compressor of
+// about a megabyte.
+func (e *encoder) compressStreams() {
+	var nums []int
+	for num, obj := range e.objs {
+		if s, ok := obj.(*Stream); ok && len(s.Data) > 0 && s.compressed(e.opts.Compress) {
+			nums = append(nums, num)
+		}
+	}
+	workers := min(runtime.GOMAXPROCS(0), 4, len(nums))
+	if workers < 2 {
+		return
+	}
+	e.compressed = make([][]byte, len(e.objs))
+	var next atomic.Int64
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Go(func() {
+			for {
+				i := int(next.Add(1)) - 1
+				if i >= len(nums) {
+					return
+				}
+				num := nums[i]
+				e.compressed[num] = e.objs[num].appendTo(nil, e.opts.Compress)
+			}
+		})
+	}
+	wg.Wait()
 }
 
 func (e *encoder) wantID() bool { return !e.opts.OmitID }

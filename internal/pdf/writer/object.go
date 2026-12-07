@@ -6,6 +6,7 @@ import (
 	"math"
 	"math/big"
 	"strconv"
+	"sync"
 	"unicode/utf16"
 )
 
@@ -186,10 +187,17 @@ type Stream struct {
 	Compress *bool
 }
 
-func (s *Stream) appendTo(dst []byte, compress bool) []byte {
+// compressed tells whether the stream is compressed when the default is
+// compress.
+func (s *Stream) compressed(compress bool) bool {
 	if s.Compress != nil {
-		compress = *s.Compress
+		return *s.Compress
 	}
+	return compress
+}
+
+func (s *Stream) appendTo(dst []byte, compress bool) []byte {
+	compress = s.compressed(compress)
 	data := s.Data
 	d := s.Dict.Clone()
 	if compress {
@@ -203,13 +211,22 @@ func (s *Stream) appendTo(dst []byte, compress bool) []byte {
 	return append(dst, "\nendstream"...)
 }
 
+// deflaters keeps zlib writers between streams: a writer is large to set
+// up, and a reset one gives the same data as a new one.
+var deflaters = sync.Pool{New: func() any {
+	zw, _ := zlib.NewWriterLevel(nil, zlib.BestCompression)
+	return zw
+}}
+
 // deflate compresses b with a fixed level so the output does not depend on
 // the caller.
 func deflate(b []byte) []byte {
 	var buf bytes.Buffer
-	zw, _ := zlib.NewWriterLevel(&buf, zlib.BestCompression)
+	zw := deflaters.Get().(*zlib.Writer)
+	zw.Reset(&buf)
 	_, _ = zw.Write(b)
 	_ = zw.Close()
+	deflaters.Put(zw)
 	return buf.Bytes()
 }
 
