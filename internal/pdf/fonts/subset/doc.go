@@ -13,5 +13,11 @@
 // Supported sources are TrueType outlines (glyf) and CFF, name-keyed or
 // CID-keyed. The glyphs of a CID-keyed subset get their index as CID, so
 // that a PDF CIDFontType0 font selects them like the glyphs of the other
-// subsets. CFF2 is reported with [ErrUnsupported].
+// subsets.
+//
+// Variable fonts are instanced: [ParseInstance] and [FullInstance] take the
+// coordinates of the instance on the variation axes and give a static font
+// whose outlines, advances and metrics are those of the instance. CFF2
+// outlines are converted to CID-keyed CFF. [Parse] reads a variable font at
+// its default instance.
 package subset
