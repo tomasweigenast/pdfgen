@@ -1,5 +1,3 @@
-//go:build verapdf
-
 package pdfgen_test
 
 import (
@@ -19,10 +17,11 @@ import (
 )
 
 // The tests of this file validate the PDF/A and PDF/UA variants of the
-// documents in testdata/verapdf and testdata/samples with veraPDF. Run them
-// with:
+// documents in testdata/verapdf and testdata/samples with veraPDF. They are
+// skipped when veraPDF is not installed, unless VERAPDF_REQUIRED is set. Run
+// them with:
 //
-//	go test -tags verapdf -run TestVeraPDF .
+//	go test -run TestVeraPDF .
 //
 // The VERAPDF environment variable names the veraPDF command; it defaults to
 // verapdf. The files that fail are kept in testdata/results/verapdf.
@@ -48,7 +47,37 @@ const (
 	interpolatedImages = "images are interpolated unless image-rendering says otherwise"
 	unmappedTableParts = "THead, TBody and TFoot are not standard structure types in PDF 1.4 and have no role map"
 	noAttachment       = "PDF/A-4f requires embedded files, and the document has none"
+	conformanceU       = "the identification of PDF/A-4u has the conformance U, which PDF/A-4 does not define"
+	formFlag           = "form fields have no appearance stream and the form asks viewers to generate them"
+	formAppearance     = "form fields have no appearance dictionary"
+	cmykProfile        = "the version of the CMYK ICC profile is newer than PDF/A-1 allows"
+	textAttachment     = "the attached CSV file is not a PDF/A document"
+	listLabels         = "lists with labels have no ListNumbering attribute"
+	anonymousSpans     = "the text of anonymous blocks is a Span child of its container"
+	captions           = "a caption is not the first or last child of its parent, or is a child of the Document"
+	internalLinks      = "internal links point to named destinations, not to structure destinations"
+	widgetLabels       = "form fields have a label but no Contents entry"
 )
+
+// ua2Failures are the rules the documents break in PDF/UA-2, by clause and
+// test.
+func ua2Failures(rules ...string) map[string]string {
+	all := map[string]string{
+		"8.2.5.25-1":                  listLabels,
+		"8.8-1":                       internalLinks,
+		"8.2.5.27-1":                  captions,
+		"8.10.2.3-1":                  widgetLabels,
+		"Table 5. Document-Span-1":    anonymousSpans,
+		"Table 5. Art-Span-1":         anonymousSpans,
+		"Table 5. BlockQuote-Span-1":  anonymousSpans,
+		"Table 5. Document-Caption-1": captions,
+	}
+	failures := map[string]string{}
+	for _, rule := range rules {
+		failures[rule] = all[rule]
+	}
+	return failures
+}
 
 // knownFailures lists, by document and veraPDF flavour, the rules that the
 // files are known to break, as "clause-test", with the reason. A rule listed
@@ -65,15 +94,36 @@ var knownFailures = map[string]map[string]map[string]string{
 		"3u": {"6.2.8-3": interpolatedImages},
 		"4": {
 			"6.2.7.1-3": interpolatedImages,
-			"6.7.3-3":   "the identification of PDF/A-4u has the conformance U, which PDF/A-4 does not define",
+			"6.7.3-3":   conformanceU,
 		},
-		"4e": {"6.2.7.1-3": interpolatedImages},
-		"4f": {"6.2.7.1-3": interpolatedImages, "6.9-5": noAttachment},
-		"ua2": {
-			"8.2.5.25-1":               "lists with labels have no ListNumbering attribute",
-			"Table 5. Document-Span-1": "the text of anonymous blocks is a Span child of the Document",
-			"8.8-1":                    "internal links point to named destinations, not to structure destinations",
-		},
+		"4e":  {"6.2.7.1-3": interpolatedImages},
+		"4f":  {"6.2.7.1-3": interpolatedImages, "6.9-5": noAttachment},
+		"ua2": ua2Failures("8.2.5.25-1", "Table 5. Document-Span-1", "8.8-1"),
+	},
+	"testdata/samples/book/book.html": {
+		"4":   {"6.7.3-3": conformanceU},
+		"4f":  {"6.9-5": noAttachment},
+		"ua2": ua2Failures("8.2.5.25-1", "8.2.5.27-1", "8.8-1", "Table 5. Art-Span-1", "Table 5. BlockQuote-Span-1", "Table 5. Document-Span-1"),
+	},
+	"testdata/samples/letter/letter.html": {
+		"1a":  {"6.9-1": formFlag, "6.9-2": formAppearance},
+		"1b":  {"6.9-1": formFlag, "6.9-2": formAppearance},
+		"2a":  {"6.3.3-1": formAppearance, "6.4.1-3": formFlag},
+		"2b":  {"6.3.3-1": formAppearance, "6.4.1-3": formFlag},
+		"2u":  {"6.3.3-1": formAppearance, "6.4.1-3": formFlag},
+		"3a":  {"6.3.3-1": formAppearance, "6.4.1-3": formFlag},
+		"3b":  {"6.3.3-1": formAppearance, "6.4.1-3": formFlag},
+		"3u":  {"6.3.3-1": formAppearance, "6.4.1-3": formFlag},
+		"4":   {"6.3.3-1": formAppearance, "6.4.1-2": formFlag, "6.7.3-3": conformanceU},
+		"4e":  {"6.3.3-1": formAppearance, "6.4.1-2": formFlag},
+		"4f":  {"6.3.3-1": formAppearance, "6.4.1-2": formFlag, "6.9-5": noAttachment},
+		"ua2": ua2Failures("8.10.2.3-1", "8.2.5.25-1", "8.8-1", "Table 5. Document-Span-1"),
+	},
+	"testdata/samples/report/report.html": {
+		"1a":  {"6.2.3.2-1": cmykProfile, "6.8.3.4-1": unmappedTableParts},
+		"1b":  {"6.2.3.2-1": cmykProfile},
+		"4":   {"6.7.3-3": conformanceU, "6.9-3": textAttachment},
+		"ua2": ua2Failures("8.2.5.25-1", "8.2.5.27-1", "8.8-1", "Table 5. Document-Caption-1", "Table 5. Document-Span-1"),
 	},
 }
 
@@ -115,7 +165,10 @@ func TestVeraPDF(t *testing.T) {
 		command = "verapdf"
 	}
 	if _, err := exec.LookPath(command); err != nil {
-		t.Fatalf("veraPDF not found: %v", err)
+		if os.Getenv("VERAPDF_REQUIRED") != "" {
+			t.Fatalf("veraPDF not found: %v", err)
+		}
+		t.Skipf("veraPDF not found (%v): install it to validate the PDF variants", err)
 	}
 	docs := veraPDFDocuments(t)
 	sources := make([]*pdfgen.Document, len(docs))
@@ -124,7 +177,7 @@ func TestVeraPDF(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if sources[i], err = h.Render(pdfgen.Options{}); err != nil {
+		if sources[i], err = h.Render(pdfgen.Options{PDFForms: true}); err != nil {
 			t.Fatalf("%s: %v", path, err)
 		}
 	}
