@@ -3,6 +3,7 @@ package cascade
 import (
 	"encoding/binary"
 	"errors"
+	"slices"
 	"strings"
 	"unicode/utf16"
 )
@@ -21,21 +22,95 @@ type ColorProfile struct {
 	Content []byte
 	// Name is the model or description of the profile.
 	Name string
+	// Channels is the number of components of the profile: those the
+	// components descriptor lists, or else those of its color space.
+	Channels int
 }
 
 var errInvalidProfile = errors.New("invalid ICC profile")
 
-// newColorProfile checks the ICC header (ICC.1:2010 §7.2) and reads the
-// name of a profile.
+// ColorProfiles are the color profiles of a document by name, in the order
+// they were first declared. The zero value is empty and ready to use.
+type ColorProfiles struct {
+	names  []string
+	byName map[string]*ColorProfile
+}
+
+// Set declares the profile called name. A later declaration of the same name
+// replaces the profile and keeps its position.
+func (c *ColorProfiles) Set(name string, p *ColorProfile) {
+	if c.byName == nil {
+		c.byName = make(map[string]*ColorProfile)
+	}
+	if _, ok := c.byName[name]; !ok {
+		c.names = append(c.names, name)
+	}
+	c.byName[name] = p
+}
+
+// Get returns the profile called name, or nil.
+func (c *ColorProfiles) Get(name string) *ColorProfile {
+	if c == nil {
+		return nil
+	}
+	return c.byName[name]
+}
+
+// Names returns the names of the profiles in declaration order.
+func (c *ColorProfiles) Names() []string {
+	if c == nil {
+		return nil
+	}
+	return slices.Clone(c.names)
+}
+
+// Len returns the number of profiles.
+func (c *ColorProfiles) Len() int {
+	if c == nil {
+		return 0
+	}
+	return len(c.names)
+}
+
+const (
+	// maxProfileSize is the largest ICC profile read; real profiles take a
+	// few megabytes at most.
+	maxProfileSize = 32 << 20
+	// maxProfileTags is the most tags a profile can declare, which is also
+	// what common color management libraries accept.
+	maxProfileTags = 100
+	iccHeaderSize  = 128
+	iccTagSize     = 12
+)
+
+// newColorProfile checks the ICC header (ICC.1:2010 §7.2) and the tag table
+// (§7.3) of a profile and reads its name. The sizes it declares must fit in
+// data and in maxProfileSize, so that nothing later reads or allocates more
+// than the profile holds. Without components, the profile must have a color
+// space that a PDF ICCBased space can use.
 func newColorProfile(data []byte, src, intent string, components [][]string) (*ColorProfile, error) {
-	if len(data) < 132 || string(data[36:40]) != "acsp" {
+	if len(data) < iccHeaderSize+4 || string(data[36:40]) != "acsp" {
 		return nil, errInvalidProfile
 	}
-	size := binary.BigEndian.Uint32(data[0:4])
-	if int(size) > len(data) {
+	size := int(binary.BigEndian.Uint32(data[0:4]))
+	if size < iccHeaderSize+4 || size > len(data) || size > maxProfileSize {
 		return nil, errInvalidProfile
 	}
-	p := &ColorProfile{Src: src, RenderingIntent: intent, Components: components, Content: data}
+	data = data[:size]
+	count := int(binary.BigEndian.Uint32(data[iccHeaderSize:]))
+	if count > maxProfileTags || iccHeaderSize+4+iccTagSize*count > size {
+		return nil, errInvalidProfile
+	}
+	channels := len(components)
+	if components == nil {
+		var ok bool
+		if channels, ok = iccChannels(string(data[16:20])); !ok {
+			return nil, errInvalidProfile
+		}
+	}
+	p := &ColorProfile{
+		Src: src, RenderingIntent: intent, Components: components, Content: data, Channels: channels,
+	}
 	p.Name = iccText(data, "dmdd")
 	if p.Name == "" {
 		p.Name = iccText(data, "desc")
@@ -43,13 +118,27 @@ func newColorProfile(data []byte, src, intent string, components [][]string) (*C
 	return p, nil
 }
 
+// iccChannels returns the number of components of the data color space of a
+// profile (ICC.1:2010 §7.2.6) that a PDF ICCBased space can use.
+func iccChannels(space string) (int, bool) {
+	switch space {
+	case "GRAY":
+		return 1, true
+	case "RGB ", "Lab ":
+		return 3, true
+	case "CMYK":
+		return 4, true
+	}
+	return 0, false
+}
+
 // iccText returns the text of a tag of type desc or mluc (ICC.1:2010
 // §10.13, §10.15), or "" when the profile has no such tag.
 func iccText(data []byte, signature string) string {
-	count := int(binary.BigEndian.Uint32(data[128:132]))
+	count := int(binary.BigEndian.Uint32(data[iccHeaderSize:]))
 	for i := 0; i < count; i++ {
-		entry := 132 + 12*i
-		if entry+12 > len(data) {
+		entry := iccHeaderSize + 4 + iccTagSize*i
+		if entry+iccTagSize > len(data) {
 			return ""
 		}
 		if string(data[entry:entry+4]) != signature {
