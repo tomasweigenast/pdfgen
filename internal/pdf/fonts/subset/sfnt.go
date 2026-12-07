@@ -86,6 +86,18 @@ func parseSFNT(data []byte) (sf *tdfont.SFNT, err error) {
 	return tdfont.ParseSFNT(data, 0)
 }
 
+// subsetSFNT runs the subsetter, which may panic on malformed data that
+// parsing did not reject.
+func subsetSFNT(sf *tdfont.SFNT, glyphs []uint16, tags []string) (sub *tdfont.SFNT, err error) {
+	defer func() {
+		if value := recover(); value != nil {
+			sub = nil
+			err = fmt.Errorf("font subsetter panic: %v", value)
+		}
+	}()
+	return sf.Subset(glyphs, tdfont.SubsetOptions{Tables: tags})
+}
+
 // IsCFF reports whether the outlines are PostScript (CFF) outlines.
 func (f *Font) IsCFF() bool { return f.sfnt.IsCFF }
 
@@ -170,7 +182,7 @@ func (f *Font) Subset(glyphs []uint16, opts Options) ([]byte, error) {
 	}
 	// Subset gives up on glyphs it cannot find, and modifies the slice it is
 	// given.
-	sub, err := f.sfnt.Subset(append([]uint16(nil), glyphs...), tdfont.SubsetOptions{Tables: tags})
+	sub, err := subsetSFNT(f.sfnt, append([]uint16(nil), glyphs...), tags)
 	if err != nil {
 		return nil, fmt.Errorf("subsetting font: %w", err)
 	}

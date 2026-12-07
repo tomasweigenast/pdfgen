@@ -35,7 +35,7 @@ func cffIndex(b []byte, off int) ([][]byte, int, error) {
 	}
 	offsetsStart := off + 3
 	dataStart := offsetsStart + (count+1)*offSize - 1
-	if dataStart > len(b) {
+	if dataStart >= len(b) {
 		return nil, 0, errors.New("truncated INDEX")
 	}
 	at := func(i int) int {
