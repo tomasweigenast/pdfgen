@@ -41,7 +41,7 @@ type Page struct {
 // Add builds the structure tree of file from the box trees of pages, which
 // were drawn as pages of file in the same order, and sets the catalog entries
 // of tagged PDF (ISO 32000-1 §14.7 and §14.8). The structure elements use the
-// standard namespace of PDF 2.0 unless pdfVersion is a 1.x version.
+// standard namespace of PDF 2.0 when pdfVersion is 2.0 or later.
 //
 // Every marked-content sequence and every annotation of the boxes gets an
 // entry in the parent tree: the sequences under the index of their page, the
@@ -61,8 +61,9 @@ func Add(file *writer.PDF, pages []Page, pdfVersion string) {
 	root.Set("K", writer.Array{document.ref})
 	file.Catalog().Set("StructTreeRoot", rootRef)
 
-	// Any version but 1.x, the default one included, gets the namespace.
-	if pdfVersion == "" || pdfVersion >= "2.0" {
+	// Versions are validated as one digit, a dot and one digit, and empty
+	// means 1.7.
+	if pdfVersion >= "2.0" {
 		namespace := file.Add(writer.NewDict(
 			"Type", writer.Name("Namespace"),
 			"NS", writer.Text(standardNamespace),

@@ -461,7 +461,7 @@ func TestTagsNamespaceFollowsPDFVersion(t *testing.T) {
 		version   string
 		namespace bool
 	}{
-		{"", true},
+		{"", false},
 		{"1.7", false},
 		{"2.0", true},
 	} {
