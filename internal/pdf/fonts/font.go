@@ -45,6 +45,7 @@ type Font struct {
 	glyphCount int
 	parsed     *subset.Font // nil when the font cannot be subset
 	identity   bool
+	bitmap     bool // glyphs are bitmaps, written as a Type 3 font
 
 	order []uint16          // CID -> glyph index, in subset mode
 	cids  map[uint16]uint16 // glyph index -> CID, in subset mode
@@ -106,7 +107,10 @@ func newFont(face *textfonts.Face, full bool) *Font {
 	if err == nil {
 		f.glyphCount = count
 	}
-	if !full {
+	if hasBitmapOnly(face.Raw, face.Index) {
+		// Codes are glyph indices and nothing is embedded to subset.
+		f.bitmap, f.identity = true, true
+	} else if !full {
 		f.parsed, err = subset.Parse(face.Raw, face.Index)
 		if err != nil {
 			logging.Warnf("Unable to subset %q, embedding the whole font: %v", f.Family, err)
