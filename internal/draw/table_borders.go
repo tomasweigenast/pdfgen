@@ -152,9 +152,11 @@ func drawCollapsedBorders(s *stream.Stream, table *boxes.TableBox) {
 	for _, seg := range segments {
 		colors := styledColors(seg.border.Style, seg.border.Color.Color, seg.side)
 		r := seg.rect
-		s.PushState()
-		drawLine(s, r.X, r.Y, r.X+r.Width, r.Y+r.Height, seg.border.Width, props.Keyword(seg.border.Style), colors, 0)
-		s.PopState()
+		s.Artifact(func() {
+			s.PushState()
+			drawLine(s, r.X, r.Y, r.X+r.Width, r.Y+r.Height, seg.border.Width, props.Keyword(seg.border.Style), colors, 0)
+			s.PopState()
+		})
 	}
 }
 
