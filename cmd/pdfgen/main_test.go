@@ -384,3 +384,53 @@ func TestVersionIncludesCommit(t *testing.T) {
 		t.Fatalf("missing commit in %q", &stdout)
 	}
 }
+
+func TestPresentationalHintsOption(t *testing.T) {
+	const doc = `<body bgcolor="#ff0000">`
+	const red = "1 0 0 rg"
+	for _, arg := range []string{"", "-p", "--presentational-hints"} {
+		t.Run(arg, func(t *testing.T) {
+			args := []string{"--uncompressed-pdf", "-", "-"}
+			if arg != "" {
+				args = append([]string{arg}, args...)
+			}
+			res := runCmd(t, doc, args...)
+			if res.exit != 0 {
+				t.Fatalf("exit %d, stderr %q", res.exit, res.stderr)
+			}
+			if got, want := bytes.Contains(res.stdout, []byte(red)), arg != ""; got != want {
+				t.Errorf("page painted red: %v, want %v", got, want)
+			}
+		})
+	}
+}
+
+func TestOptionsOfLaterMilestonesExitWithStatusOne(t *testing.T) {
+	tests := []struct {
+		args  []string
+		field string
+	}{
+		{[]string{"-a", "attachment.txt"}, "Attachments"},
+		{[]string{"--attachment-relationship", "Data"}, "AttachmentRelationships"},
+		{[]string{"--pdf-variant", "pdf/a-3b"}, "PDFVariant"},
+		{[]string{"--pdf-forms"}, "PDFForms"},
+		{[]string{"--pdf-tags"}, "PDFTags"},
+		{[]string{"--xmp-metadata", "metadata.xmp"}, "XMPMetadata"},
+		{[]string{"--custom-metadata"}, "CustomMetadata"},
+		{[]string{"--output-intent", "srgb"}, "OutputIntent"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.field, func(t *testing.T) {
+			res := runCmd(t, page, append(tt.args, "-", "-")...)
+			if res.exit != 1 {
+				t.Errorf("exit status = %d, want 1", res.exit)
+			}
+			if want := "pdfgen: " + tt.field + " is not supported yet\n"; string(res.stderr) != want {
+				t.Errorf("stderr = %q, want %q", res.stderr, want)
+			}
+			if len(res.stdout) != 0 {
+				t.Errorf("wrote %d bytes to standard output", len(res.stdout))
+			}
+		})
+	}
+}
