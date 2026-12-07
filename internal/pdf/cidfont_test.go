@@ -2,6 +2,8 @@ package pdf_test
 
 import (
 	"bytes"
+	"encoding/binary"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -46,10 +48,54 @@ func TestCIDKeyedFontDrawsItsGlyphs(t *testing.T) {
 	for name, opts := range map[string]pdf.Options{
 		"subset":         {},
 		"subset hinting": {Hinting: true},
+		"full font":      {FullFonts: true},
 	} {
 		if !bytes.Equal(render("cid", opts), want) {
 			t.Errorf("%s: the CID-keyed font draws other glyphs than the name-keyed one", name)
 		}
+	}
+}
+
+func TestMalformedCIDKeyedFontIsEmbeddedWholeWithItsCIDs(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join(testutil.ModuleRoot(t), "internal", "pdf", "fonts", "subset", "testdata", "cid.otf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A maxp table with one glyph less than the CFF table cannot be subset;
+	// the last glyph is not used.
+	n := int(binary.BigEndian.Uint16(data[4:]))
+	for i := 0; i < n; i++ {
+		rec := data[12+16*i:]
+		if string(rec[:4]) == "maxp" {
+			at := int(binary.BigEndian.Uint32(rec[8:]))
+			binary.BigEndian.PutUint16(data[at+4:], 7)
+		}
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "cid.otf"), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{"named.otf"} {
+		b, err := os.ReadFile(filepath.Join(testutil.ModuleRoot(t), "internal", "pdf", "fonts", "subset", "testdata", f))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, f), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	base := boxtest.WithBaseURL((&url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(dir), "/") + "/"}).String())
+	page := func(family string) string {
+		return strings.Replace(cidFontPage(family), cidText, "abcd\u6c49\u5b57", 1)
+	}
+	logs := testutil.CaptureLogs(t)
+	got := testutil.WritePNG(t, writePDF(t, page("cid"), pdf.Options{}, base), testutil.PixelZoom)
+	if lines := logs.Lines(); len(lines) != 1 || !strings.Contains(lines[0], "embedding the whole font") {
+		t.Errorf("logs = %q, want the whole font warning", lines)
+	}
+	want := testutil.WritePNG(t, writePDF(t, page("named"), pdf.Options{}, base), testutil.PixelZoom)
+	if !bytes.Equal(got, want) {
+		t.Error("the whole CID-keyed font draws other glyphs than the name-keyed one")
 	}
 }
 
