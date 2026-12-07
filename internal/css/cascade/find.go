@@ -68,8 +68,9 @@ func FindStylesheets(doc *html.Document, env *Environment) []*Stylesheet {
 			}
 			sheet, err := LoadStylesheet(href, env, true)
 			if err != nil {
-				env.check(err)
-				logging.Errorf("Failed to load stylesheet at %s: %s", href, err)
+				if !env.check(err) {
+					logging.Errorf("Failed to load stylesheet at %s: %s", href, err)
+				}
 				continue
 			}
 			sheets = append(sheets, sheet)
