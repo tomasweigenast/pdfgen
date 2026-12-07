@@ -72,15 +72,22 @@ func (s *Stream) AddImage(img Image, interpolate bool, dpiRatio float64) string 
 	return name
 }
 
+// maxPreparing bounds the images prepared at the same time. Each one holds
+// its pixels, their filtered copy and compression buffers in memory, even
+// when the image bytes are otherwise kept on disk; a few goroutines get
+// most of the gain.
+const maxPreparing = 4
+
 // prepare prepares the images of the registry that can be, in parallel,
-// one goroutine per processor at most. The errors are left for Embed.
+// at most maxPreparing at a time and one per processor. The errors are left
+// for Embed.
 func (reg *imageRegistry) prepare() {
 	type job struct {
 		image    Preparer
 		dpiRatio float64
 	}
 	seen := make(map[job]bool)
-	limit := make(chan struct{}, runtime.GOMAXPROCS(0))
+	limit := make(chan struct{}, min(runtime.GOMAXPROCS(0), maxPreparing))
 	var wg sync.WaitGroup
 	for _, use := range reg.uses {
 		p, ok := use.image.(Preparer)
