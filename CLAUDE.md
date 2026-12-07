@@ -36,7 +36,7 @@ For release changes also run:
 
 ```sh
 node --test .github/scripts/release.test.mjs
-# Install release-please@17.3.0 in a temporary npm prefix first:
+# Install release-please@17.6.0 in a temporary npm prefix first:
 RELEASE_TOOLS=/absolute/path/to/npm-prefix node .github/scripts/release-policy.test.cjs
 goreleaser check
 goreleaser release --snapshot --clean

@@ -28,7 +28,18 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go vet ./...
-      - run: go install honnef.co/go/tools/cmd/staticcheck@2026.2.2
+      - name: Restore staticcheck
+        id: staticcheck-cache
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/tools
+          key: staticcheck-${{ runner.os }}-${{ runner.arch }}-2026.2.2-${{ hashFiles('go.mod') }}
+      - name: Install staticcheck
+        if: steps.staticcheck-cache.outputs.cache-hit != 'true'
+        env:
+          GOBIN: ${{ runner.temp }}/tools
+        run: go install honnef.co/go/tools/cmd/staticcheck@2026.2.2
+      - run: echo "$RUNNER_TEMP/tools" >> "$GITHUB_PATH"
       - run: staticcheck ./...
 
   build:
@@ -181,18 +192,28 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~/.npm
-          key: npm-${{ runner.os }}-node22-release-tools-v1
+          key: npm-${{ runner.os }}-node22-release-please-17.6.0-ajv-cli-5.0.0-ajv-formats-3.0.1
       - run: node --test .github/scripts/release.test.mjs
+      - name: Restore actionlint
+        id: actionlint-cache
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/tools
+          key: actionlint-${{ runner.os }}-${{ runner.arch }}-v1.7.12-go1.27.1
+      - name: Install actionlint
+        if: steps.actionlint-cache.outputs.cache-hit != 'true'
+        env:
+          GOBIN: ${{ runner.temp }}/tools
+        run: go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
       - name: Validate workflows
         run: |
-          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
-          actionlint -shellcheck=''
+          "$RUNNER_TEMP/tools/actionlint" -shellcheck=''
       - name: Validate Release Please schema and version policy
         env:
           RELEASE_TOOLS: ${{ runner.temp }}/release-tools
         run: |
-          npm install --prefix "$RELEASE_TOOLS" --no-audit --no-fund release-please@17.3.0 ajv-cli@5.0.0 ajv-formats@3.0.1
-          curl --fail --silent --show-error --location https://raw.githubusercontent.com/googleapis/release-please/v17.3.0/schemas/config.json -o "$RELEASE_TOOLS/schema.json"
+          npm install --prefix "$RELEASE_TOOLS" --no-audit --no-fund release-please@17.6.0 ajv-cli@5.0.0 ajv-formats@3.0.1
+          curl --fail --silent --show-error --location https://raw.githubusercontent.com/googleapis/release-please/v17.6.0/schemas/config.json -o "$RELEASE_TOOLS/schema.json"
           "$RELEASE_TOOLS/node_modules/.bin/ajv" validate -s "$RELEASE_TOOLS/schema.json" -d release-please-config.json -c ajv-formats --strict=false
           node .github/scripts/release-policy.test.cjs
       - uses: goreleaser/goreleaser-action@v7
