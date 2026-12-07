@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"math"
 	"regexp"
 	"slices"
 	"strconv"
@@ -51,6 +52,9 @@ type config struct {
 	// action is the option that stops the parsing and prints something.
 	action optionKind
 }
+
+// maxZoom is the largest value of --zoom.
+const maxZoom = 10000
 
 // usageError is a mistake in the command line. The command prints the usage
 // and exits with status 2.
@@ -107,8 +111,13 @@ func newFlagSet(cfg *config) *flag.FlagSet {
 					return usageErrorf("argument %s: invalid int value: %s", o.names(), quote(v))
 				}
 			case kindFloat:
-				if _, err := parseFloat(v); err != nil {
+				f, err := parseFloat(v)
+				if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
 					return usageErrorf("argument %s: invalid float value: %s", o.names(), quote(v))
+				}
+				// A larger zoom makes a PDF file that viewers cannot open.
+				if o.long == "zoom" && f > maxZoom {
+					return usageErrorf("argument %s: value out of range: %s (at most %d)", o.names(), quote(v), maxZoom)
 				}
 			case kindChoice:
 				if !slices.Contains(o.choices, v) {

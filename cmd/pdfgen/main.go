@@ -177,6 +177,11 @@ func newFetcher(cfg *config) (*pdfgen.DefaultFetcher, error) {
 	f := pdfgen.NewDefaultFetcher()
 	if cfg.timeoutSet {
 		f.Timeout = time.Duration(cfg.timeout) * time.Second
+		if cfg.timeout <= 0 {
+			// No time at all: requests fail at once. Zero or less would
+			// mean no limit to the fetcher.
+			f.Timeout = time.Nanosecond
+		}
 	}
 	if cfg.allowedProtocolsSet {
 		// A set: an empty list allows no protocol, and an empty name matches

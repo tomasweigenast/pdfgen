@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/tomasweigenast/pdfgen/internal/testutil"
 )
 
 func TestUsageErrorsExitWithStatusTwo(t *testing.T) {
@@ -28,6 +30,10 @@ func TestUsageErrorsExitWithStatusTwo(t *testing.T) {
 		{"decimal integer", []string{"--dpi=1.5", in, "-"}, "argument -D/--dpi: invalid int value: '1.5'"},
 		{"malformed timeout", []string{"-t", "x", in, "-"}, "argument -t/--timeout: invalid int value: 'x'"},
 		{"malformed zoom", []string{"-z", "big", in, "-"}, "argument -z/--zoom: invalid float value: 'big'"},
+		{"zoom nan", []string{"-z", "nan", in, "-"}, "argument -z/--zoom: invalid float value: 'nan'"},
+		{"zoom inf", []string{"-z", "inf", in, "-"}, "argument -z/--zoom: invalid float value: 'inf'"},
+		{"zoom -infinity", []string{"--zoom=-infinity", in, "-"}, "argument -z/--zoom: invalid float value: '-infinity'"},
+		{"zoom too large", []string{"-z", "1e300", in, "-"}, "argument -z/--zoom: value out of range: '1e300' (at most 10000)"},
 		{"missing value", []string{in, "-", "-s"}, "argument -s/--stylesheet: expected one argument"},
 		{"option as value", []string{"-s", "--pdf-forms", in, "-"}, "argument -s/--stylesheet: expected one argument"},
 		{"terminator as value", []string{in, "-", "-s", "--"}, "argument -s/--stylesheet: expected one argument"},
@@ -426,5 +432,29 @@ func TestEmptyBaseURLOfAFileResolvesAgainstTheCurrentDirectory(t *testing.T) {
 	res := mustRun(t, dir, "", "--base-url=", "--uncompressed-pdf", filepath.Join("sub", "in.html"), "-")
 	if !bytes.Contains(res.stdout, mediaBox("60", "30")) || len(res.stderr) != 0 {
 		t.Errorf("the stylesheet of the current directory was not used: stderr %q", res.stderr)
+	}
+}
+
+func TestZoomAtTheLimitIsAccepted(t *testing.T) {
+	res := runCmd(t, page, "-z", "10000", "--uncompressed-pdf", "-", "-")
+	if res.exit != 0 || !bytes.Contains(res.stdout, mediaBox("600000", "300000")) {
+		t.Errorf("exit %d, stderr %q", res.exit, res.stderr)
+	}
+}
+
+func TestNoTimeLeftFailsHTTPRequests(t *testing.T) {
+	root := testutil.HTTPServer(t)
+	for _, n := range []string{"0", "-1"} {
+		res := runCmd(t, "", "-t", n, root+"/gzip", "-")
+		if res.exit != 1 || !bytes.HasPrefix(res.stderr, []byte("pdfgen: ")) {
+			t.Errorf("-t %s: exit %d, stderr %q", n, res.exit, res.stderr)
+		}
+	}
+	if res := runCmd(t, "", "-t", "30", root+"/gzip", "-"); res.exit != 0 {
+		t.Errorf("-t 30: exit %d, stderr %q", res.exit, res.stderr)
+	}
+	// Local files do not use the time limit.
+	if res := runCmd(t, page, "-t", "0", "-", "-"); res.exit != 0 {
+		t.Errorf("-t 0 with a local input: exit %d, stderr %q", res.exit, res.stderr)
 	}
 }

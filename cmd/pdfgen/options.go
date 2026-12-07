@@ -131,7 +131,7 @@ var options = []*option{
 		help: "keep the hinting instructions of embedded fonts",
 		set:  func(c *config, _ string) { c.hinting = true }},
 	{short: "c", long: "cache-folder", kind: kindString, group: groupRender,
-		metavar: "FOLDER", help: "keep the cache in this folder instead of memory; created if needed and emptied at the end",
+		metavar: "FOLDER", help: "keep the cache in this folder instead of memory; created if needed, and the files it writes are removed at the end",
 		set: func(c *config, v string) { c.cacheFolder = v }},
 	{short: "z", long: "zoom", kind: kindFloat, group: groupRender,
 		metavar: "FACTOR", help: "scale the pages of the PDF by this factor",
