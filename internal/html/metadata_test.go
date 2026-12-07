@@ -62,6 +62,7 @@ func TestMetadataStandardNames(t *testing.T) {
 		Modified:    strp("2013"),
 		Lang:        strp("en"),
 		Custom:      map[string]string{"dummy": "ignored"},
+		CustomNames: []string{"dummy"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %+v\nwant %+v", got, want)
