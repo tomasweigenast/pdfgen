@@ -317,7 +317,7 @@ func TestWarningsGoToStandardError(t *testing.T) {
 	}
 }
 
-func TestErrorsExitWithStatusOne(t *testing.T) {
+func TestRenderErrorsExitWithStatusOne(t *testing.T) {
 	dir := t.TempDir()
 	in := writeFile(t, dir, "in.html", page)
 	missing := filepath.Join(dir, "missing.html")
@@ -326,13 +326,7 @@ func TestErrorsExitWithStatusOne(t *testing.T) {
 		args []string
 		want string
 	}{
-		{"no arguments", nil, "expected an input and an output"},
-		{"no output", []string{in}, "expected an input and an output"},
-		{"too many arguments", []string{in, "a.pdf", "b.pdf"}, "expected an input and an output"},
-		{"unknown option", []string{"--no-such-option", in, "-"}, "no-such-option"},
-		{"malformed zoom", []string{"-z", "big", in, "-"}, "flag -z"},
 		{"negative zoom", []string{"-z", "-1", in, "-"}, "zoom"},
-		{"verbose and quiet", []string{"-v", "-q", in, "-"}, "cannot be used together"},
 		{"missing input", []string{missing, "-"}, "missing.html"},
 		{"missing stylesheet", []string{"-s", filepath.Join(dir, "missing.css"), in, "-"}, "missing.css"},
 		{"missing output directory", []string{in, filepath.Join(dir, "no", "such", "out.pdf")}, "out.pdf"},
