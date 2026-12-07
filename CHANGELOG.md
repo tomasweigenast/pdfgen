@@ -1,5 +1,67 @@
 # Changelog
 
+## [0.5.0](https://github.com/tomasweigenast/pdfgen/compare/v0.4.0...v0.5.0) (2026-12-07)
+
+
+### Features
+
+* accept every JPEG quality ([2152346](https://github.com/tomasweigenast/pdfgen/commit/21523460db0eae107e92cddcc2e324de523f05a6))
+* add a disk cache for images ([c2e0a0d](https://github.com/tomasweigenast/pdfgen/commit/c2e0a0dddd966a03e265ae052859e866d5b15dad))
+* add a finisher option to post-process the PDF file ([3ea4e88](https://github.com/tomasweigenast/pdfgen/commit/3ea4e88329bcf8042ff3c775669fa3e38e641c7d))
+* add attachments and the remaining rendering options ([e3a34de](https://github.com/tomasweigenast/pdfgen/commit/e3a34de44a65193cfdc9c61d2a55cc32609a0f00))
+* add memory and disk stores for image data ([1ab778b](https://github.com/tomasweigenast/pdfgen/commit/1ab778b3fdfcca58cca19e748176b3f4880bab2d))
+* add the pdfwriter package ([aa5481f](https://github.com/tomasweigenast/pdfgen/commit/aa5481fc2de187f614d4b9d5568921887c15eac3))
+* complete the public API and CLI ([cf234c5](https://github.com/tomasweigenast/pdfgen/commit/cf234c53f6dbca15b9539682b47e15ffb568c933))
+* describe the system and the build for --info ([848ddcc](https://github.com/tomasweigenast/pdfgen/commit/848ddcc2d661c72dba29495c01fb14a3f724355e))
+* drop font hinting unless asked to keep it ([42a3f79](https://github.com/tomasweigenast/pdfgen/commit/42a3f796277053bb9f8bb62adaef6d4a55f8c18b))
+* embed whole fonts and keep font hinting on request ([a813780](https://github.com/tomasweigenast/pdfgen/commit/a813780101dcefbf00e288b632e59b321d15cb04))
+* expose pages, links and bookmarks of documents ([5bd97ec](https://github.com/tomasweigenast/pdfgen/commit/5bd97ecc849dcdf19478542cd4e91569a9aa79ec))
+* keep image bytes in a store and key cached images by their options ([a7c57b0](https://github.com/tomasweigenast/pdfgen/commit/a7c57b0b260d9387b98de4168c597675d510d6e2))
+* let applications receive the warnings of the renderings ([41a1f63](https://github.com/tomasweigenast/pdfgen/commit/41a1f630a5bf4832de23f2d71e40f0ab524e30cd))
+* let custom fetchers stop the rendering and resolve their own schemes ([de2ae06](https://github.com/tomasweigenast/pdfgen/commit/de2ae061c1590cf467783f85f1a07178b7da517c))
+* share image caches and counter styles between renderings ([eb8abda](https://github.com/tomasweigenast/pdfgen/commit/eb8abda69b6fa926cf1a47ffb2a6d21141ef9b10))
+* show the source of each message under --debug ([ae3854d](https://github.com/tomasweigenast/pdfgen/commit/ae3854df14eeb1b20cfee562558f09d5c0a99eef))
+* support every rendering option on the command line ([5621c78](https://github.com/tomasweigenast/pdfgen/commit/5621c78edf7975d0ea936fcaaf25beedc7396dca))
+* tell attachment links apart when gathering page anchors ([0ede8e8](https://github.com/tomasweigenast/pdfgen/commit/0ede8e83ded0d8745c95af4b1d7fdd33509e0bd9))
+* write a document from several goroutines at once ([6d2faf8](https://github.com/tomasweigenast/pdfgen/commit/6d2faf8a462502a18742b39e27bc29f76427b430))
+
+
+### Bug Fixes
+
+* bound flattened CFF subsets and read stacked subroutine indices ([24b7e42](https://github.com/tomasweigenast/pdfgen/commit/24b7e42184c4ee1f767f3d34470603074823d6e6))
+* copy no pages from an empty page list ([bce63a6](https://github.com/tomasweigenast/pdfgen/commit/bce63a64b541a05d85bbfd394f775428cabe4755))
+* decode only gzip content coding ([49c1351](https://github.com/tomasweigenast/pdfgen/commit/49c1351890d753bae9235733449b07fd959f9142))
+* do not log fatal errors while loading stylesheets ([0dbdca3](https://github.com/tomasweigenast/pdfgen/commit/0dbdca379155b5f3d6fdc095838aa86d65ba6a98))
+* keep ellipsized text unchanged between PDF writes ([84f36e1](https://github.com/tomasweigenast/pdfgen/commit/84f36e18fc8f6d454d24f4164b1a2d25c2f3f9ca))
+* keep embedding fonts whose glyph programs cannot be optimized ([4116855](https://github.com/tomasweigenast/pdfgen/commit/411685515722ba1cfad86952563056934a93be87))
+* keep huge timeouts from overflowing and put the zoom range in the option table ([57fc285](https://github.com/tomasweigenast/pdfgen/commit/57fc285608a541a9c7859e862fb8be4e5a5a510d))
+* keep shaped runs with different invalid characters apart ([a7908d4](https://github.com/tomasweigenast/pdfgen/commit/a7908d44590cd171e0957743d4ada6e96b3bb602))
+* keep the drive colon in Windows file URLs ([0cf28a9](https://github.com/tomasweigenast/pdfgen/commit/0cf28a95efba44663262eacab90d191e4384a482))
+* name the PDF writing once in write errors ([ee06675](https://github.com/tomasweigenast/pdfgen/commit/ee0667520742a02976f5ad2e3cde376b2ef89ad8))
+* prepare at most four images of a document at a time ([a73b53c](https://github.com/tomasweigenast/pdfgen/commit/a73b53c767b642752a9496d885ba3dc0c3b10734))
+* reject a zoom that is not a finite number ([28110c2](https://github.com/tomasweigenast/pdfgen/commit/28110c2b89bce325295d1623c459cb8d2c87f402))
+* reject a zoom that is not finite or too large, and fail HTTP requests when no time is left ([e1663f4](https://github.com/tomasweigenast/pdfgen/commit/e1663f4c718752f97c481503e90f98521f8f7dc3))
+* resolve against the current directory when --base-url is empty for a file ([0a0ab27](https://github.com/tomasweigenast/pdfgen/commit/0a0ab2792958d50f6cfb39055574fbaa9344b029))
+* resolve references of opened files against their name ([624f615](https://github.com/tomasweigenast/pdfgen/commit/624f6154e36b43648077164af74253dcaffc7530))
+* reuse stored image streams and serialize disk cache file access ([41e5a9a](https://github.com/tomasweigenast/pdfgen/commit/41e5a9abf4b4120949c28a4956c8bc89de8b70da))
+* share cached SVG images only between renderings with the same fonts ([5af9035](https://github.com/tomasweigenast/pdfgen/commit/5af903531bbe85cdf4454adec85685f9015040ce))
+* stop rendering when image data cannot be stored ([a75ad70](https://github.com/tomasweigenast/pdfgen/commit/a75ad70c670f1a91174ff3684e8f46692417d0a3))
+* write a nil stream added by a finisher as null instead of crashing ([7e124ed](https://github.com/tomasweigenast/pdfgen/commit/7e124edafbc38bb4c25d34084f2786e3ddccdaa0))
+
+
+### Performance Improvements
+
+* compress the images of a document in parallel ([5634995](https://github.com/tomasweigenast/pdfgen/commit/5634995b823fbea9c0a6786b5876edad8ae9242b))
+* compress the streams of a PDF file in parallel ([b0c48d9](https://github.com/tomasweigenast/pdfgen/commit/b0c48d9255ce6f9c68bed9fd63a530ef965e029e))
+* convert decoded images to NRGBA without per-pixel interface calls ([e420df6](https://github.com/tomasweigenast/pdfgen/commit/e420df6a5093e71b92e8a32cdc42b78733833c5f))
+* filter image rows without trying each filter byte by byte ([e672cea](https://github.com/tomasweigenast/pdfgen/commit/e672ceaefa35fe6d5e02891b8160fa05c0347679))
+* keep the glyphs of the text runs shaped in a document ([a74a9a7](https://github.com/tomasweigenast/pdfgen/commit/a74a9a70472b6b65d080301e71aedc3149c7e6dc))
+* look up the break classes of common characters in a table ([bba4f69](https://github.com/tomasweigenast/pdfgen/commit/bba4f69e863fe75319f211d80325130f02a0a46a))
+* read each installed font file once per font configuration ([60d04f7](https://github.com/tomasweigenast/pdfgen/commit/60d04f72fde07e493b6311a68fc9558ce89cf071))
+* recompress oriented JPEG images without their RGB samples ([e915045](https://github.com/tomasweigenast/pdfgen/commit/e91504598ff3ebfd4ae6ddff5e3f757cd9eb2bee))
+* remember the face found for each character of a font description ([04325d9](https://github.com/tomasweigenast/pdfgen/commit/04325d934e7eef1372d9cfc49cd1c275eab410c8))
+* reuse zlib writers between compressed streams ([6f1f5b9](https://github.com/tomasweigenast/pdfgen/commit/6f1f5b9e0e1a470f98f0d1cd81ec97971be2d74f))
+
 ## [0.4.0](https://github.com/tomasweigenast/pdfgen/compare/v0.3.0...v0.4.0) (2026-12-06)
 
 
