@@ -3,7 +3,6 @@ package pdf_test
 import (
 	"bytes"
 	"regexp"
-	"strings"
 	"testing"
 
 	"github.com/tomasweigenast/pdfgen/internal/pdf"
@@ -32,7 +31,7 @@ func TestOutputIntentOfSRGB(t *testing.T) {
 	testutil.AssertNoLogs(t)
 	out := writePDF(t, `<div style="color: red">test`, pdf.Options{OutputIntent: "srgb"})
 	for _, want := range []string{`/OutputIntents`, `/S /GTS_PDFX`, `/DestOutputProfile`, `/N 3`, `/srgb [/ICCBased`} {
-		if !bytes.Contains(out, []byte(want)) && !bytes.Contains(out, []byte(strings.ReplaceAll(want, " /", "/"))) {
+		if !bytes.Contains(out, []byte(want)) {
 			t.Errorf("PDF has no %q", want)
 		}
 	}
