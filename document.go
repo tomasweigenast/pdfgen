@@ -21,6 +21,9 @@ type Document struct {
 	Metadata Metadata
 
 	doc *pdf.Document
+	// fetcher is the fetcher of the HTML source, which opens the files
+	// named by the options when writing.
+	fetcher Fetcher
 }
 
 // Page is a page of a Document.
@@ -89,8 +92,18 @@ func (d *Document) WritePDF(w io.Writer, opts Options) error {
 		Uncompressed: opts.UncompressedPDF,
 		PDFVersion:   opts.PDFVersion,
 		Identifier:   opts.PDFIdentifier,
-		FullFonts:    opts.FullFonts,
-		Hinting:      opts.Hinting,
+
+		Fetcher:                 d.fetcher,
+		Attachments:             attachmentsOf(opts.Attachments),
+		AttachmentRelationships: opts.AttachmentRelationships,
+		Variant:                 opts.PDFVariant,
+		Forms:                   opts.PDFForms,
+		Tags:                    opts.PDFTags,
+		XMPMetadata:             opts.XMPMetadata,
+		CustomMetadata:          opts.CustomMetadata,
+		OutputIntent:            opts.OutputIntent,
+		FullFonts:               opts.FullFonts,
+		Hinting:                 opts.Hinting,
 	}
 	if opts.Finisher != nil {
 		pdfOpts.Finisher = func(p *writer.PDF) error { return opts.Finisher(d, p) }

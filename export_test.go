@@ -1,6 +1,7 @@
 package pdfgen
 
 import (
+	"io"
 	"path/filepath"
 	"runtime"
 	"testing"
@@ -52,3 +53,19 @@ func BeforeHeading(t testing.TB, c *CSS) *computed.Style {
 	t.Fatal("no h1 element")
 	return nil
 }
+
+// ReadAttachment reads the source of a, as writing a PDF file does, and
+// returns its content and its URL.
+func ReadAttachment(a *Attachment) (content []byte, url string, err error) {
+	src, err := a.source()
+	if err != nil {
+		return nil, "", err
+	}
+	defer src.Body.Close()
+	content, err = io.ReadAll(src.Body)
+	return content, src.BaseURL, err
+}
+
+// JPEGQualityOf returns the JPEG quality that rendering with o asks of the
+// images.
+func JPEGQualityOf(o Options) int { return o.jpegQuality() }

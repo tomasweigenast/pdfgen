@@ -83,7 +83,9 @@ func (h *HTML) Render(opts Options) (*Document, error) {
 	if err != nil {
 		return nil, fmt.Errorf("lay out document: %w", err)
 	}
-	return newDocument(pdf.NewDocument(pages, h.doc.Metadata())), nil
+	doc := newDocument(pdf.NewDocument(pages, h.doc.Metadata()))
+	doc.fetcher = h.fetcher
+	return doc, nil
 }
 
 // WritePDF renders the document and writes it as a PDF file to w.

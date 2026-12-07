@@ -4,12 +4,14 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"time"
 
 	"github.com/tomasweigenast/pdfgen/internal/pdf/anchors"
 	"github.com/tomasweigenast/pdfgen/internal/pdf/fonts"
 	"github.com/tomasweigenast/pdfgen/internal/pdf/metadata"
 	"github.com/tomasweigenast/pdfgen/internal/pdf/stream"
 	"github.com/tomasweigenast/pdfgen/internal/pdf/writer"
+	"github.com/tomasweigenast/pdfgen/internal/urls"
 )
 
 // pointsPerPixel converts CSS pixels to PDF points: 72 points per inch over
@@ -39,6 +41,47 @@ type Options struct {
 	// Finisher, when not nil, is called with the complete file before it is
 	// written; its error stops the writing.
 	Finisher func(*writer.PDF) error
+
+	// The options below are not written yet: the public API rejects them
+	// until they are.
+
+	// Attachments are files to embed.
+	Attachments []Attachment
+	// AttachmentRelationships are given, in order, to the attachments
+	// without a relationship; the others get "Unspecified".
+	AttachmentRelationships []string
+	// Variant is the PDF standard the file conforms to, such as "pdf/a-3b".
+	Variant string
+	// Forms turns form controls into PDF form fields.
+	Forms bool
+	// Tags tags the content for accessibility.
+	Tags bool
+	// XMPMetadata are the paths or URLs of XMP metadata files, opened with
+	// Fetcher.
+	XMPMetadata []string
+	// Fetcher opens the XMPMetadata files.
+	Fetcher urls.Fetcher
+	// CustomMetadata stores the custom metadata of the document in the
+	// information dictionary.
+	CustomMetadata bool
+	// OutputIntent is "srgb", "device-cmyk" or the name of a color profile.
+	OutputIntent string
+}
+
+// Attachment is a file to embed in the PDF file.
+type Attachment struct {
+	// Open opens the content of the file; the caller closes its body. The
+	// base URL of the source names the file when Name is empty.
+	Open func() (*urls.Source, error)
+	// Name is the file name of the attachment.
+	Name string
+	// Description describes the attachment.
+	Description string
+	// Created and Modified are the dates of the file.
+	Created, Modified time.Time
+	// Relationship is the relationship with the PDF file; empty takes the
+	// next of Options.AttachmentRelationships.
+	Relationship string
 }
 
 // WritePDF writes the document as a PDF file to w.
