@@ -95,6 +95,13 @@ func drawFirstLine(s *stream.Stream, tb *boxes.TextBox, textOverflow props.Keywo
 		return
 	}
 
+	// Ellipsizing changes the text and the width of a layout, so it works
+	// on a copy: drawing the box again must start from its own layout.
+	if textOverflow == "ellipsis" || blockEllipsis.Keyword != "none" && blockEllipsis != (props.KeywordOrString{}) {
+		c := *lay
+		lay = &c
+	}
+
 	style := tb.Style
 	lang := string(style.Lang())
 	var line *linebreak.Line
