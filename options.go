@@ -42,6 +42,12 @@ type Options struct {
 	// FontConfig provides the fonts. Nil makes a new configuration for the
 	// rendering.
 	FontConfig *FontConfiguration
+	// FullFonts embeds whole font files instead of the subsets of the glyphs
+	// that the document uses.
+	FullFonts bool
+	// Hinting keeps the hinting instructions of the embedded TrueType
+	// fonts, which make text crisper on screens of low resolution.
+	Hinting bool
 	// Finisher, when not nil, post-processes the PDF file before it is
 	// written.
 	Finisher Finisher

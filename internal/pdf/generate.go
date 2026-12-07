@@ -32,6 +32,10 @@ type Options struct {
 	// Identifier is the first element of the file identifier; empty derives
 	// it from the content.
 	Identifier []byte
+	// FullFonts embeds whole font files instead of subsets.
+	FullFonts bool
+	// Hinting keeps the hinting instructions of subset TrueType fonts.
+	Hinting bool
 	// Finisher, when not nil, is called with the complete file before it is
 	// written; its error stops the writing.
 	Finisher func(*writer.PDF) error
@@ -55,7 +59,7 @@ func Generate(doc *Document, w io.Writer, opts Options) error {
 	colorSpaces := file.Add(stream.LabColorSpaces())
 	resourcesRef := file.Reserve()
 	res := stream.NewResources(colorSpaces)
-	res.Fonts = fonts.NewRegistry(false)
+	res.Fonts = fonts.NewRegistry(opts.FullFonts)
 
 	data := make([]*anchors.Data, len(doc.Pages))
 	for i, page := range doc.Pages {
@@ -77,7 +81,11 @@ func Generate(doc *Document, w io.Writer, opts Options) error {
 	anchors.SetNameTree(file.Catalog(), destinations)
 	metadata.SetInfo(file.Info(), file.Catalog(), doc.Metadata)
 
-	fontDict, err := res.Fonts.Build(file, fonts.BuildOptions{Compress: compress, PDFVersion: opts.PDFVersion})
+	fontDict, err := res.Fonts.Build(file, fonts.BuildOptions{
+		Compress:   compress,
+		Hinting:    opts.Hinting,
+		PDFVersion: opts.PDFVersion,
+	})
 	if err != nil {
 		return fmt.Errorf("embed fonts: %w", err)
 	}

@@ -89,6 +89,8 @@ func (d *Document) WritePDF(w io.Writer, opts Options) error {
 		Uncompressed: opts.UncompressedPDF,
 		PDFVersion:   opts.PDFVersion,
 		Identifier:   opts.PDFIdentifier,
+		FullFonts:    opts.FullFonts,
+		Hinting:      opts.Hinting,
 	}
 	if opts.Finisher != nil {
 		pdfOpts.Finisher = func(p *writer.PDF) error { return opts.Finisher(d, p) }
