@@ -117,7 +117,12 @@ func convert(cfg *config, stdin io.Reader, stdout io.Writer) error {
 	}
 	switch {
 	case cfg.input != "-":
-		if cfg.baseURLSet {
+		switch {
+		case cfg.baseURLSet && cfg.baseURL == "":
+			// An empty base does not tell where the input is: references
+			// resolve against the current directory.
+			sourceOpts = append(sourceOpts, pdfgen.WithBaseURL("."))
+		case cfg.baseURLSet:
 			sourceOpts = append(sourceOpts, pdfgen.WithBaseURL(cfg.baseURL))
 		}
 	case !cfg.baseURLSet:

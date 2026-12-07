@@ -417,3 +417,14 @@ func TestAllowedProtocolsAreAStrippedLowerCaseSet(t *testing.T) {
 		t.Errorf("no option restricts the protocols: %q", f.AllowedProtocols)
 	}
 }
+
+func TestEmptyBaseURLOfAFileResolvesAgainstTheCurrentDirectory(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "sub/in.html", `<link rel="stylesheet" href="size.css">`)
+	writeFile(t, dir, "sub/size.css", `@page { size: 60px 30px; margin: 0 }`)
+	writeFile(t, dir, "size.css", `@page { size: 80px 40px; margin: 0 }`)
+	res := mustRun(t, dir, "", "--base-url=", "--uncompressed-pdf", filepath.Join("sub", "in.html"), "-")
+	if !bytes.Contains(res.stdout, mediaBox("60", "30")) || len(res.stderr) != 0 {
+		t.Errorf("the stylesheet of the current directory was not used: stderr %q", res.stderr)
+	}
+}
