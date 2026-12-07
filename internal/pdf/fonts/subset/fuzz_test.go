@@ -37,6 +37,7 @@ func FuzzParseAndSubset(f *testing.F) {
 		font.Subset(glyphs, Options{KeepCharStrings: true, KeepNotdef: true})
 		font.Subset(glyphs, Options{Blank: true})
 		FullBlank(data, 0)
+		CIDs(data, 0)
 	})
 }
 

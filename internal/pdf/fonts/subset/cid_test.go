@@ -351,16 +351,126 @@ func TestSubsetCIDKeyedIsMuchSmallerThanASystemFont(t *testing.T) {
 	outlines(t, out)
 }
 
-func TestSubsetCIDKeyedSizeIsBounded(t *testing.T) {
+func TestSubsetCIDKeyedRepeatedNotdefIsBounded(t *testing.T) {
 	c, _ := cidTable(t, cidFontData(t))
 	c.charStrings[0] = bytes.Repeat([]byte{139, 139, 21}, 1000) // 0 0 rmoveto
 	c.charStrings[0] = append(c.charStrings[0], 14)
 	glyphs := make([]uint16, 8000)
-	if _, err := c.subset(glyphs, Options{KeepNotdef: true}); !errors.Is(err, ErrUnsupported) {
-		t.Errorf("err = %v, want ErrUnsupported", err)
+	for _, opts := range []Options{{KeepNotdef: true}, {KeepNotdef: true, KeepCharStrings: true}} {
+		out, err := c.subset(glyphs, opts)
+		if err != nil {
+			t.Fatalf("%+v: %v", opts, err)
+		}
+		if len(out) > c.size+maxFlattenedSize+len(glyphs)*8 {
+			t.Errorf("%+v: subset of %d bytes", opts, len(out))
+		}
+		sub, err := parseCIDCFF(out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(sub.charStrings[0]) != len(c.charStrings[0]) || len(sub.charStrings[len(glyphs)-1]) != 1 {
+			t.Errorf("%+v: first .notdef of %d bytes, last of %d", opts, len(sub.charStrings[0]), len(sub.charStrings[len(glyphs)-1]))
+		}
 	}
-	if _, err := c.subset(glyphs[:100], Options{KeepNotdef: true}); err != nil {
-		t.Errorf("a hundred .notdef glyphs: %v", err)
+}
+
+func TestSubsetCIDKeyedWritesSharedSubroutinesOnce(t *testing.T) {
+	c, _ := cidTable(t, cidFontData(t))
+	// Font DICTs 1 and 2 share the Private DICT and subroutines of 0.
+	for _, i := range []int{1, 2} {
+		c.fds[i].private, c.fds[i].privateAt = c.fds[0].private, c.fds[0].privateAt
+		c.fds[i].local, c.fds[i].localAt = c.fds[0].local, c.fds[0].localAt
+	}
+	out, err := c.subset([]uint16{0, 3, 5}, Options{KeepCharStrings: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub, err := parseCIDCFF(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sub.fds) != 3 {
+		t.Fatalf("Font DICTs = %d, want 3", len(sub.fds))
+	}
+	for i, fd := range sub.fds {
+		if fd.privateAt != sub.fds[0].privateAt || fd.localAt != sub.fds[0].localAt || len(fd.local) != 1 {
+			t.Errorf("Font DICT %d: Private DICT at %d, subroutines at %d (%d)", i, fd.privateAt, fd.localAt, len(fd.local))
+		}
+	}
+}
+
+func TestOverlappingLocalSubroutinesAreRejected(t *testing.T) {
+	// An INDEX of 1000 empty items, and the INDEXes read at offsets inside
+	// its offset array, which overlap it.
+	b := []byte{0x03, 0xE8, 1}
+	b = append(b, bytes.Repeat([]byte{1}, 1001)...)
+	b = append(b, bytes.Repeat([]byte{0}, 8)...)
+	one, _, err := cffIndex(b, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := checkLocals(map[int][][]byte{0: one}, len(b)); err != nil {
+		t.Errorf("one INDEX: %v", err)
+	}
+	locals := map[int][][]byte{0: one}
+	for at := 3; at < 900; at += 2 {
+		if l, _, err := cffIndex(b, at); err == nil {
+			locals[at] = l
+		}
+	}
+	if err := checkLocals(locals, len(b)); err == nil {
+		t.Errorf("%d overlapping INDEXes accepted", len(locals))
+	}
+}
+
+func TestCIDsOfTheCharset(t *testing.T) {
+	cids, err := CIDs(cidFontData(t), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []uint16{0, 107, 114, 121, 128, 135, 142, 149}; !reflect.DeepEqual(cids, want) {
+		t.Errorf("CIDs = %v, want %v", cids, want)
+	}
+	if cids, err := CIDs(testFont(t), 0); cids != nil || err != nil {
+		t.Errorf("name-keyed font: CIDs %v, err %v", cids, err)
+	}
+}
+
+func TestFullBlankCIDKeyedKeepsTheCharset(t *testing.T) {
+	full, err := FullBlank(cidFontData(t), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, _ := CIDs(cidFontData(t), 0)
+	if got, err := CIDs(full, 0); err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("CIDs = %v (%v), want %v", got, err, want)
+	}
+}
+
+func TestParseFDSelectFormats(t *testing.T) {
+	// Format 0 and format 3 with one range per glyph give the same map.
+	n := 300
+	f0 := []byte{0}
+	f3 := binary.BigEndian.AppendUint16([]byte{3}, uint16(n))
+	for g := 0; g < n; g++ {
+		f0 = append(f0, byte(g%3))
+		f3 = binary.BigEndian.AppendUint16(f3, uint16(g))
+		f3 = append(f3, byte(g%3))
+	}
+	f3 = binary.BigEndian.AppendUint16(f3, uint16(n))
+	a, err := parseFDSelect(f0, 0, n, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := parseFDSelect(f3, 0, n, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(a, b) || a[299] != 2 {
+		t.Errorf("format 0 %v\nformat 3 %v", a[:9], b[:9])
+	}
+	if _, err := parseFDSelect(f0[:n], 0, n, 3); err == nil {
+		t.Error("a truncated format 0 was accepted")
 	}
 }
 
@@ -410,5 +520,33 @@ func TestCFFIndexEndingAtTheEndOfTheData(t *testing.T) {
 	}
 	if _, _, err := cffIndex([]byte{0, 1, 1, 1}, 0); err == nil {
 		t.Error("an INDEX missing its last offset was accepted")
+	}
+}
+
+func TestCIDsOfRangeCharsets(t *testing.T) {
+	data := cidFontData(t)
+	tables, version, _ := readTables(data, 0)
+	c, table := cidTable(t, data)
+	off, _ := topValue(c, cffOpCharset)
+	raw, err := cffCharset(table, off, len(c.charStrings))
+	if err != nil || len(raw) < 4 {
+		t.Fatalf("charset %v, %v", raw, err)
+	}
+	// Overwrite the start of the charset with ranges of the same glyphs:
+	// CIDs 300 to 302, then 7 to 10.
+	for name, ranges := range map[string][]byte{
+		"format 1": {1, 1, 0x2C, 2, 0, 7, 3},
+		"format 2": {2, 1, 0x2C, 0, 2, 0, 7, 0, 3},
+	} {
+		if len(ranges) > len(raw) {
+			t.Fatalf("%s: charset of %d bytes too short", name, len(raw))
+		}
+		bad := bytes.Clone(table)
+		copy(bad[off:], ranges)
+		tables["CFF "] = bad
+		cids, err := CIDs(writeSFNT(version, tables), 0)
+		if want := []uint16{0, 300, 301, 302, 7, 8, 9, 10}; err != nil || !reflect.DeepEqual(cids, want) {
+			t.Errorf("%s: CIDs %v (%v), want %v", name, cids, err, want)
+		}
 	}
 }

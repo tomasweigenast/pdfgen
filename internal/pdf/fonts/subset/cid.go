@@ -22,6 +22,10 @@ type cidFontDict struct {
 	entries []dictEntry
 	private []dictEntry
 	local   [][]byte
+	// privateAt and localAt are the offsets of the Private DICT and of the
+	// local subroutines (-1 without) in the table. Font DICTs may share
+	// them, and so do the Font DICTs of a subset.
+	privateAt, localAt int
 }
 
 // cidCFF is a parsed CID-keyed CFF table.
@@ -83,12 +87,17 @@ func parseCIDCFF(b []byte) (*cidCFF, error) {
 		return nil, fmt.Errorf("FDArray of %d Font DICTs", len(dicts))
 	}
 	c.fds = make([]cidFontDict, len(dicts))
-	// Font DICTs may share their local subroutines: they are read once.
+	// Font DICTs may share their local subroutines: they are read once. The
+	// INDEXes read are bounded by the table size, as they would be if they
+	// did not overlap, so that a small table cannot hold many large ones.
 	locals := map[int][][]byte{}
 	for i, d := range dicts {
 		if c.fds[i], err = parseCIDFontDict(b, d, locals); err != nil {
 			return nil, fmt.Errorf("Font DICT %d: %w", i, err)
 		}
+	}
+	if err := checkLocals(locals, len(b)); err != nil {
+		return nil, err
 	}
 	if c.fdSelect, err = parseFDSelect(b, fdSelect, len(c.charStrings), len(c.fds)); err != nil {
 		return nil, err
@@ -97,7 +106,7 @@ func parseCIDCFF(b []byte) (*cidCFF, error) {
 }
 
 func parseCIDFontDict(b, dict []byte, locals map[int][][]byte) (cidFontDict, error) {
-	var fd cidFontDict
+	fd := cidFontDict{localAt: -1}
 	var err error
 	if fd.entries, err = parseDict(dict); err != nil {
 		return fd, err
@@ -110,6 +119,7 @@ func parseCIDFontDict(b, dict []byte, locals map[int][][]byte) (cidFontDict, err
 		if size < 0 || off < 0 || off > len(b) || size > len(b)-off {
 			return fd, errors.New("private DICT outside the table")
 		}
+		fd.privateAt = off
 		if fd.private, err = parseDict(b[off : off+size]); err != nil {
 			return fd, fmt.Errorf("private DICT: %w", err)
 		}
@@ -121,6 +131,7 @@ func parseCIDFontDict(b, dict []byte, locals map[int][][]byte) (cidFontDict, err
 				return fd, errors.New("bad local subroutines offset")
 			}
 			at := off + p.values[0]
+			fd.localAt = at
 			if local, ok := locals[at]; ok {
 				fd.local = local
 				continue
@@ -133,6 +144,18 @@ func parseCIDFontDict(b, dict []byte, locals map[int][][]byte) (cidFontDict, err
 		return fd, nil
 	}
 	return fd, errors.New("no Private DICT")
+}
+
+// checkLocals rejects local subroutine INDEXes with more items in all than a
+// table of size bytes holds without overlapping them.
+func checkLocals(locals map[int][][]byte, size int) error {
+	items := 0
+	for _, local := range locals {
+		if items += len(local) + 1; items > size {
+			return errors.New("overlapping local subroutines")
+		}
+	}
+	return nil
 }
 
 // parseFDSelect returns the Font DICT index of each of n glyphs, all below
@@ -188,6 +211,12 @@ func parseFDSelect(b []byte, off, n, fds int) ([]byte, error) {
 // gets CID i. Unless opts keeps the charstrings as they are, they are
 // flattened and the table has no subroutines.
 func (c *cidCFF) subset(glyphs []uint16, opts Options) ([]byte, error) {
+	return c.write(glyphs, opts, nil, len(glyphs))
+}
+
+// write is subset with the given charset and CIDCount, or a charset giving
+// each glyph its index as CID when charset is nil.
+func (c *cidCFF) write(glyphs []uint16, opts Options, charset []byte, cidCount int) ([]byte, error) {
 	n := len(glyphs)
 	if n > 0xFFFF {
 		return nil, fmt.Errorf("%d glyphs in a CFF subset", n)
@@ -201,16 +230,10 @@ func (c *cidCFF) subset(glyphs []uint16, opts Options) ([]byte, error) {
 	charStrings := make([][]byte, n)
 	var budget flattenBudget
 	var notdef []byte
-	// Glyph programs, and subroutines, can be written more than once: .notdef
-	// for each missing character, and subroutines shared by Font DICTs. Their
-	// total is bounded so that a small font cannot make a huge subset.
+	// Every glyph program is written once, except .notdef, written for each
+	// missing character. Past a bound, as with a large .notdef and many
+	// missing characters, the next copies are empty.
 	size, limit := 0, c.size+maxFlattenedSize
-	grow := func(n int) error {
-		if size += n; size > limit {
-			return fmt.Errorf("%w: CFF subset larger than %d bytes", ErrUnsupported, limit)
-		}
-		return nil
-	}
 	for i, g := range glyphs {
 		if int(g) >= len(c.charStrings) {
 			return nil, fmt.Errorf("glyph %d outside the CharStrings INDEX", g)
@@ -227,70 +250,107 @@ func (c *cidCFF) subset(glyphs []uint16, opts Options) ([]byte, error) {
 		switch {
 		case opts.Blank || (g == 0 && !opts.KeepNotdef):
 			charStrings[i] = []byte{14} // endchar
-		case keep:
-			charStrings[i] = c.charStrings[g]
 		case g == 0 && notdef != nil:
 			charStrings[i] = notdef
+			if size+len(notdef) > limit {
+				charStrings[i] = []byte{14}
+			}
+		case keep:
+			charStrings[i] = c.charStrings[g]
 		default:
 			cs, err := budget.flatten(c.charStrings[g], cffSubrs{c.global, c.fds[old].local}, opts.Hinting)
 			if err != nil {
 				return nil, fmt.Errorf("glyph %d: %w", g, err)
 			}
-			if g == 0 {
-				notdef = cs
-			}
 			charStrings[i] = cs
 		}
-		if err := grow(len(charStrings[i])); err != nil {
-			return nil, err
+		if g == 0 && notdef == nil && !opts.Blank && opts.KeepNotdef {
+			notdef = charStrings[i]
 		}
+		size += len(charStrings[i])
 	}
 
-	// Private DICTs, each followed by its local subroutines when they are
-	// kept. The offset of the subroutines is relative to the Private DICT,
-	// which they follow.
-	privates := make([][]byte, len(used))
-	locals := make([][]byte, len(used))
+	// Private DICTs and local subroutines are written once each, however
+	// many Font DICTs share them: Private DICTs after the FDArray, then the
+	// subroutines. The offset of the subroutines is relative to their
+	// Private DICT.
+	privateOf := make([]int, len(used))
+	localOf := make([]int, len(used))
+	var privateSrc, localSrc []int
+	privateIndex, localIndex := map[int]int{}, map[int]int{}
 	for j, old := range used {
 		fd := c.fds[old]
+		pi, ok := privateIndex[fd.privateAt]
+		if !ok {
+			pi = len(privateSrc)
+			privateIndex[fd.privateAt] = pi
+			privateSrc = append(privateSrc, old)
+		}
+		privateOf[j] = pi
+		localOf[j] = -1
+		if keep && len(fd.local) > 0 {
+			li, ok := localIndex[fd.localAt]
+			if !ok {
+				li = len(localSrc)
+				localIndex[fd.localAt] = li
+				localSrc = append(localSrc, old)
+			}
+			localOf[j] = li
+		}
+	}
+	// A Private DICT shared by Font DICTs points to the same subroutines in
+	// all of them, as it does in the source.
+	privateLocal := make([]int, len(privateSrc))
+	for i := range privateLocal {
+		privateLocal[i] = -1
+	}
+	for j := range used {
+		privateLocal[privateOf[j]] = localOf[j]
+	}
+	private := func(i, at int, locals []int) []byte {
 		var p []byte
-		for _, e := range fd.private {
+		for _, e := range c.fds[privateSrc[i]].private {
 			if e.op != cffOpSubrs {
 				p = appendDictEntry(append(p, e.operands...), e.op)
 			}
 		}
-		if keep && len(fd.local) > 0 {
-			const subrsEntry = 6 // a fixed-width integer and the operator
-			p = appendDictEntry(fixedInt(p, len(p)+subrsEntry), cffOpSubrs)
-			locals[j] = writeCFFIndex(fd.local)
-			if err := grow(len(locals[j])); err != nil {
-				return nil, err
-			}
+		if li := privateLocal[i]; li >= 0 {
+			p = appendDictEntry(fixedInt(p, locals[li]-at), cffOpSubrs)
 		}
-		privates[j] = p
+		return p
+	}
+	privateSize := make([]int, len(privateSrc))
+	for i := range privateSrc {
+		privateSize[i] = len(private(i, 0, make([]int, len(localSrc))))
+	}
+	localIndexes := make([][]byte, len(localSrc))
+	for i, old := range localSrc {
+		localIndexes[i] = writeCFFIndex(c.fds[old].local)
 	}
 
-	fdArray := func(at int) []byte {
+	fdArray := func(privateAt []int) []byte {
 		dicts := make([][]byte, len(used))
 		for j, old := range used {
 			var d []byte
 			for _, e := range c.fds[old].entries {
 				operands := e.operands
 				if e.op == cffOpPrivate {
-					operands = fixedInt(fixedInt(nil, len(privates[j])), at)
+					pi := privateOf[j]
+					operands = fixedInt(fixedInt(nil, privateSize[pi]), privateAt[pi])
 				}
 				d = appendDictEntry(append(d, operands...), e.op)
 			}
 			dicts[j] = d
-			at += len(privates[j]) + len(locals[j])
 		}
 		return writeCFFIndex(dicts)
 	}
 
-	charset := []byte{0} // format 0, no glyph but .notdef
-	if n > 1 {
-		// Format 2, one range of CIDs 1 to n-1.
-		charset = []byte{2, 0, 1, byte((n - 2) >> 8), byte(n - 2)}
+	if charset == nil {
+		charset = []byte{0} // format 0, no glyph but .notdef
+		if n > 1 {
+			// Format 2, one range of CIDs 1 to n-1.
+			charset = []byte{2, 0, 1, byte((n - 2) >> 8), byte(n - 2)}
+		}
 	}
 
 	fdSelect := []byte{3, 0, 0}
@@ -328,7 +388,7 @@ func (c *cidCFF) subset(glyphs []uint16, opts Options) ([]byte, error) {
 			case cffOpFDArray:
 				operands = fixedInt(nil, fdArrayAt)
 			case cffOpCIDCount:
-				operands, hasCount = fixedInt(nil, n), true
+				operands, hasCount = fixedInt(nil, cidCount), true
 			case cffOpEncoding, cffOpPrivate, cffOpUniqueID, cffOpXUID, cffOpUIDBase:
 				// Not for CID-keyed fonts, or identifying the whole font
 				// rather than this subset.
@@ -340,7 +400,7 @@ func (c *cidCFF) subset(glyphs []uint16, opts Options) ([]byte, error) {
 			d = appendDictEntry(fixedInt(d, charsetAt), cffOpCharset)
 		}
 		if !hasCount {
-			d = appendDictEntry(fixedInt(d, n), cffOpCIDCount)
+			d = appendDictEntry(fixedInt(d, cidCount), cffOpCIDCount)
 		}
 		return writeCFFIndex([][]byte{d})
 	}
@@ -353,7 +413,17 @@ func (c *cidCFF) subset(glyphs []uint16, opts Options) ([]byte, error) {
 	charStringsAt := at
 	at += len(charStringsIndex)
 	fdArrayAt := at
-	at += len(fdArray(0))
+	at += len(fdArray(make([]int, len(privateSrc))))
+	privateAt := make([]int, len(privateSrc))
+	for i := range privateSrc {
+		privateAt[i] = at
+		at += privateSize[i]
+	}
+	localAt := make([]int, len(localSrc))
+	for i := range localSrc {
+		localAt[i] = at
+		at += len(localIndexes[i])
+	}
 
 	out := append([]byte(nil), c.head...)
 	out = append(out, top(charsetAt, fdSelectAt, charStringsAt, fdArrayAt)...)
@@ -362,10 +432,12 @@ func (c *cidCFF) subset(glyphs []uint16, opts Options) ([]byte, error) {
 	out = append(out, charset...)
 	out = append(out, fdSelect...)
 	out = append(out, charStringsIndex...)
-	out = append(out, fdArray(at)...)
-	for j := range privates {
-		out = append(out, privates[j]...)
-		out = append(out, locals[j]...)
+	out = append(out, fdArray(privateAt)...)
+	for i := range privateSrc {
+		out = append(out, private(i, privateAt[i], localAt)...)
+	}
+	for _, l := range localIndexes {
+		out = append(out, l...)
 	}
 	return out, nil
 }
@@ -387,4 +459,74 @@ func placeholderCFF(n int) []byte {
 	out = append(out, top(at)...)
 	out = append(out, 0, 0, 0, 0) // no strings, no global subroutines
 	return append(out, writeCFFIndex(items)...)
+}
+
+// CIDs returns the CID of each glyph of the face at index when its outlines
+// are CID-keyed CFF, as its charset gives them, and nil for other fonts. A
+// PDF CIDFontType0 font that embeds the font whole selects glyphs by these
+// CIDs (ISO 32000-1 section 9.7.4.2).
+func CIDs(data []byte, index int) ([]uint16, error) {
+	tables, _, err := readTables(data, index)
+	if err != nil {
+		return nil, err
+	}
+	table, ok := tables["CFF "]
+	if !ok || !isCIDKeyed(table) {
+		return nil, nil
+	}
+	return cidCharset(table)
+}
+
+// cidCharset returns the CIDs of the glyphs of a CID-keyed CFF table.
+func cidCharset(table []byte) ([]uint16, error) {
+	var l cffLayout
+	if err := parseCFFHeader(table, &l); err != nil {
+		return nil, err
+	}
+	charset, charStrings := -1, -1
+	for _, e := range l.top {
+		switch {
+		case e.op == cffOpCharset && len(e.values) == 1:
+			charset = e.values[0]
+		case e.op == cffOpCharStrings && len(e.values) == 1:
+			charStrings = e.values[0]
+		}
+	}
+	if charset <= 2 || charStrings < 0 {
+		return nil, errors.New("CID-keyed CFF without a charset")
+	}
+	items, _, err := cffIndex(table, charStrings)
+	if err != nil {
+		return nil, fmt.Errorf("CharStrings: %w", err)
+	}
+	raw, err := cffCharset(table, charset, len(items))
+	if err != nil {
+		return nil, err
+	}
+	cids := make([]uint16, 1, len(items))
+	switch raw[0] {
+	case 0:
+		for i := 1; i+1 < len(raw); i += 2 {
+			cids = append(cids, binary.BigEndian.Uint16(raw[i:]))
+		}
+	default:
+		size := 3 // first CID, then the count left in one byte or two
+		if raw[0] == 2 {
+			size = 4
+		}
+		for i := 1; i+size <= len(raw); i += size {
+			first := int(binary.BigEndian.Uint16(raw[i:]))
+			left := int(raw[i+2])
+			if size == 4 {
+				left = int(binary.BigEndian.Uint16(raw[i+2:]))
+			}
+			for cid := first; cid <= first+left && len(cids) < len(items); cid++ {
+				cids = append(cids, uint16(cid))
+			}
+		}
+	}
+	if len(cids) != len(items) {
+		return nil, errors.New("bad charset")
+	}
+	return cids, nil
 }
