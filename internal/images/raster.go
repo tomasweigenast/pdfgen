@@ -117,6 +117,17 @@ func NewRaster(id string, data []byte, orientation Orientation, opts Options) (*
 		r.pixmap, r.unchanged = passthrough, true
 		return r.finish()
 	}
+	if isJPEG {
+		quality := cmpOr(opts.JPEGQuality, defaultJPEGQuality)
+		pm, ok, err := reencodeJPEG(img, angle, flip, quality)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			r.pixmap = pm
+			return r.finish()
+		}
+	}
 	pm := extract(img, format == "png")
 	pm.samples, pm.width, pm.height = orient(pm.samples, pm.width, pm.height, pm.components, angle, flip)
 	if pm.alpha != nil {
@@ -415,6 +426,44 @@ func unpremultiply(r, g, b, a uint32) [4]byte {
 
 // encodeJPEG compresses gray or RGB samples. CMYK is not supported by the
 // encoder.
+// reencodeJPEG compresses a decoded JPEG that becomes RGB again, oriented,
+// with the data that compressing its RGB samples gives. ok is false for the
+// gray and CMYK images, which extract keeps as they are.
+func reencodeJPEG(img image.Image, angle int, flip bool, quality int) (pm pixmap, ok bool, err error) {
+	switch img.(type) {
+	case *image.Gray, *image.Gray16, *image.CMYK:
+		return pixmap{}, false, nil
+	}
+	b := img.Bounds()
+	w, h := b.Dx(), b.Dy()
+	pix := make([]byte, 4*w*h)
+	if src, ok := img.(*image.YCbCr); ok {
+		// As toNRGBA converts it, without the intermediate image.
+		for y := range h {
+			out := pix[4*w*y : 4*w*(y+1)]
+			for x := range w {
+				r, g, bl, _ := src.YCbCrAt(b.Min.X+x, b.Min.Y+y).RGBA()
+				out[4*x], out[4*x+1], out[4*x+2], out[4*x+3] = uint8(r>>8), uint8(g>>8), uint8(bl>>8), 0xff
+			}
+		}
+	} else {
+		nrgba := toNRGBA(img)
+		for y := range h {
+			in := nrgba.Pix[y*nrgba.Stride : y*nrgba.Stride+4*w]
+			copy(pix[4*w*y:4*w*(y+1)], in)
+		}
+	}
+	// The encoder only reads the color channels, which are the samples
+	// extract gives.
+	pix, w, h = orient(pix, w, h, 4, angle, flip)
+	rgba := &image.RGBA{Pix: pix, Stride: 4 * w, Rect: image.Rect(0, 0, w, h)}
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, rgba, &jpeg.Options{Quality: quality}); err != nil {
+		return pixmap{}, false, err
+	}
+	return pixmap{width: w, height: h, components: 3, jpeg: buf.Bytes()}, true, nil
+}
+
 func encodeJPEG(pm pixmap, quality int) ([]byte, error) {
 	var img image.Image
 	switch pm.components {
