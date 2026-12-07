@@ -8,10 +8,11 @@ import (
 
 // SetPageEntries sets the entries that the page dictionary of a tagged page
 // needs: the tab order following the structure and the key of the page,
-// its index number, in the parent tree.
-//
-// Tagged PDF is not written yet: it sets nothing.
-func SetPageEntries(page *writer.Dict, number int) {}
+// its index number, in the parent tree (ISO 32000-1 §14.7.4.4).
+func SetPageEntries(page *writer.Dict, number int) {
+	page.Set("Tabs", writer.Name("S"))
+	page.Set("StructParents", writer.Int(number))
+}
 
 // Add builds the structure tree of file from the box trees of pages and the
 // marked-content sequences that drawing them recorded in marks, one per

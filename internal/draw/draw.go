@@ -167,13 +167,15 @@ func drawInlineLevel(s *stream.Stream, box boxes.Box, offsetX float64,
 				childOffset += child.Base().PositionX - base.PositionX
 			}
 			if text, ok := child.(*boxes.TextBox); ok {
-				drawText(s, text, childOffset, textOverflow, ellipsis)
+				s.Marked(text, "Span", func() {
+					drawText(s, text, childOffset, textOverflow, ellipsis)
+				})
 			} else {
 				drawInlineLevel(s, child, childOffset, textOverflow, ellipsis)
 			}
 		}
 	case boxes.KindInlineReplaced:
-		drawReplaced(s, box.(boxes.Replaced))
+		s.Marked(box, "Figure", func() { drawReplaced(s, box.(boxes.Replaced)) })
 	case boxes.KindText:
 		// List markers are text boxes outside of a line.
 		drawText(s, box.(*boxes.TextBox), offsetX, textOverflow, noEllipsis)
@@ -185,7 +187,7 @@ func drawInlineLevel(s *stream.Stream, box boxes.Box, offsetX float64,
 func drawBlockLevel(s *stream.Stream, entries []BlockEntry) {
 	for _, e := range entries {
 		if r, ok := e.Box.(boxes.Replaced); ok {
-			drawReplaced(s, r)
+			s.Marked(e.Box, "Figure", func() { drawReplaced(s, r) })
 		} else if children := boxes.ChildrenOf(e.Box); len(children) > 0 {
 			if _, ok := children[len(children)-1].(*boxes.LineBox); ok {
 				for _, child := range children {
