@@ -8,10 +8,10 @@ from fontTools.misc.psCharStrings import T2CharString
 from fontTools.cffLib import SubrsIndex, GlobalSubrsIndex
 
 BIAS = 107
-glyphs = ['.notdef', 'a', 'b', 'c', 'd']
+glyphs = ['.notdef', 'a', 'b', 'c', 'd', 'e']
 fb = FontBuilder(1000, isTTF=False)
 fb.setupGlyphOrder(glyphs)
-fb.setupCharacterMap({ord('a'): 'a', ord('b'): 'b', ord('c'): 'c', ord('d'): 'd'})
+fb.setupCharacterMap({ord(g): g for g in glyphs[1:]})
 
 square = [100, 100, 'rmoveto', 400, 0, 'rlineto', 0, 400, 'rlineto', -400, 0, 'rlineto', 'return']
 notch = [150, 0, 'rmoveto', 0, 300, 'rlineto', 100, 0, 'rlineto', 0, -300, 'rlineto']
@@ -21,6 +21,8 @@ lsubrs = [
     [1 - BIAS, 'callgsubr', 'return'],
     [100, 100, 'rmoveto', 300, 0, 'rlineto', 0, 300, 'rlineto', 'endchar'],
     ['cntrmask', bytes([0xC0]), 'return'],
+    [0, 20, 'rlineto', 'return'],
+    ['return'],
 ]
 cs = {
     '.notdef': [500, 'endchar'],
@@ -35,6 +37,9 @@ cs = {
     # Plain hstemhm, then two hint masks around the contours.
     'd': [600, 100, 50, 300, 50, 'hstemhm', 'hintmask', bytes([0x80]),
           0 - BIAS, 'callgsubr', 'hintmask', bytes([0x40]), notch, 'endchar'],
+    # Two subroutine indices pushed at once: the second call, to a
+    # subroutine that leaves the stack alone, uses the first.
+    'e': [600, 0, 0, 'rmoveto', 4 - BIAS, 5 - BIAS, 'callsubr', 'callsubr', 'endchar'],
 }
 flat = {}
 for name, prog in cs.items():

@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// hintedFont reads a CFF font whose glyphs a, b, c and d (glyphs 1 to 4)
+// hintedFont reads a CFF font whose glyphs a to e (glyphs 1 to 5)
 // declare stem hints and masks and draw through local and global
 // subroutines.
 func hintedFont(t *testing.T, name string) *Font {
@@ -132,6 +132,7 @@ var hintedPrograms = []string{
 	"600 10 20 hstem 30 40 vstem cntrmask c0 100 100 rmoveto 400 0 rlineto 0 400 rlineto -400 0 rlineto 150 0 rmoveto 0 300 rlineto 100 0 rlineto 0 -300 rlineto endchar",
 	"600 100 50 vstem 100 100 rmoveto 300 0 rlineto 0 300 rlineto endchar",
 	"600 100 50 300 50 hstemhm hintmask 80 100 100 rmoveto 400 0 rlineto 0 400 rlineto -400 0 rlineto hintmask 40 150 0 rmoveto 0 300 rlineto 100 0 rlineto 0 -300 rlineto endchar",
+	"600 0 0 rmoveto 0 20 rlineto endchar",
 }
 
 var unhintedPrograms = []string{
@@ -140,6 +141,7 @@ var unhintedPrograms = []string{
 	"600 100 100 rmoveto 400 0 rlineto 0 400 rlineto -400 0 rlineto 150 0 rmoveto 0 300 rlineto 100 0 rlineto 0 -300 rlineto endchar",
 	"600 100 100 rmoveto 300 0 rlineto 0 300 rlineto endchar",
 	"600 100 100 rmoveto 400 0 rlineto 0 400 rlineto -400 0 rlineto 150 0 rmoveto 0 300 rlineto 100 0 rlineto 0 -300 rlineto endchar",
+	"600 0 0 rmoveto 0 20 rlineto endchar",
 }
 
 func TestNoHintingDropsCFFHints(t *testing.T) {
@@ -149,7 +151,7 @@ func TestNoHintingDropsCFFHints(t *testing.T) {
 		want    []string
 	}{{false, unhintedPrograms}, {true, hintedPrograms}} {
 		t.Run(fmt.Sprintf("hinting=%v", tc.hinting), func(t *testing.T) {
-			out, err := f.Subset([]uint16{0, 1, 2, 3, 4}, Options{Hinting: tc.hinting})
+			out, err := f.Subset([]uint16{0, 1, 2, 3, 4, 5}, Options{Hinting: tc.hinting})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -197,5 +199,24 @@ func TestSubroutineDepthIsBounded(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestFlattenedSubsetSizeIsBounded(t *testing.T) {
+	f := hintedFont(t, "subrs.otf")
+	// Glyph 4 flattens to about 21 KB, within the limits of one glyph.
+	if _, err := f.Subset([]uint16{0, 4}, Options{}); err != nil {
+		t.Fatalf("one large glyph: %v", err)
+	}
+	glyphs := make([]uint16, 2000)
+	for i := range glyphs {
+		glyphs[i] = 4
+	}
+	start := time.Now()
+	if _, err := flattenCFF(f.sfnt.Tables["CFF "], glyphs, false); err == nil {
+		t.Error("no error for 2000 large glyphs")
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Errorf("took %v", d)
 	}
 }

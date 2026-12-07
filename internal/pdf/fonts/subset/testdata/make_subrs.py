@@ -1,7 +1,8 @@
 """Writes subrs.otf: a CFF font whose glyphs call subroutines in ways a
 subsetter must bound: 'a' calls a subroutine that calls itself, 'b' nests
 calls deeper than the 10 levels charstrings allow, and 'c' fans out to a
-few million calls within that depth.
+few million calls within that depth. 'd' is a large glyph within the
+limits of one glyph.
 
 Run with fontTools: python make_subrs.py
 """
@@ -10,7 +11,7 @@ from fontTools.misc.psCharStrings import T2CharString
 from fontTools.cffLib import SubrsIndex, GlobalSubrsIndex
 
 BIAS = 107
-glyphs = ['.notdef', 'a', 'b', 'c']
+glyphs = ['.notdef', 'a', 'b', 'c', 'd']
 fb = FontBuilder(1000, isTTF=False)
 fb.font.recalcBBoxes = False
 fb.setupGlyphOrder(glyphs)
@@ -25,12 +26,15 @@ fan = len(lsubrs)
 for i in range(8):  # fan .. fan+7, each calling the next eight times
     lsubrs.append([fan + i + 1 - BIAS, 'callsubr'] * 8 + ['return'])
 lsubrs.append([1, 0, 'rlineto', 'return'])
+big = len(lsubrs)  # about 7 KB of path, run three times by 'd'
+lsubrs.append([30000.5, 0, 'rlineto'] * 1000 + ['return'])
 
 cs = {
     '.notdef': [500, 'endchar'],
     'a': [600, 0, 0, 'rmoveto', 0 - BIAS, 'callsubr', 'endchar'],
     'b': [600, 0, 0, 'rmoveto', chain - BIAS, 'callsubr', 'endchar'],
     'c': [600, 0, 0, 'rmoveto', fan - BIAS, 'callsubr', 'endchar'],
+    'd': [600, 0, 0, 'rmoveto'] + [big - BIAS, 'callsubr'] * 3 + ['endchar'],
 }
 fb.setupCFF('Subrs', {'FullName': 'Subrs'}, {k: T2CharString(program=v) for k, v in cs.items()}, {})
 top = fb.font['CFF '].cff.topDictIndex[0]

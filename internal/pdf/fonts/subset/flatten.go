@@ -14,11 +14,13 @@ const (
 	// maxSubrDepth is the subroutine nesting limit of Type 2 charstrings.
 	maxSubrDepth = 10
 	// maxCharStringOps bounds the numbers and operators run for one glyph,
-	// and maxCharStringSize the length of its flattened charstring, so that
-	// subroutines called many times cannot make a small font expand
-	// without limit.
-	maxCharStringOps  = 10000
+	// maxCharStringSize the length of its flattened charstring and
+	// maxFlattenedSize the length of all the flattened charstrings of a
+	// subset, so that subroutines called many times cannot make a small
+	// font expand without limit.
+	maxCharStringOps  = 65535
 	maxCharStringSize = 65535
+	maxFlattenedSize  = 16 << 20
 )
 
 var errCharString = errors.New("bad charstring")
@@ -70,15 +72,19 @@ type flattener struct {
 	hinting bool
 	out     []byte
 	ops     int
-	// pending holds the numbers pushed since the last operator, as
-	// encoded, with the value of the last one.
-	pending [][]byte
-	last    int
+	// pending holds the numbers pushed since the last operator.
+	pending []operand
 	stems   int
 	// cleared is set by the first operator that clears the stack, after
 	// which no operand can be the advance width.
 	cleared bool
 	done    bool
+}
+
+// operand is a number of a charstring, as encoded, with its integer value.
+type operand struct {
+	encoded []byte
+	value   int
 }
 
 // flattenCharString returns cs with its subroutine calls expanded and, without
@@ -114,7 +120,7 @@ func (f *flattener) flush(widthOnly bool, args int) error {
 		pending = pending[:1]
 	}
 	for _, p := range pending {
-		if err := f.emit(p...); err != nil {
+		if err := f.emit(p.encoded...); err != nil {
 			return err
 		}
 	}
@@ -128,8 +134,7 @@ func (f *flattener) run(cs []byte, depth int) error {
 		}
 		b0 := int(cs[i])
 		if n, v, ok := charStringNumber(cs[i:]); ok {
-			f.pending = append(f.pending, cs[i:i+n])
-			f.last = v
+			f.pending = append(f.pending, operand{cs[i : i+n], v})
 			i += n
 			continue
 		} else if n > 0 {
@@ -149,7 +154,7 @@ func (f *flattener) run(cs []byte, depth int) error {
 			if b0 == 29 {
 				subrs = f.subrs.global
 			}
-			index := f.last + subrsBias(len(subrs))
+			index := f.pending[args-1].value + subrsBias(len(subrs))
 			if index < 0 || index >= len(subrs) {
 				return fmt.Errorf("%w: subroutine %d out of range", errCharString, index)
 			}
@@ -269,12 +274,16 @@ func flattenCFF(table []byte, glyphs []uint16, hinting bool) ([][]byte, error) {
 		return nil, err
 	}
 	out := make([][]byte, len(glyphs))
+	total := 0
 	for i, g := range glyphs {
 		if int(g) >= len(l.items) {
 			return nil, errors.New("glyph outside the CharStrings INDEX")
 		}
 		if out[i], err = flattenCharString(l.items[g], subrs, hinting); err != nil {
 			return nil, fmt.Errorf("glyph %d: %w", g, err)
+		}
+		if total += len(out[i]); total > maxFlattenedSize {
+			return nil, fmt.Errorf("%w: flattened charstrings longer than %d bytes", errCharString, maxFlattenedSize)
 		}
 	}
 	return out, nil
@@ -376,7 +385,7 @@ func appendDictEntry(dst []byte, op int) []byte {
 // cffCharset returns the charset at off for a font of n glyphs.
 func cffCharset(table []byte, off, n int) ([]byte, error) {
 	errBad := errors.New("bad charset")
-	if off >= len(table) {
+	if n < 1 || off >= len(table) {
 		return nil, errBad
 	}
 	end := off + 1
