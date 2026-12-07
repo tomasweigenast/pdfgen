@@ -164,3 +164,55 @@ func TestWritePDFTwiceGivesTheSameFile(t *testing.T) {
 		t.Error("the second PDF differs from the first")
 	}
 }
+
+func TestWriteCombinedDocumentsConcurrently(t *testing.T) {
+	// The pages of a combined document come from renderings with their own
+	// font configurations, which the documents they come from are written
+	// with at the same time.
+	render := func() (first, second, combined *pdfgen.Document) {
+		t.Helper()
+		var docs [2]*pdfgen.Document
+		for i := range docs {
+			doc, err := concurrencyHTML(t).Render(pdfgen.Options{FontConfig: pdfgen.NewFontConfiguration()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			docs[i] = doc
+		}
+		pages := append(append([]*pdfgen.Page{}, docs[1].Pages...), docs[0].Pages[0], docs[1].Pages[0])
+		return docs[0], docs[1], docs[0].Copy(pages)
+	}
+	write := func(doc *pdfgen.Document) ([]byte, error) {
+		var out bytes.Buffer
+		err := doc.WritePDF(&out, pdfgen.Options{})
+		return out.Bytes(), err
+	}
+	// Each PDF written alone, from fresh renderings.
+	var want [3][]byte
+	first, second, combined := render()
+	for i, doc := range []*pdfgen.Document{first, second, combined} {
+		out, err := write(doc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want[i] = out
+	}
+	first, second, combined = render()
+	docs := []*pdfgen.Document{first, second, combined}
+	var wg sync.WaitGroup
+	for i := range 4 * len(docs) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			out, err := write(docs[i%len(docs)])
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			if !bytes.Equal(out, want[i%len(docs)]) {
+				t.Errorf("write %d of document %d gives another PDF", i, i%len(docs))
+			}
+		}()
+	}
+	wg.Wait()
+}
