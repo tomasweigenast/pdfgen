@@ -16,7 +16,7 @@ import (
 // when the PDF file is written (WritePDF and WriteFile of Document), or
 // both. HTML.WritePDF and HTML.WriteFile do both with the same options.
 //
-// PDFVariant, PDFTags and OutputIntent are not supported yet:
+// PDFVariant and OutputIntent are not supported yet:
 // setting them makes rendering or writing fail with an error that names
 // the field.
 type Options struct {
@@ -134,10 +134,6 @@ func (o *Options) validateWrite() error {
 
 	if o.PDFVariant != "" {
 		return notSupported("PDFVariant")
-	}
-
-	if o.PDFTags {
-		return notSupported("PDFTags")
 	}
 
 	if o.OutputIntent != "" {

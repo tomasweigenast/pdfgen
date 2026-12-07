@@ -411,7 +411,6 @@ func TestOptionsOfLaterMilestonesExitWithStatusOne(t *testing.T) {
 		field string
 	}{
 		{[]string{"--pdf-variant", "pdf/a-3b"}, "PDFVariant"},
-		{[]string{"--pdf-tags"}, "PDFTags"},
 		{[]string{"--output-intent", "srgb"}, "OutputIntent"},
 	}
 	for _, tt := range tests {
@@ -508,5 +507,21 @@ func TestPDFFormsFlag(t *testing.T) {
 	res = runCmd(t, `<input>`, "--uncompressed-pdf", "-", "-")
 	if bytes.Contains(res.stdout, []byte("AcroForm")) {
 		t.Error("PDF without --pdf-forms has an AcroForm")
+	}
+}
+
+func TestPDFTagsFlag(t *testing.T) {
+	res := runCmd(t, `<html lang=en><article>test`, "--pdf-tags", "--uncompressed-pdf", "-", "-")
+	if res.exit != 0 {
+		t.Fatalf("exit status = %d: %s", res.exit, res.stderr)
+	}
+	for _, want := range []string{"/StructTreeRoot", "/Art"} {
+		if !bytes.Contains(res.stdout, []byte(want)) {
+			t.Errorf("PDF has no %q", want)
+		}
+	}
+	res = runCmd(t, `<html lang=en><article>test`, "--uncompressed-pdf", "-", "-")
+	if bytes.Contains(res.stdout, []byte("/StructTreeRoot")) {
+		t.Error("PDF without --pdf-tags has a structure tree")
 	}
 }
