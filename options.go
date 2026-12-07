@@ -3,6 +3,7 @@ package pdfgen
 import (
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
 )
 
@@ -82,7 +83,8 @@ type Options struct {
 	// Cache keeps the images loaded by the rendering for other renderings
 	// that share it. Nil gives the rendering a cache of its own. Render.
 	Cache *Cache
-	// Zoom scales the pages of the PDF file; zero means 1. Writing.
+	// Zoom scales the pages of the PDF file; zero means 1. It must be finite
+	// and not negative. Writing.
 	Zoom float64
 	// Finisher, when not nil, post-processes the PDF file before it is
 	// written. Writing.
@@ -139,8 +141,8 @@ func (o *Options) validateWrite() error {
 	case o.OutputIntent != "":
 		return notSupported("OutputIntent")
 	}
-	if o.Zoom < 0 {
-		return fmt.Errorf("invalid zoom %g: must not be negative", o.Zoom)
+	if o.Zoom < 0 || math.IsNaN(o.Zoom) || math.IsInf(o.Zoom, 0) {
+		return fmt.Errorf("invalid zoom %g: must be a finite number, not negative", o.Zoom)
 	}
 	if o.PDFVersion != "" && !pdfVersionPattern.MatchString(o.PDFVersion) {
 		return fmt.Errorf("invalid PDF version %q: want a version such as 1.7", o.PDFVersion)

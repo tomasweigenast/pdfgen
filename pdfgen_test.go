@@ -10,6 +10,7 @@ import (
 	"image/png"
 	"io"
 	"io/fs"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -542,6 +543,9 @@ func TestInvalidOptionsAreErrors(t *testing.T) {
 		opts pdfgen.Options
 	}{
 		{"negative zoom", pdfgen.Options{Zoom: -1}},
+		{"zoom not a number", pdfgen.Options{Zoom: math.NaN()}},
+		{"infinite zoom", pdfgen.Options{Zoom: math.Inf(1)}},
+		{"negative infinite zoom", pdfgen.Options{Zoom: math.Inf(-1)}},
 		{"malformed version", pdfgen.Options{PDFVersion: "seven"}},
 		{"negative DPI", pdfgen.Options{DPI: -72}},
 	}
@@ -555,6 +559,13 @@ func TestInvalidOptionsAreErrors(t *testing.T) {
 				t.Errorf("WritePDF wrote %d bytes before failing", out.Len())
 			}
 		})
+	}
+}
+
+func TestLargeFiniteZoomIsAccepted(t *testing.T) {
+	h := fromString(t, `<p>`)
+	if err := h.WritePDF(io.Discard, pdfgen.Options{Zoom: 1e300}); err != nil {
+		t.Error(err)
 	}
 }
 
