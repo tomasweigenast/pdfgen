@@ -192,6 +192,9 @@ func TestCopyCombinesPagesOfSeveralDocuments(t *testing.T) {
 	}
 
 	pdf := docPDF(t, combined)
+	if n := parsePDF(t, pdf).PageCount; n != 3 {
+		t.Errorf("parser reads %d pages, want 3", n)
+	}
 	images := testutil.RasterizePDFPages(t, pdf, testutil.PixelZoom)
 	if len(images) != 3 {
 		t.Fatalf("PDF file has %d pages, want 3", len(images))
@@ -224,6 +227,9 @@ func TestCopyOfNoPages(t *testing.T) {
 		t.Errorf("outline of an empty copy = %+v", tree)
 	}
 	pdf := docPDF(t, empty)
+	if n := parsePDF(t, pdf).PageCount; n != 0 {
+		t.Errorf("parser reads %d pages, want none", n)
+	}
 	if !bytes.HasPrefix(pdf, []byte("%PDF")) {
 		t.Errorf("PDF file of no pages starts with %q", pdf[:min(len(pdf), 8)])
 	}
