@@ -410,8 +410,6 @@ func TestOptionsOfLaterMilestonesExitWithStatusOne(t *testing.T) {
 		args  []string
 		field string
 	}{
-		{[]string{"-a", "attachment.txt"}, "Attachments"},
-		{[]string{"--attachment-relationship", "Data"}, "AttachmentRelationships"},
 		{[]string{"--pdf-variant", "pdf/a-3b"}, "PDFVariant"},
 		{[]string{"--pdf-forms"}, "PDFForms"},
 		{[]string{"--pdf-tags"}, "PDFTags"},

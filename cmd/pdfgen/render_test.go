@@ -190,11 +190,29 @@ body { font-family: hinted }`)
 		same("out22.pdf", read("out15.pdf"))
 	})
 
-	t.Run("no attachments", func(t *testing.T) {
-		for range 2 {
-			if got := run("", "combined.html", "--uncompressed-pdf", "-"); bytes.Contains(got, []byte("Filespec")) {
-				t.Error("the PDF has an embedded file")
+	t.Run("attachments", func(t *testing.T) {
+		for _, tt := range []struct {
+			args []string
+			want int
+		}{
+			{[]string{"combined.html"}, 0},
+			{[]string{"combined.html"}, 0},
+			{[]string{"-a", "pattern.png", "combined.html"}, 1},
+			{[]string{"-a", "style.css", "-a", "pattern.png", "combined.html"}, 2},
+		} {
+			args := append([]string{"--uncompressed-pdf"}, tt.args...)
+			got := run("", append(args, "-")...)
+			if n := bytes.Count(got, []byte("Filespec")); n != tt.want {
+				t.Errorf("%v: %d embedded files, want %d", tt.args, n, tt.want)
 			}
+		}
+	})
+
+	t.Run("attachment relationship flag", func(t *testing.T) {
+		got := run("", "-a", "pattern.png", "-a", "style.css", "--attachment-relationship", "Data",
+			"--uncompressed-pdf", "combined.html", "-")
+		if !bytes.Contains(got, []byte("pattern.png")) || !bytes.Contains(got, []byte("style.css")) {
+			t.Error("the PDF lacks an attached file")
 		}
 	})
 

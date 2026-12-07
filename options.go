@@ -16,8 +16,7 @@ import (
 // when the PDF file is written (WritePDF and WriteFile of Document), or
 // both. HTML.WritePDF and HTML.WriteFile do both with the same options.
 //
-// Attachments, AttachmentRelationships, PDFVariant, PDFForms, PDFTags and
-// OutputIntent are not supported yet:
+// PDFVariant, PDFForms, PDFTags and OutputIntent are not supported yet:
 // setting them makes rendering or writing fail with an error that names
 // the field.
 type Options struct {
@@ -131,12 +130,10 @@ func (o *Options) validateRender() error {
 
 // validateWrite checks the options used when writing the file.
 func (o *Options) validateWrite() error {
-	if len(o.Attachments) > 0 {
-		return notSupported("Attachments")
-	}
-
-	if len(o.AttachmentRelationships) > 0 {
-		return notSupported("AttachmentRelationships")
+	for _, a := range o.Attachments {
+		if a == nil {
+			return errors.New("nil attachment in options")
+		}
 	}
 
 	if o.PDFVariant != "" {

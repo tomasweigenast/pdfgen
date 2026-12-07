@@ -14,6 +14,9 @@ import (
 func AddLinks(file *writer.PDF, links []Link, m matrix.Matrix) writer.Array {
 	var annots writer.Array
 	for _, link := range links {
+		if link.Attachment {
+			continue
+		}
 		x1, y1 := m.TransformPoint(link.Rect[0], link.Rect[1])
 		x2, y2 := m.TransformPoint(link.Rect[2], link.Rect[3])
 		annot := writer.NewDict(
