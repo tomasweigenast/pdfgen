@@ -264,3 +264,23 @@ func TestAnchorOnFirstPageWins(t *testing.T) {
 		t.Errorf("PDF has no %q", want)
 	}
 }
+
+func TestLinkToNoteInNoteArea(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	out := writePDF(t, `
+      <style>
+        @page {
+          @note-area {
+            content: element(sidenotes, all-once);
+          }
+        }
+        span {
+          display: block;
+          position: note(sidenotes);
+        }
+      </style>
+      <div>abc<span>de</span>fgh<span>ij</span></div>`, pdf.Options{})
+	if !bytes.Contains(out, []byte("/Dest (note-1)")) {
+		t.Errorf("PDF has no link to note-1:\n%s", out)
+	}
+}

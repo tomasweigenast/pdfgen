@@ -1,8 +1,11 @@
 package metadata
 
 import (
+	"reflect"
+	"slices"
 	"testing"
 
+	"github.com/tomasweigenast/pdfgen/internal/pdf/writer"
 	"github.com/tomasweigenast/pdfgen/internal/testutil"
 )
 
@@ -42,5 +45,19 @@ func TestW3CDateToPDFRejectsInvalidDates(t *testing.T) {
 	}
 	if _, ok := w3cDateToPDF(nil, "created"); ok {
 		t.Error("a missing date is not a date")
+	}
+}
+
+func TestCustomInfoKeepsDocumentOrderAndASCIIAlphanumerics(t *testing.T) {
+	m := metadataOf(t, `<meta name=zeta content=1><meta name=a.b/céd0 content=2>`+
+		`<meta name=é content=3><meta name=Alpha content=4><meta name=zeta content=5>`)
+	info := writer.NewDict()
+	SetCustomInfo(info, m)
+	want := []writer.Name{"zeta", "abcd0", "alpha"}
+	if got := info.Keys(); !slices.Equal(got, want) {
+		t.Fatalf("keys = %v, want %v", got, want)
+	}
+	if v, _ := info.Get("zeta"); !reflect.DeepEqual(v, writer.Text("1")) {
+		t.Errorf("/zeta = %v, want the first content", v)
 	}
 }

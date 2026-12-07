@@ -36,6 +36,8 @@ type Document struct {
 	HTML     *html.Document
 	StyleFor *cascade.StyleFor
 	Builder  *boxes.Builder
+	// ColorProfiles are the profiles declared by @color-profile rules.
+	ColorProfiles *cascade.ColorProfiles
 }
 
 // NewDocument parses an HTML document and computes its styles, by default
@@ -55,6 +57,7 @@ func NewDocument(t testing.TB, source string, opts Options) *Document {
 	}
 
 	env := csstest.Environment()
+	env.ColorProfiles = &cascade.ColorProfiles{}
 	collector := targets.NewCollector()
 	cascadeOpts := cascade.Options{
 		Environment:         env,
@@ -75,8 +78,9 @@ func NewDocument(t testing.TB, source string, opts Options) *Document {
 	fetcher := urls.NewDefaultFetcher()
 	getImage := images.NewGetter(context.Background(), fetcher, nil, images.Options{FontConfig: env.FontConfig})
 	return &Document{
-		HTML:     doc,
-		StyleFor: styleFor,
+		HTML:          doc,
+		StyleFor:      styleFor,
+		ColorProfiles: env.ColorProfiles,
 		Builder: &boxes.Builder{
 			StyleFor:     styleFor,
 			GetImage:     getImage,

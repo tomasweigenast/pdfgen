@@ -2,6 +2,7 @@ package cascade
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -40,7 +41,7 @@ type Environment struct {
 	// CounterStyle receives the @counter-style rules. Nil ignores them.
 	CounterStyle counters.Registry
 	// ColorProfiles receives the @color-profile rules. Nil ignores them.
-	ColorProfiles map[string]*ColorProfile
+	ColorProfiles *ColorProfiles
 	// PageRules and Layers, when not nil, are shared by the stylesheets
 	// loaded with the environment instead of each having its own.
 	PageRules *[]PageRule
@@ -470,6 +471,12 @@ func FontFaceRule(descriptors map[string]any) fonts.FontFaceRule {
 
 // fetchBytes reads a resource such as a font file with the fetcher.
 func (env *Environment) fetchBytes(url string) ([]byte, error) {
+	return env.fetchAtMost(url, -1)
+}
+
+// fetchAtMost reads a resource and fails when it is longer than limit bytes;
+// a negative limit reads it whole.
+func (env *Environment) fetchAtMost(url string, limit int64) ([]byte, error) {
 	f := env.Fetcher
 	if f == nil {
 		f = urls.NewDefaultFetcher()
@@ -480,7 +487,14 @@ func (env *Environment) fetchBytes(url string) ([]byte, error) {
 		return nil, err
 	}
 	defer resp.Body.Close()
-	return io.ReadAll(resp.Body)
+	if limit < 0 {
+		return io.ReadAll(resp.Body)
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if err == nil && int64(len(data)) > limit {
+		err = errors.New("resource too large")
+	}
+	return data, err
 }
 
 // colorProfileName returns the name an @color-profile rule defines: a
@@ -529,10 +543,10 @@ func (s *Stylesheet) colorProfile(rule *syntax.AtRule) {
 			logging.Repr(prelude), line, column)
 		return
 	}
-	data, err := s.env.fetchBytes(src.Target)
+	data, err := s.env.fetchAtMost(src.Target, maxProfileSize)
 	var profile *ColorProfile
 	if err == nil {
-		profile, err = newColorProfile(data, src.Target, intent, components)
+		profile, err = NewColorProfile(data, src.Target, intent, components)
 	}
 	if err != nil {
 		logging.Warnf("Invalid profile file for profile named %s, the whole @color-profile rule was ignored at %d:%d.",
@@ -540,7 +554,7 @@ func (s *Stylesheet) colorProfile(rule *syntax.AtRule) {
 		return
 	}
 	if s.env.ColorProfiles != nil {
-		s.env.ColorProfiles[name] = profile
+		s.env.ColorProfiles.Set(name, profile)
 	}
 }
 

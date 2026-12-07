@@ -16,8 +16,8 @@ import (
 // when the PDF file is written (WritePDF and WriteFile of Document), or
 // both. HTML.WritePDF and HTML.WriteFile do both with the same options.
 //
-// Attachments, AttachmentRelationships, PDFVariant, PDFForms, PDFTags,
-// XMPMetadata, CustomMetadata and OutputIntent are not supported yet:
+// Attachments, AttachmentRelationships, PDFVariant, PDFForms and PDFTags are
+// not supported yet:
 // setting them makes rendering or writing fail with an error that names
 // the field.
 type Options struct {
@@ -48,12 +48,16 @@ type Options struct {
 	// UncompressedPDF writes streams and objects as they are, which makes the
 	// file larger and easier to debug. Writing.
 	UncompressedPDF bool
-	// XMPMetadata are the paths or URLs of XMP metadata files to embed in
-	// the PDF file, opened with the fetcher of the document. Writing.
+	// XMPMetadata are the paths or URLs of files holding XML fragments to
+	// add to the XMP metadata packet of the PDF file, after those of
+	// Document.Metadata.XMPMetadata. They are opened with the fetcher of
+	// the document, and an error stops the writing. Only the variants of
+	// PDFVariant write an XMP metadata packet. Writing.
 	XMPMetadata []string
 	// CustomMetadata stores the custom metadata of the HTML document, its
 	// meta elements with other names, in the information dictionary of the
-	// PDF file. Writing.
+	// PDF file. The keys keep the ASCII letters and digits of the names;
+	// names without any are skipped. Writing.
 	CustomMetadata bool
 	// PresentationalHints turns presentational HTML attributes, such as
 	// width and bgcolor, into styles. Render.
@@ -61,7 +65,7 @@ type Options struct {
 	// OutputIntent is the output intent of the PDF file: "srgb",
 	// "device-cmyk" or the name of a color profile declared with
 	// @color-profile. Empty chooses one from the color profiles of the
-	// document, if any. Render and writing.
+	// document, if any. Writing.
 	OutputIntent string
 	// OptimizeImages recompresses images as tightly as possible, without
 	// losing quality. Render.
@@ -102,14 +106,14 @@ var pdfVersionPattern = regexp.MustCompile(`^[1-9]\.[0-9]$`)
 
 // validateRender checks the options used when rendering.
 func (o *Options) validateRender() error {
-	switch {
-	case o.PDFVariant != "":
+	if o.PDFVariant != "" {
 		return notSupported("PDFVariant")
-	case o.PDFForms:
-		return notSupported("PDFForms")
-	case o.OutputIntent != "":
-		return notSupported("OutputIntent")
 	}
+
+	if o.PDFForms {
+		return notSupported("PDFForms")
+	}
+
 	if o.DPI < 0 {
 		return fmt.Errorf("invalid DPI %d: must not be negative", o.DPI)
 	}
@@ -123,24 +127,26 @@ func (o *Options) validateRender() error {
 
 // validateWrite checks the options used when writing the file.
 func (o *Options) validateWrite() error {
-	switch {
-	case len(o.Attachments) > 0:
+	if len(o.Attachments) > 0 {
 		return notSupported("Attachments")
-	case len(o.AttachmentRelationships) > 0:
-		return notSupported("AttachmentRelationships")
-	case o.PDFVariant != "":
-		return notSupported("PDFVariant")
-	case o.PDFForms:
-		return notSupported("PDFForms")
-	case o.PDFTags:
-		return notSupported("PDFTags")
-	case len(o.XMPMetadata) > 0:
-		return notSupported("XMPMetadata")
-	case o.CustomMetadata:
-		return notSupported("CustomMetadata")
-	case o.OutputIntent != "":
-		return notSupported("OutputIntent")
 	}
+
+	if len(o.AttachmentRelationships) > 0 {
+		return notSupported("AttachmentRelationships")
+	}
+
+	if o.PDFVariant != "" {
+		return notSupported("PDFVariant")
+	}
+
+	if o.PDFForms {
+		return notSupported("PDFForms")
+	}
+
+	if o.PDFTags {
+		return notSupported("PDFTags")
+	}
+
 	if o.Zoom < 0 || math.IsNaN(o.Zoom) || math.IsInf(o.Zoom, 0) {
 		return fmt.Errorf("invalid zoom %g: must be a finite number, not negative", o.Zoom)
 	}
