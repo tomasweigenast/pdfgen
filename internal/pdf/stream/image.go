@@ -1,7 +1,9 @@
 package stream
 
 import (
+	"runtime"
 	"strconv"
+	"sync"
 
 	"github.com/tomasweigenast/pdfgen/internal/pdf/writer"
 )
@@ -16,6 +18,13 @@ type Image interface {
 	// to pdf and returns the reference of the image XObject. dpiRatio, in
 	// (0, 1], is the largest reduction any use of the image asks for.
 	Embed(pdf *writer.PDF, interpolate bool, dpiRatio float64) (writer.Ref, error)
+}
+
+// Preparer is an Image that can do the costly part of Embed in advance.
+// Prepare is called for different images at the same time, and must leave
+// what Embed writes unchanged.
+type Preparer interface {
+	Prepare(dpiRatio float64) error
 }
 
 // imageUse is an image XObject that has been drawn but not written yet.
@@ -61,6 +70,33 @@ func (s *Stream) AddImage(img Image, interpolate bool, dpiRatio float64) string 
 	}
 	reg.uses[name] = &imageUse{image: img, interpolate: interpolate, dpiRatio: dpiRatio}
 	return name
+}
+
+// prepare prepares the images of the registry that can be, in parallel,
+// one goroutine per processor at most. The errors are left for Embed.
+func (reg *imageRegistry) prepare() {
+	type job struct {
+		image    Preparer
+		dpiRatio float64
+	}
+	seen := make(map[job]bool)
+	limit := make(chan struct{}, runtime.GOMAXPROCS(0))
+	var wg sync.WaitGroup
+	for _, use := range reg.uses {
+		p, ok := use.image.(Preparer)
+		if !ok || seen[job{p, use.dpiRatio}] {
+			continue
+		}
+		seen[job{p, use.dpiRatio}] = true
+		wg.Add(1)
+		limit <- struct{}{}
+		go func() {
+			defer wg.Done()
+			defer func() { <-limit }()
+			_ = p.Prepare(use.dpiRatio)
+		}()
+	}
+	wg.Wait()
 }
 
 func (e *embedder) image(p pendingImage, r *Resources) writer.Object {

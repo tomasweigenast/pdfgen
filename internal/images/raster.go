@@ -211,6 +211,44 @@ func (r *Raster) load() (pixmap, error) {
 // stream returns the encoded data of slot, computed by encode the first
 // time and kept in the store for the next embeddings of the image. The data
 // only depends on the image, its options (part of its ID) and dpiRatio.
+// samplesStream and alphaStream return the compressed samples and opacity
+// of pm, the image reduced by dpiRatio.
+func (r *Raster) samplesStream(pm pixmap, dpiRatio float64) ([]byte, error) {
+	return r.stream("stream", dpiRatio, func() []byte {
+		return deflate(predictorFilter(pm.samples, pm.width, pm.height, pm.components), r.opts.OptimizeImages)
+	})
+}
+
+func (r *Raster) alphaStream(pm pixmap, dpiRatio float64) ([]byte, error) {
+	return r.stream("streamalpha", dpiRatio, func() []byte {
+		return deflate(predictorFilter(pm.alpha, pm.width, pm.height, 1), r.opts.OptimizeImages)
+	})
+}
+
+// Prepare compresses in advance the data that Embed writes for dpiRatio,
+// when the image keeps it in a store. Different images can be prepared at
+// the same time, so that the images of a document are compressed in
+// parallel and then embedded in order. Embed reports the errors again.
+func (r *Raster) Prepare(dpiRatio float64) error {
+	if r.store == nil || r.isJPEG {
+		return nil
+	}
+	pm, err := r.load()
+	if err != nil {
+		return err
+	}
+	if dpiRatio < 1 {
+		pm = r.reduced(pm, dpiRatio)
+	}
+	if _, err := r.samplesStream(pm, dpiRatio); err != nil {
+		return err
+	}
+	if pm.alpha != nil {
+		_, err = r.alphaStream(pm, dpiRatio)
+	}
+	return err
+}
+
 func (r *Raster) stream(slot string, dpiRatio float64, encode func() []byte) ([]byte, error) {
 	if r.store == nil {
 		return encode(), nil
@@ -425,10 +463,7 @@ func (r *Raster) Embed(pdf *writer.PDF, interpolate bool, dpiRatio float64) (wri
 			parms.Set("Colors", writer.Int(pm.components))
 		}
 		dict.Set("DecodeParms", parms)
-		data, err = r.stream("stream", dpiRatio, func() []byte {
-			return deflate(predictorFilter(pm.samples, pm.width, pm.height, pm.components), r.opts.OptimizeImages)
-		})
-		if err != nil {
+		if data, err = r.samplesStream(pm, dpiRatio); err != nil {
 			return writer.Ref{}, err
 		}
 	}
@@ -445,9 +480,7 @@ func (r *Raster) Embed(pdf *writer.PDF, interpolate bool, dpiRatio float64) (wri
 			"BitsPerComponent", 8,
 			"Interpolate", interpolate,
 		)
-		maskData, err := r.stream("streamalpha", dpiRatio, func() []byte {
-			return deflate(predictorFilter(pm.alpha, pm.width, pm.height, 1), r.opts.OptimizeImages)
-		})
+		maskData, err := r.alphaStream(pm, dpiRatio)
 		if err != nil {
 			return writer.Ref{}, err
 		}

@@ -78,8 +78,12 @@ func (r *Resources) registry() *fonts.Registry {
 
 // Embed adds to pdf every stream and dictionary the resources refer to, then
 // stores the resource dictionary at ref, which the caller reserved. Call it
-// once, after all pages sharing r have been drawn.
+// once, after all pages sharing r have been drawn. The images that can be
+// prepared are first prepared in parallel.
 func (r *Resources) Embed(pdf *writer.PDF, ref writer.Ref) error {
+	if r.images != nil {
+		r.images.prepare()
+	}
 	e := &embedder{pdf: pdf, refs: make(map[*Stream]writer.Ref), images: make(map[string]writer.Ref), root: r}
 	dict := e.resources(r, r.Font)
 	if e.err != nil {
