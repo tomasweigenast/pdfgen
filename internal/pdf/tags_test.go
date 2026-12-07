@@ -480,3 +480,29 @@ func TestUntaggedPDFHasNoStructureTree(t *testing.T) {
 		}
 	}
 }
+
+func TestTagsOfListItemOutsideOfList(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	out := writePDF(t, `<html lang="en"><p>x</p><li>a<ul><li>b</li></ul></li><p>y</p>`, pdf.Options{Tags: true})
+	want := `Document
+  P
+    Span
+  L
+    LI
+      Lbl
+        Span
+      LBody
+        Span
+  LI
+    Lbl
+      Span
+    LBody
+      Span
+  P
+    Span
+`
+	got := regexp.MustCompile(` [\d,]+`).ReplaceAllString(structureTree(t, out), "")
+	if got != want {
+		t.Errorf("structure tree:\n%s\nwant:\n%s", got, want)
+	}
+}

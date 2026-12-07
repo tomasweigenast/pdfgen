@@ -1,6 +1,7 @@
 package tags
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -70,14 +71,18 @@ func Add(file *writer.PDF, pages []Page, pdfVersion string) {
 		document.dict.Set("NS", namespace)
 	}
 
-	b := &builder{file: file, pageRefs: file.PageRefs(), cells: map[*boxes.BoxFields]*writer.Dict{}}
+	b := &builder{file: file, document: document, cells: map[*boxes.BoxFields]*writer.Dict{}}
+	pageRefs := file.PageRefs()
 	var nums writer.Array
 	for i, page := range pages {
+		if page.Marks == nil {
+			page.Marks = &stream.Tags{}
+		}
 		b.page = page
-		b.pageRef = b.pageRefs[i]
 		b.mcids = make([]writer.Object, page.Marks.Count())
-		for _, kid := range b.build(page.Box, document) {
-			document.kids = append(document.kids, kid.ref)
+		if page.Box != nil && i < len(pageRefs) {
+			b.pageRef = pageRefs[i]
+			b.addKids(document, b.build(page.Box, document))
 		}
 		for mcid, ref := range b.mcids {
 			if ref == nil {
@@ -134,7 +139,7 @@ type annotation struct {
 // builder builds the structure elements of the pages of a file.
 type builder struct {
 	file     *writer.PDF
-	pageRefs []writer.Ref
+	document *element
 	elements []*element
 
 	// page and pageRef are the page being tagged and its reference; mcids
@@ -148,6 +153,13 @@ type builder struct {
 	cells map[*boxes.BoxFields]*writer.Dict
 	// annotations are the annotations of the boxes, in tree order.
 	annotations []annotation
+}
+
+// addKids appends the references of elements to the kids of e.
+func (b *builder) addKids(e *element, elements []*element) {
+	for _, kid := range elements {
+		e.kids = append(e.kids, kid.ref)
+	}
 }
 
 // newElement adds a structure element of type tag, child of parent, on the
@@ -186,6 +198,9 @@ func (b *builder) build(box boxes.Box, parent *element) []*element {
 	if ph, ok := box.(*boxes.AbsolutePlaceholder); ok {
 		box = ph.Box
 	}
+	if box == nil {
+		return nil
+	}
 	f := box.Base()
 	tag := StructureType(f.ElementTag, f.Element != nil)
 
@@ -196,7 +211,14 @@ func (b *builder) build(box boxes.Box, parent *element) []*element {
 		if _, ok := box.(boxes.Parent); ok && box.Kind() != boxes.KindLine {
 			var out []*element
 			for _, child := range boxes.ChildrenOf(box) {
-				out = append(out, b.build(child, parent)...)
+				built := b.build(child, parent)
+				if parent == b.document {
+					// The elements of the document come in tree order: each
+					// one follows the lists hoisted out of the previous ones.
+					b.addKids(parent, built)
+				} else {
+					out = append(out, built...)
+				}
 			}
 			return out
 		}
@@ -253,8 +275,8 @@ func (b *builder) buildElement(box boxes.Box, parent *element, tag string) []*el
 	children := boxes.ChildrenOf(box)
 	annotated := f
 
-	switch tag {
-	case "Figure":
+	switch {
+	case tag == "Figure" && f.Element != nil:
 		x1, y1 := box.ContentBoxX(), box.ContentBoxY()
 		e.dict.Set("A", writer.NewDict(
 			"O", writer.Name("Layout"),
@@ -273,7 +295,7 @@ func (b *builder) buildElement(box boxes.Box, parent *element, tag string) []*el
 			}
 			logging.Errorf(`Image "%s" has no required alt description`, src)
 		}
-	case "Table":
+	case tag == "Table":
 		// The element of a table wraps the table and its captions.
 		if f.IsTableWrapper {
 			if table := boxes.GetWrappedTable(box); table != nil {
@@ -288,7 +310,7 @@ func (b *builder) buildElement(box boxes.Box, parent *element, tag string) []*el
 				}
 			}
 		}
-	case "TH", "TD":
+	case tag == "TH" || tag == "TD":
 		attributes := writer.NewDict("O", writer.Name("Table"))
 		colspan, rowspan := spans(box)
 		if colspan != 1 {
@@ -347,11 +369,11 @@ func (b *builder) buildElement(box boxes.Box, parent *element, tag string) []*el
 			// descendants add to the same parent, such as nested lists.
 			at := len(childParent.kids)
 			built := b.build(child, childParent)
-			refs := make(writer.Array, len(built))
+			refs := make([]writer.Object, len(built))
 			for i, c := range built {
 				refs[i] = c.ref
 			}
-			childParent.kids = append(childParent.kids[:at:at], append(refs, childParent.kids[at:]...)...)
+			childParent.kids = slices.Insert(childParent.kids, at, refs...)
 		}
 	}
 
@@ -500,7 +522,10 @@ func (b *builder) linkHeaders(table *element, children []boxes.Box) {
 		for span := range colspan {
 			headers = append(headers, columnHeaders[j+span]...)
 		}
-		attributes, _ := mark.Get("A")
-		attributes.(*writer.Dict).Set("Headers", headers)
+		if attributes, ok := mark.Get("A"); ok {
+			if d, ok := attributes.(*writer.Dict); ok {
+				d.Set("Headers", headers)
+			}
+		}
 	})
 }
