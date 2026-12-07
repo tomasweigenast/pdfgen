@@ -187,10 +187,17 @@ type Stream struct {
 	Compress *bool
 }
 
-func (s *Stream) appendTo(dst []byte, compress bool) []byte {
+// compressed tells whether the stream is compressed when the default is
+// compress.
+func (s *Stream) compressed(compress bool) bool {
 	if s.Compress != nil {
-		compress = *s.Compress
+		return *s.Compress
 	}
+	return compress
+}
+
+func (s *Stream) appendTo(dst []byte, compress bool) []byte {
+	compress = s.compressed(compress)
 	data := s.Data
 	d := s.Dict.Clone()
 	if compress {
