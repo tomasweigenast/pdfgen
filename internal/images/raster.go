@@ -219,9 +219,6 @@ func (r *Raster) load() (pixmap, error) {
 	return pm, nil
 }
 
-// stream returns the encoded data of slot, computed by encode the first
-// time and kept in the store for the next embeddings of the image. The data
-// only depends on the image, its options (part of its ID) and dpiRatio.
 // samplesStream and alphaStream return the compressed samples and opacity
 // of pm, the image reduced by dpiRatio.
 func (r *Raster) samplesStream(pm pixmap, dpiRatio float64) ([]byte, error) {
@@ -260,6 +257,9 @@ func (r *Raster) Prepare(dpiRatio float64) error {
 	return err
 }
 
+// stream returns the encoded data of slot, computed by encode the first
+// time and kept in the store for the next embeddings of the image. The data
+// only depends on the image, its options (part of its ID) and dpiRatio.
 func (r *Raster) stream(slot string, dpiRatio float64, encode func() []byte) ([]byte, error) {
 	if r.store == nil {
 		return encode(), nil
@@ -424,8 +424,6 @@ func unpremultiply(r, g, b, a uint32) [4]byte {
 	return [4]byte{uint8(r >> 8), uint8(g >> 8), uint8(b >> 8), uint8(a >> 8)}
 }
 
-// encodeJPEG compresses gray or RGB samples. CMYK is not supported by the
-// encoder.
 // reencodeJPEG compresses a decoded JPEG that becomes RGB again, oriented,
 // with the data that compressing its RGB samples gives. ok is false for the
 // gray and CMYK images, which extract keeps as they are.
@@ -464,6 +462,8 @@ func reencodeJPEG(img image.Image, angle int, flip bool, quality int) (pm pixmap
 	return pixmap{width: w, height: h, components: 3, jpeg: buf.Bytes()}, true, nil
 }
 
+// encodeJPEG compresses gray or RGB samples. CMYK is not supported by the
+// encoder.
 func encodeJPEG(pm pixmap, quality int) ([]byte, error) {
 	var img image.Image
 	switch pm.components {

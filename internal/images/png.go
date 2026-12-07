@@ -88,20 +88,6 @@ func filteredSum(row, prior, dst []byte, bpp, kind int) int {
 	return sum
 }
 
-func predict(kind int, left, up, upLeft byte) byte {
-	switch kind {
-	case 1:
-		return left
-	case 2:
-		return up
-	case 3:
-		return byte((int(left) + int(up)) / 2)
-	case 4:
-		return paeth(left, up, upLeft)
-	}
-	return 0
-}
-
 func paeth(a, b, c byte) byte {
 	p := int(a) + int(b) - int(c)
 	pa, pb, pc := abs(p-int(a)), abs(p-int(b)), abs(p-int(c))
