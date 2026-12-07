@@ -1,0 +1,120 @@
+package images
+
+import (
+	"crypto/md5"
+	"encoding/hex"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sync"
+)
+
+// Store keeps the bytes of images, by key, between the moment an image is
+// loaded and the moment it is written to a PDF. Implementations are safe for
+// concurrent use.
+type Store interface {
+	// Put stores data under key, replacing what was there. The store keeps
+	// its own copy: the caller may change data afterwards.
+	Put(key string, data []byte) error
+	// Get returns the data stored under key. The caller must not change it.
+	Get(key string) ([]byte, error)
+}
+
+// storeKey names the data of an image in a store: the image ID, the kind of
+// data and the maximum DPI of the rendering, empty when there is none.
+func storeKey(id, slot string, dpi int) string {
+	d := ""
+	if dpi != 0 {
+		d = fmt.Sprint(dpi)
+	}
+	return id + "-" + slot + "-" + d
+}
+
+type memoryStore struct {
+	mu   sync.RWMutex
+	data map[string][]byte
+}
+
+// NewMemoryStore returns a store that keeps the bytes in memory.
+func NewMemoryStore() Store { return &memoryStore{data: make(map[string][]byte)} }
+
+func (s *memoryStore) Put(key string, data []byte) error {
+	c := make([]byte, len(data))
+	copy(c, data)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.data[key] = c
+	return nil
+}
+
+func (s *memoryStore) Get(key string) ([]byte, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	data, ok := s.data[key]
+	if !ok {
+		return nil, fmt.Errorf("no image data stored for %s", key)
+	}
+	return data, nil
+}
+
+// DiskStore keeps the bytes in files of a folder, each named after the MD5
+// sum of its key in hexadecimal.
+type DiskStore struct {
+	dir   string
+	mu    sync.Mutex
+	paths map[string]struct{}
+}
+
+// NewDiskStore returns a store writing in dir, which is created if needed.
+func NewDiskStore(dir string) (*DiskStore, error) {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, err
+	}
+	return &DiskStore{dir: dir, paths: make(map[string]struct{})}, nil
+}
+
+func (s *DiskStore) path(key string) string {
+	sum := md5.Sum([]byte(key))
+	return filepath.Join(s.dir, hex.EncodeToString(sum[:]))
+}
+
+// Put writes data to a temporary file renamed over the key's file, so that
+// a concurrent Get reads either the old or the new data in full.
+func (s *DiskStore) Put(key string, data []byte) error {
+	path := s.path(key)
+	tmp, err := os.CreateTemp(s.dir, ".tmp-*")
+	if err != nil {
+		return err
+	}
+	_, err = tmp.Write(data)
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(tmp.Name(), path)
+	}
+	if err != nil {
+		_ = os.Remove(tmp.Name())
+		return err
+	}
+	s.mu.Lock()
+	s.paths[path] = struct{}{}
+	s.mu.Unlock()
+	return nil
+}
+
+// Get reads the key's file.
+func (s *DiskStore) Get(key string) ([]byte, error) { return os.ReadFile(s.path(key)) }
+
+// Close removes the files the store wrote, then the folder if it is left
+// empty. Errors are ignored, and Close can be called more than once.
+func (s *DiskStore) Close() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for path := range s.paths {
+		_ = os.Remove(path)
+	}
+	clear(s.paths)
+	_ = os.Remove(s.dir)
+	return nil
+}
