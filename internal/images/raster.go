@@ -208,20 +208,25 @@ func (r *Raster) load() (pixmap, error) {
 	return pm, nil
 }
 
-// stored puts data in the store under the key of slot, and reads it back,
-// so that the store holds every large piece of image data the PDF gets.
-func (r *Raster) stored(slot string, dpiRatio float64, data []byte) ([]byte, error) {
+// stream returns the encoded data of slot, computed by encode the first
+// time and kept in the store for the next embeddings of the image. The data
+// only depends on the image, its options (part of its ID) and dpiRatio.
+func (r *Raster) stream(slot string, dpiRatio float64, encode func() []byte) ([]byte, error) {
 	if r.store == nil {
-		return data, nil
+		return encode(), nil
 	}
 	key := storeKey(r.id, slot, r.opts.DPI)
 	if dpiRatio < 1 {
 		key += fmt.Sprintf("-%g", dpiRatio)
 	}
+	if data, err := r.store.Get(key); err == nil {
+		return data, nil
+	}
+	data := encode()
 	if err := r.store.Put(key, data); err != nil {
 		return nil, err
 	}
-	return r.store.Get(key)
+	return data, nil
 }
 
 func cmpOr(v, def int) int {
@@ -420,7 +425,9 @@ func (r *Raster) Embed(pdf *writer.PDF, interpolate bool, dpiRatio float64) (wri
 			parms.Set("Colors", writer.Int(pm.components))
 		}
 		dict.Set("DecodeParms", parms)
-		data, err = r.stored("stream", dpiRatio, deflate(predictorFilter(pm.samples, pm.width, pm.height, pm.components), r.opts.OptimizeImages))
+		data, err = r.stream("stream", dpiRatio, func() []byte {
+			return deflate(predictorFilter(pm.samples, pm.width, pm.height, pm.components), r.opts.OptimizeImages)
+		})
 		if err != nil {
 			return writer.Ref{}, err
 		}
@@ -438,7 +445,9 @@ func (r *Raster) Embed(pdf *writer.PDF, interpolate bool, dpiRatio float64) (wri
 			"BitsPerComponent", 8,
 			"Interpolate", interpolate,
 		)
-		maskData, err := r.stored("streamalpha", dpiRatio, deflate(predictorFilter(pm.alpha, pm.width, pm.height, 1), r.opts.OptimizeImages))
+		maskData, err := r.stream("streamalpha", dpiRatio, func() []byte {
+			return deflate(predictorFilter(pm.alpha, pm.width, pm.height, 1), r.opts.OptimizeImages)
+		})
 		if err != nil {
 			return writer.Ref{}, err
 		}

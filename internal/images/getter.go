@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"sync"
 
 	"github.com/tomasweigenast/pdfgen/internal/logging"
@@ -104,7 +105,9 @@ func load(env SVGEnv, store Store, url, forcedMIME string, orientation Orientati
 	// again from that file when they are written.
 	var localPath string
 	if f, ok := resp.Body.(*os.File); ok {
-		localPath = f.Name()
+		if abs, err := filepath.Abs(f.Name()); err == nil {
+			localPath = abs
+		}
 	}
 	data, err := io.ReadAll(resp.Body)
 	if err != nil {

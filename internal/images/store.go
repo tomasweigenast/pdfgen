@@ -63,6 +63,14 @@ type DiskStore struct {
 	dir   string
 	mu    sync.Mutex
 	paths map[string]struct{}
+	// locks serialize the accesses to each file: Windows cannot replace a
+	// file that another goroutine has open.
+	locks sync.Map
+}
+
+func (s *DiskStore) lock(path string) *sync.RWMutex {
+	l, _ := s.locks.LoadOrStore(path, new(sync.RWMutex))
+	return l.(*sync.RWMutex)
 }
 
 // NewDiskStore returns a store writing in dir, which is created if needed.
@@ -82,6 +90,9 @@ func (s *DiskStore) path(key string) string {
 // a concurrent Get reads either the old or the new data in full.
 func (s *DiskStore) Put(key string, data []byte) error {
 	path := s.path(key)
+	l := s.lock(path)
+	l.Lock()
+	defer l.Unlock()
 	tmp, err := os.CreateTemp(s.dir, ".tmp-*")
 	if err != nil {
 		return err
@@ -104,7 +115,13 @@ func (s *DiskStore) Put(key string, data []byte) error {
 }
 
 // Get reads the key's file.
-func (s *DiskStore) Get(key string) ([]byte, error) { return os.ReadFile(s.path(key)) }
+func (s *DiskStore) Get(key string) ([]byte, error) {
+	path := s.path(key)
+	l := s.lock(path)
+	l.RLock()
+	defer l.RUnlock()
+	return os.ReadFile(path)
+}
 
 // Close removes the files the store wrote, then the folder if it is left
 // empty. Errors are ignored, and Close can be called more than once.

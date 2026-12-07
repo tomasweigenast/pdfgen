@@ -155,3 +155,23 @@ func TestCacheKeepsImageOptionsApart(t *testing.T) {
 		t.Errorf("same options fetched again")
 	}
 }
+
+func TestEmbeddingAgainReusesTheStoredStream(t *testing.T) {
+	f := &fakeFetcher{resources: map[string]fakeResource{"a.png": {"image/png", readResource(t, "pattern.png"), nil}}}
+	store := newRecordingStore()
+	r := getRaster(t, NewGetter(context.Background(), f, NewCacheWithStore(store), Options{}), "a.png")
+	first := embed(t, r, true, 1)
+	second := embed(t, r, false, 1)
+	if !bytes.Equal(first.obj.Data, second.obj.Data) {
+		t.Error("the second embedding gives other data")
+	}
+	streams := 0
+	for _, k := range store.keys() {
+		if strings.Contains(k, "-stream") {
+			streams++
+		}
+	}
+	if streams != 1 {
+		t.Errorf("the stream was stored %d times, want 1 (%v)", streams, store.keys())
+	}
+}
