@@ -16,8 +16,8 @@ import (
 // when the PDF file is written (WritePDF and WriteFile of Document), or
 // both. HTML.WritePDF and HTML.WriteFile do both with the same options.
 //
-// Attachments, AttachmentRelationships, PDFVariant, PDFForms, PDFTags and
-// OutputIntent are not supported yet:
+// Attachments, AttachmentRelationships, PDFVariant, PDFForms and PDFTags are
+// not supported yet:
 // setting them makes rendering or writing fail with an error that names
 // the field.
 type Options struct {
@@ -65,7 +65,7 @@ type Options struct {
 	// OutputIntent is the output intent of the PDF file: "srgb",
 	// "device-cmyk" or the name of a color profile declared with
 	// @color-profile. Empty chooses one from the color profiles of the
-	// document, if any. Render and writing.
+	// document, if any. Writing.
 	OutputIntent string
 	// OptimizeImages recompresses images as tightly as possible, without
 	// losing quality. Render.
@@ -114,10 +114,6 @@ func (o *Options) validateRender() error {
 		return notSupported("PDFForms")
 	}
 
-	if o.OutputIntent != "" {
-		return notSupported("OutputIntent")
-	}
-
 	if o.DPI < 0 {
 		return fmt.Errorf("invalid DPI %d: must not be negative", o.DPI)
 	}
@@ -149,10 +145,6 @@ func (o *Options) validateWrite() error {
 
 	if o.PDFTags {
 		return notSupported("PDFTags")
-	}
-
-	if o.OutputIntent != "" {
-		return notSupported("OutputIntent")
 	}
 
 	if o.Zoom < 0 || math.IsNaN(o.Zoom) || math.IsInf(o.Zoom, 0) {
