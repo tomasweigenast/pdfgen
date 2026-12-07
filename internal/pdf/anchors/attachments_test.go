@@ -28,7 +28,7 @@ func TestEmbedFilesGivesRelationshipsInOrder(t *testing.T) {
 		stringAttachment("two", ""),
 		stringAttachment("three", ""),
 	}
-	got := anchors.EmbedFiles(writer.New(), linked, attachments, []string{"Data", "Alternative"}, nil, false)
+	got := anchors.EmbedFiles(writer.New(), &anchors.LinkedFiles{}, linked, attachments, []string{"Data", "Alternative"}, nil, false)
 	var relationships []string
 	for _, a := range got {
 		relationships = append(relationships, a.Relationship)
@@ -44,7 +44,7 @@ func TestEmbedFilesOrdersTheNameTreeByDocumentThenOptions(t *testing.T) {
 	linked := []html.Attachment{{URL: "data:,from head"}}
 	a := stringAttachment("from options", "")
 	a.Name = "options.txt"
-	anchors.EmbedFiles(file, linked, []anchors.Attachment{a}, nil, nil, false)
+	anchors.EmbedFiles(file, &anchors.LinkedFiles{}, linked, []anchors.Attachment{a}, nil, nil, false)
 	var out bytes.Buffer
 	if err := file.Write(&out, writer.WriteOptions{}); err != nil {
 		t.Fatal(err)
@@ -57,7 +57,7 @@ func TestEmbedFilesOrdersTheNameTreeByDocumentThenOptions(t *testing.T) {
 
 func TestEmbedFilesOfNothingChangesNothing(t *testing.T) {
 	file := writer.New()
-	if got := anchors.EmbedFiles(file, nil, nil, []string{"Data"}, nil, false); len(got) != 0 {
+	if got := anchors.EmbedFiles(file, &anchors.LinkedFiles{}, nil, nil, []string{"Data"}, nil, false); len(got) != 0 {
 		t.Errorf("embedded %d files", len(got))
 	}
 	if _, ok := file.Catalog().Get("Names"); ok {
@@ -67,7 +67,7 @@ func TestEmbedFilesOfNothingChangesNothing(t *testing.T) {
 
 func TestAssociateFilesListsSpecificationsInTheCatalog(t *testing.T) {
 	file := writer.New()
-	got := anchors.EmbedFiles(file, nil, []anchors.Attachment{
+	got := anchors.EmbedFiles(file, &anchors.LinkedFiles{}, nil, []anchors.Attachment{
 		stringAttachment("one", "Data"), stringAttachment("two", ""),
 	}, nil, nil, false)
 	anchors.AssociateFiles(file, got)

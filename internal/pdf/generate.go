@@ -209,7 +209,7 @@ func paintDocument(file *writer.PDF, doc *Document, scale float64, compress bool
 	if doc.Metadata != nil {
 		linked = doc.Metadata.Attachments
 	}
-	attachments := anchors.EmbedFiles(file, linked, opts.Attachments, opts.AttachmentRelationships,
+	attachments := anchors.EmbedFiles(file, linkedFiles, linked, opts.Attachments, opts.AttachmentRelationships,
 		opts.Fetcher, compress)
 
 	fontDict, err := res.Fonts.Build(file, fonts.BuildOptions{

@@ -41,8 +41,12 @@ type Attachment struct {
 // LinkedFiles remembers the files embedded for the attachment links of a
 // document, so that a link split into several areas, or repeated on other
 // pages, embeds its file once.
+//
+// It also counts the bytes of every file embedded with it, linked or not, to
+// keep the memory held by a document bounded.
 type LinkedFiles struct {
 	specs map[string]*embedded
+	used  int
 }
 
 // embedded is the file specification of an attachment, nil when the file
@@ -117,7 +121,7 @@ func AddAnnotations(file *writer.PDF, page *writer.Dict, links []Link, m matrix.
 			if files.specs == nil {
 				files.specs = map[string]*embedded{}
 			}
-			ref, _, ok := embedFile(file, a, compress)
+			ref, _, ok := embedFile(file, files, a, compress)
 			spec = nil
 			if ok {
 				spec = &embedded{ref: ref}
@@ -157,7 +161,7 @@ func AddAnnotations(file *writer.PDF, page *writer.Dict, links []Link, m matrix.
 // "Unspecified". It returns the attachments that could be embedded, with
 // their relationship and file specification, which the PDF/A variants
 // record with AssociateFiles.
-func EmbedFiles(file *writer.PDF, linked []html.Attachment, attachments []Attachment,
+func EmbedFiles(file *writer.PDF, files *LinkedFiles, linked []html.Attachment, attachments []Attachment,
 	relationships []string, fetcher urls.Fetcher, compress bool) []Attachment {
 	all := make([]Attachment, 0, len(linked)+len(attachments))
 	for _, l := range linked {
@@ -190,7 +194,7 @@ func EmbedFiles(file *writer.PDF, linked []html.Attachment, attachments []Attach
 	var entries []entry
 	embeddedFiles := all[:0:0]
 	for _, a := range all {
-		ref, name, ok := embedFile(file, a, compress)
+		ref, name, ok := embedFile(file, files, a, compress)
 		if !ok {
 			continue
 		}
@@ -222,10 +226,14 @@ func EmbedFiles(file *writer.PDF, linked []html.Attachment, attachments []Attach
 // the memory a source can take.
 var maxAttachmentSize = 256 << 20
 
+// maxTotalAttachmentSize is the size of all the embedded files of a
+// document together above which no more files are embedded.
+var maxTotalAttachmentSize = 1 << 30
+
 // embedFile writes the file specification of a, with the stream of the
 // file, and returns its reference and file name. ok is false, after
 // logging the reason, when the file cannot be read.
-func embedFile(file *writer.PDF, a Attachment, compress bool) (ref writer.Ref, name string, ok bool) {
+func embedFile(file *writer.PDF, files *LinkedFiles, a Attachment, compress bool) (ref writer.Ref, name string, ok bool) {
 	if a.Open == nil {
 		logging.Errorf("Failed to load attachment: no source")
 		return writer.Ref{}, "", false
@@ -235,10 +243,14 @@ func embedFile(file *writer.PDF, a Attachment, compress bool) (ref writer.Ref, n
 		logging.Errorf("Failed to load attachment: %v", err)
 		return writer.Ref{}, "", false
 	}
-	data, err := io.ReadAll(io.LimitReader(src.Body, int64(maxAttachmentSize)+1))
+	limit := min(maxAttachmentSize, maxTotalAttachmentSize-files.used)
+	data, err := io.ReadAll(io.LimitReader(src.Body, int64(limit)+1))
 	src.Body.Close()
-	if err == nil && len(data) > maxAttachmentSize {
-		err = fmt.Errorf("attachment is larger than %d bytes", maxAttachmentSize)
+	if err == nil && len(data) > limit {
+		err = fmt.Errorf("attachment is larger than the %d bytes left for the attachments", limit)
+	}
+	if err == nil {
+		files.used += len(data)
 	}
 	if err != nil {
 		logging.Errorf("Failed to load attachment: %v", err)
