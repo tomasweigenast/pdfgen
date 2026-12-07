@@ -88,17 +88,25 @@ func TestRightToLeftToUnicode(t *testing.T) {
 }
 
 func TestFontOptionsGrowTheFile(t *testing.T) {
+	// The document of the command line test, with a font that has hints so
+	// that the sizes do not depend on the default font of the system.
 	dir := t.TempDir()
-	data, err := os.ReadFile(testutil.ResourcePath(t, "not-optimized.jpg"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "not-optimized.jpg"), data, 0o600); err != nil {
-		t.Fatal(err)
+	for _, f := range []struct{ from, to string }{
+		{testutil.ResourcePath(t, "not-optimized.jpg"), "not-optimized.jpg"},
+		{filepath.Join("internal", "pdf", "fonts", "subset", "testdata", "hinted.otf"), "hinted.otf"},
+	} {
+		data, err := os.ReadFile(f.from)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, f.to), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	size := func(opts pdfgen.Options) int {
 		t.Helper()
-		h, err := pdfgen.HTMLFromString(`<body>a<img src="not-optimized.jpg">`,
+		h, err := pdfgen.HTMLFromString(`<style>@font-face { font-family: hinted; src: url(hinted.otf) }
+			body { font-family: hinted }</style><body>a<img src="not-optimized.jpg">`,
 			pdfgen.WithBaseURL(filepath.Join(dir, "not_optimized.html")))
 		if err != nil {
 			t.Fatal(err)
@@ -121,7 +129,6 @@ func TestFontOptionsGrowTheFile(t *testing.T) {
 			break
 		}
 	}
-	t.Logf("sizes: %v", sizes)
 }
 
 func TestDesubroutinizedCharstringsDrawTheSameGlyphs(t *testing.T) {
