@@ -53,7 +53,8 @@ type config struct {
 	action optionKind
 }
 
-// maxZoom is the largest value of --zoom.
+// maxZoom is the largest value of --zoom: a larger zoom makes a PDF file that
+// viewers cannot open, and a smaller one than 0.001 a page without size.
 const maxZoom = 10000
 
 // usageError is a mistake in the command line. The command prints the usage
@@ -115,9 +116,8 @@ func newFlagSet(cfg *config) *flag.FlagSet {
 				if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
 					return usageErrorf("argument %s: invalid float value: %s", o.names(), quote(v))
 				}
-				// A larger zoom makes a PDF file that viewers cannot open.
-				if o.long == "zoom" && f > maxZoom {
-					return usageErrorf("argument %s: value out of range: %s (at most %d)", o.names(), quote(v), maxZoom)
+				if f != 0 && (math.Abs(f) < o.minValue || o.maxValue != 0 && f > o.maxValue) {
+					return usageErrorf("argument %s: value out of range: %s", o.names(), quote(v))
 				}
 			case kindChoice:
 				if !slices.Contains(o.choices, v) {

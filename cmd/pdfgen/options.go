@@ -47,6 +47,10 @@ type option struct {
 	choices     []string
 	exclusive   bool // at most one option with this set may be given
 
+	// A number option other than 0 must be at least minValue, and at most
+	// maxValue when that is not 0.
+	minValue, maxValue float64
+
 	set func(c *config, value string)
 }
 
@@ -133,7 +137,7 @@ var options = []*option{
 	{short: "c", long: "cache-folder", kind: kindString, group: groupRender,
 		metavar: "FOLDER", help: "keep the cache in this folder instead of memory; created if needed, and the files it writes are removed at the end",
 		set: func(c *config, v string) { c.cacheFolder = v }},
-	{short: "z", long: "zoom", kind: kindFloat, group: groupRender,
+	{short: "z", long: "zoom", kind: kindFloat, group: groupRender, minValue: 0.001, maxValue: maxZoom,
 		metavar: "FACTOR", help: "scale the pages of the PDF by this factor",
 		set: func(c *config, v string) { c.zoom = floatValue(v) }},
 

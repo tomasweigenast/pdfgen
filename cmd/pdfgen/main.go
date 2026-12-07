@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"os"
 	"slices"
@@ -176,7 +177,8 @@ func convert(cfg *config, stdin io.Reader, stdout io.Writer) error {
 func newFetcher(cfg *config) (*pdfgen.DefaultFetcher, error) {
 	f := pdfgen.NewDefaultFetcher()
 	if cfg.timeoutSet {
-		f.Timeout = time.Duration(cfg.timeout) * time.Second
+		// Larger values would overflow the duration.
+		f.Timeout = time.Duration(min(cfg.timeout, math.MaxInt64/int(time.Second))) * time.Second
 		if cfg.timeout <= 0 {
 			// No time at all: requests fail at once. Zero or less would
 			// mean no limit to the fetcher.

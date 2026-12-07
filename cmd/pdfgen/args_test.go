@@ -33,7 +33,9 @@ func TestUsageErrorsExitWithStatusTwo(t *testing.T) {
 		{"zoom nan", []string{"-z", "nan", in, "-"}, "argument -z/--zoom: invalid float value: 'nan'"},
 		{"zoom inf", []string{"-z", "inf", in, "-"}, "argument -z/--zoom: invalid float value: 'inf'"},
 		{"zoom -infinity", []string{"--zoom=-infinity", in, "-"}, "argument -z/--zoom: invalid float value: '-infinity'"},
-		{"zoom too large", []string{"-z", "1e300", in, "-"}, "argument -z/--zoom: value out of range: '1e300' (at most 10000)"},
+		{"zoom too large", []string{"-z", "1e300", in, "-"}, "argument -z/--zoom: value out of range: '1e300'"},
+		{"zoom too small", []string{"-z", "1e-300", in, "-"}, "argument -z/--zoom: value out of range: '1e-300'"},
+		{"negative zoom too small", []string{"--zoom=-1e-300", in, "-"}, "argument -z/--zoom: value out of range: '-1e-300'"},
 		{"missing value", []string{in, "-", "-s"}, "argument -s/--stylesheet: expected one argument"},
 		{"option as value", []string{"-s", "--pdf-forms", in, "-"}, "argument -s/--stylesheet: expected one argument"},
 		{"terminator as value", []string{in, "-", "-s", "--"}, "argument -s/--stylesheet: expected one argument"},
@@ -435,6 +437,8 @@ func TestEmptyBaseURLOfAFileResolvesAgainstTheCurrentDirectory(t *testing.T) {
 	}
 }
 
+// The limit is checked with a small page; Q-200 tracks the pages that are too
+// large for any zoom.
 func TestZoomAtTheLimitIsAccepted(t *testing.T) {
 	res := runCmd(t, page, "-z", "10000", "--uncompressed-pdf", "-", "-")
 	if res.exit != 0 || !bytes.Contains(res.stdout, mediaBox("600000", "300000")) {
@@ -446,12 +450,16 @@ func TestNoTimeLeftFailsHTTPRequests(t *testing.T) {
 	root := testutil.HTTPServer(t)
 	for _, n := range []string{"0", "-1"} {
 		res := runCmd(t, "", "-t", n, root+"/gzip", "-")
-		if res.exit != 1 || !bytes.HasPrefix(res.stderr, []byte("pdfgen: ")) {
+		if res.exit != 1 || !bytes.HasPrefix(res.stderr, []byte("pdfgen: ")) ||
+			!bytes.Contains(res.stderr, []byte("timeout")) && !bytes.Contains(res.stderr, []byte("deadline")) {
 			t.Errorf("-t %s: exit %d, stderr %q", n, res.exit, res.stderr)
 		}
 	}
-	if res := runCmd(t, "", "-t", "30", root+"/gzip", "-"); res.exit != 0 {
-		t.Errorf("-t 30: exit %d, stderr %q", res.exit, res.stderr)
+	// Huge limits must not overflow into a negative or arbitrary one.
+	for _, n := range []string{"30", "10000000000", "20000000000", "9223372036854775807"} {
+		if res := runCmd(t, "", "-t", n, root+"/gzip", "-"); res.exit != 0 {
+			t.Errorf("-t %s: exit %d, stderr %q", n, res.exit, res.stderr)
+		}
 	}
 	// Local files do not use the time limit.
 	if res := runCmd(t, page, "-t", "0", "-", "-"); res.exit != 0 {
