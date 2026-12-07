@@ -12,45 +12,80 @@ import (
 // (ISO 32000-1 §7.4.4.4).
 func predictorFilter(samples []byte, width, height, bpp int) []byte {
 	stride := width * bpp
-	out := make([]byte, 0, height*(stride+1))
+	out := make([]byte, height*(stride+1))
 	zero := make([]byte, stride)
-	var candidates [5][]byte
-	for i := range candidates {
-		candidates[i] = make([]byte, stride)
-	}
-	for y := 0; y < height; y++ {
+	for y := range height {
 		row := samples[y*stride : (y+1)*stride]
 		prior := zero
 		if y > 0 {
 			prior = samples[(y-1)*stride : y*stride]
 		}
-		best, bestSum := 0, -1
-		for kind := range candidates {
-			cand := candidates[kind]
-			for x := range row {
-				var left, up, upLeft byte
-				if x >= bpp {
-					left, upLeft = row[x-bpp], prior[x-bpp]
-				}
-				up = prior[x]
-				cand[x] = row[x] - predict(kind, left, up, upLeft)
-			}
-			sum := 0
-			for _, b := range cand {
-				if b < 128 {
-					sum += int(b)
-				} else {
-					sum += 256 - int(b)
-				}
-			}
-			if bestSum < 0 || sum < bestSum {
-				best, bestSum = kind, sum
+		// The sums of the filtered rows, in filter order: the first
+		// smallest one wins.
+		sums := [5]int{
+			filteredSum(row, nil, nil, bpp, 0),
+			filteredSum(row, prior, nil, bpp, 1),
+			filteredSum(row, prior, nil, bpp, 2),
+			filteredSum(row, prior, nil, bpp, 3),
+			filteredSum(row, prior, nil, bpp, 4),
+		}
+		best := 0
+		for kind := 1; kind < len(sums); kind++ {
+			if sums[kind] < sums[best] {
+				best = kind
 			}
 		}
-		out = append(out, byte(best))
-		out = append(out, candidates[best]...)
+		dst := out[y*(stride+1) : (y+1)*(stride+1)]
+		dst[0] = byte(best)
+		filteredSum(row, prior, dst[1:], bpp, best)
 	}
 	return out
+}
+
+// filteredSum returns the sum of the absolute values, read as signed, of
+// row filtered with the filter of a kind, and writes the filtered row to dst
+// when it is not nil.
+func filteredSum(row, prior, dst []byte, bpp, kind int) int {
+	sum := 0
+	put := func(x int, v byte) {
+		if dst != nil {
+			dst[x] = v
+		}
+		sum += abs(int(int8(v)))
+	}
+	n := min(bpp, len(row))
+	switch kind {
+	case 0:
+		for x, v := range row {
+			put(x, v)
+		}
+	case 1:
+		for x := range n {
+			put(x, row[x])
+		}
+		for x := n; x < len(row); x++ {
+			put(x, row[x]-row[x-bpp])
+		}
+	case 2:
+		for x := range row {
+			put(x, row[x]-prior[x])
+		}
+	case 3:
+		for x := range n {
+			put(x, row[x]-prior[x]/2)
+		}
+		for x := n; x < len(row); x++ {
+			put(x, row[x]-byte((int(row[x-bpp])+int(prior[x]))/2))
+		}
+	case 4:
+		for x := range n {
+			put(x, row[x]-paeth(0, prior[x], 0))
+		}
+		for x := n; x < len(row); x++ {
+			put(x, row[x]-paeth(row[x-bpp], prior[x], prior[x-bpp]))
+		}
+	}
+	return sum
 }
 
 func predict(kind int, left, up, upLeft byte) byte {
