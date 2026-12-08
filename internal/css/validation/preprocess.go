@@ -99,7 +99,7 @@ func isNesting(n syntax.Node) bool { return syntax.IsLiteral(n, nestingSelector.
 // unsupported properties and the invalid values, and logs a warning for each
 // declaration that is ignored. Nested rules are ignored.
 func PreprocessDeclarations(logger *slog.Logger, baseURL string, declarations []syntax.Node) []Declaration {
-	out, _ := preprocess(logger, baseURL, declarations, nil, false)
+	out, _ := preprocess(logger, baseURL, declarations, nil, 0, 0, false)
 	return out
 }
 
@@ -109,10 +109,26 @@ func PreprocessDeclarations(logger *slog.Logger, baseURL string, declarations []
 // nested rules are included with their own selectors (CSS Nesting 1). An
 // error is returned if a selector cannot be compiled.
 func PreprocessRuleDeclarations(logger *slog.Logger, baseURL string, declarations, prelude []syntax.Node) ([]Declaration, error) {
-	return preprocess(logger, baseURL, declarations, prelude, true)
+	return preprocess(logger, baseURL, declarations, prelude, len(prelude), 1, true)
 }
 
-func preprocess(logger *slog.Logger, baseURL string, declarations, prelude []syntax.Node, hasPrelude bool) ([]Declaration, error) {
+// maxNestedSelectorWeight bounds the number of tokens a nested rule's
+// selector list holds once each reference to its parent is unrolled. Every
+// nested rule wraps its parent's whole list in :is() once per selector of
+// its own list, so "a,b,c,d { a,b,c,d { … } }" grows exponentially with the
+// depth, and a long chain of nested rules makes each one compile all of its
+// ancestors. Real style sheets stay far below this; deeper rules are ignored
+// with a warning.
+const maxNestedSelectorWeight = 1 << 14
+
+// maxNestingDepth bounds how deep rules can nest. Each level compiles the
+// selectors of all its ancestors, so a long chain costs quadratic time.
+const maxNestingDepth = 64
+
+// preprocess validates declarations and nested rules. weight is the number
+// of tokens of prelude with the :is() of its ancestors unrolled, and depth
+// the number of rules prelude belongs to.
+func preprocess(logger *slog.Logger, baseURL string, declarations, prelude []syntax.Node, weight, depth int, hasPrelude bool) ([]Declaration, error) {
 	var selectors []selector.Selector
 	if hasPrelude {
 		original := prelude
@@ -150,11 +166,13 @@ func preprocess(logger *slog.Logger, baseURL string, declarations, prelude []syn
 			if !hasPrelude {
 				continue
 			}
-			nested, err := nestedPrelude(rule, prelude)
-			if err != nil {
-				return nil, err
+			nested, nestedWeight := nestedPrelude(rule, prelude, weight)
+			if nestedWeight > maxNestedSelectorWeight || depth >= maxNestingDepth {
+				line, column := rule.Pos()
+				warnf(logger, "Ignored nested rule at %d:%d, selector too complex.", line, column)
+				continue
 			}
-			more, err := preprocess(logger, baseURL, syntax.ParseBlocksContents(rule.Content, false, false), nested, true)
+			more, err := preprocess(logger, baseURL, syntax.ParseBlocksContents(rule.Content, false, false), nested, nestedWeight, depth+1, true)
 			if err != nil {
 				return nil, err
 			}
@@ -172,8 +190,11 @@ func preprocess(logger *slog.Logger, baseURL string, declarations, prelude []syn
 }
 
 // nestedPrelude builds the selector list of a nested rule from its own
-// prelude and the one of its parent.
-func nestedPrelude(rule *syntax.QualifiedRule, parent []syntax.Node) ([]syntax.Node, error) {
+// prelude and the one of its parent, whose weight is parentWeight, and
+// returns its weight. The weight saturates above maxNestedSelectorWeight.
+func nestedPrelude(rule *syntax.QualifiedRule, parent []syntax.Node, parentWeight int) ([]syntax.Node, int) {
+	weight := 0
+	add := func(n int) { weight = min(weight+n, maxNestedSelectorWeight+1) }
 	isToken := []syntax.Node{syntax.NewLiteralToken(1, 1, ":"), syntax.NewFunctionBlock(1, 1, "is", parent)}
 	groups := [][]syntax.Node{nil}
 	for _, t := range rule.Prelude {
@@ -196,8 +217,10 @@ func nestedPrelude(rule *syntax.QualifiedRule, parent []syntax.Node) ([]syntax.N
 			for _, t := range rule.Prelude {
 				if isNesting(t) {
 					prelude = append(prelude, isToken...)
+					add(2 + parentWeight)
 				} else {
 					prelude = append(prelude, t)
+					add(1)
 				}
 			}
 		} else {
@@ -205,10 +228,16 @@ func nestedPrelude(rule *syntax.QualifiedRule, parent []syntax.Node) ([]syntax.N
 			prelude = append(prelude, isToken...)
 			prelude = append(prelude, syntax.NewWhitespaceToken(1, 1, " "))
 			prelude = append(prelude, group...)
+			add(3 + parentWeight + len(group))
 		}
 		prelude = append(prelude, syntax.NewLiteralToken(1, 1, ","))
+		add(1)
+		if weight > maxNestedSelectorWeight {
+			// Too complex: stop before building a huge list.
+			return nil, weight
+		}
 	}
-	return prelude[:len(prelude)-1], nil
+	return prelude[:len(prelude)-1], weight
 }
 
 func preprocessDeclaration(logger *slog.Logger, baseURL string, declaration *syntax.Declaration, selectors []selector.Selector) []Declaration {
