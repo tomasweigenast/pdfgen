@@ -166,13 +166,7 @@ func (fc *FontConfiguration) system() *fontscan.FontMap {
 		if fc.noSystem {
 			return
 		}
-		dir := fc.cacheDir
-		if dir == "" {
-			base, err := os.UserCacheDir()
-			if err == nil {
-				dir = filepath.Join(base, "pdfgen")
-			}
-		}
+		dir := fc.cacheDirectory()
 		fm := fontscan.NewFontMap(debugLogger{fc.logger()})
 		if err := fm.UseSystemFonts(dir); err != nil {
 			logging.Warnf(fc.logger(), "No system fonts available: %v", err)
@@ -186,6 +180,44 @@ func (fc *FontConfiguration) system() *fontscan.FontMap {
 		fc.fontMap, fc.footprints = fm, fp
 	})
 	return fc.fontMap
+}
+
+// cacheDirectory returns the directory to keep the index of system fonts
+// in: the configured one, else the pdfgen directory of the user cache, else
+// one in the temporary directory. The index fails as a whole when it cannot
+// be written, and only once per process, so a directory that cannot be
+// written is passed over for the next one, with a warning.
+func (fc *FontConfiguration) cacheDirectory() string {
+	var dirs []string
+	if fc.cacheDir != "" {
+		dirs = append(dirs, fc.cacheDir)
+	}
+	if base, err := os.UserCacheDir(); err == nil {
+		dirs = append(dirs, filepath.Join(base, "pdfgen"))
+	}
+	dirs = append(dirs, filepath.Join(os.TempDir(), "pdfgen"))
+	for _, dir := range dirs {
+		err := writable(dir)
+		if err == nil {
+			return dir
+		}
+		logging.Warnf(fc.logger(), "Cannot keep the font index in %q: %v", dir, err)
+	}
+	return dirs[0]
+}
+
+// writable reports whether files can be created in dir, creating it if
+// needed.
+func writable(dir string) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(dir, "probe-*")
+	if err != nil {
+		return err
+	}
+	f.Close()
+	return os.Remove(f.Name())
 }
 
 // SetLogger sends the messages of the configuration to l, or to
