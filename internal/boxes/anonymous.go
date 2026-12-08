@@ -293,7 +293,9 @@ func innerBlockInInline(box Box, skip *skipStack) (Box, Box, *skipStack) {
 			index++
 		} else {
 			var newChild Box
-			if child.Kind() == KindInline {
+			// Running elements keep their blocks: they are split when
+			// placed in page margins.
+			if child.Kind() == KindInline && !child.IsRunning() {
 				newChild, block, resume = innerBlockInInline(child, skip)
 				skip = nil
 			} else {
