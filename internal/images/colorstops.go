@@ -117,9 +117,16 @@ func processColorStops(logger *slog.Logger, vectorLength float64, positions []*p
 			// Halved, which is exact, so that the distances between huge
 			// positions do not overflow.
 			ratio := (hint/2 - before/2) / (after/2 - before/2)
-			pdfHints[i] = min(math.Log(0.5)/math.Log(ratio), maxHint)
-			if math.IsNaN(pdfHints[i]) {
+			switch {
+			case ratio >= 1:
+				// Rounded to the end of a segment between huge positions.
+				pdfHints[i] = maxHint
+			case ratio <= 0:
+				pdfHints[i] = 0
+			case math.IsNaN(ratio):
 				pdfHints[i] = 1
+			default:
+				pdfHints[i] = min(math.Log(0.5)/math.Log(ratio), maxHint)
 			}
 		}
 	}

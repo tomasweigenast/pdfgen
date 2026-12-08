@@ -81,6 +81,7 @@ func TestHintExponentsAreBounded(t *testing.T) {
 		{"one ulp before the next stop", 100, []*props.Length{px(0), px(100)}, math.Nextafter(100, 0)},
 		{"one ulp after the stop", 100, []*props.Length{px(0), px(100)}, math.Nextafter(0, 1)},
 		{"overflowing distances", 100, []*props.Length{px(-math.MaxFloat64), px(math.MaxFloat64)}, math.MaxFloat64 / 2},
+		{"rounded to the next stop", 100, []*props.Length{px(-1e290), px(1e-76)}, 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			_, hints := processColorStops(nil, c.length, c.positions, []props.Length{props.Px(c.hint)})
