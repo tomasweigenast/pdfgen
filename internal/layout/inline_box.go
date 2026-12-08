@@ -54,6 +54,9 @@ func (o inlineOptions) withDefaults() inlineOptions {
 func splitInlineLevel(ctx *Context, box, containing boxes.Box, o inlineOptions) InlineResult {
 	o = o.withDefaults()
 	if hasDeclarations(o.FirstLineStyle) {
+		// The text transforms of the first line can change the text of
+		// the boxes that were measured.
+		ctx.forgetIntrinsicWidths()
 		box = box.Copy()
 		base := box.Base()
 		base.Style = base.Style.Copy()
@@ -200,18 +203,9 @@ func inlineBlockBoxLayout(
 	skip ResumeAt,
 	positioned *positionedBoxes,
 ) boxes.Box {
-	resolvePercentages(box, containingBlockOf(containing))
+	inlineBlockSize(ctx, box, containing)
 
-	// CSS 2.1 §10.3.9 and §10.6.6: auto margins of inline blocks are zero.
 	b := box.Base()
-	for _, margin := range []*units.MaybeFloat{&b.MarginLeft, &b.MarginRight, &b.MarginTop, &b.MarginBottom} {
-		if margin.Auto {
-			*margin = units.F(0)
-		}
-	}
-
-	inlineBlockWidth(ctx, box, containing)
-
 	b.PositionX = positionX
 	b.PositionY = 0
 	result := blockContainerLayout(ctx, box, containing, blockOptions{
@@ -227,6 +221,23 @@ func inlineBlockBoxLayout(
 	baseline := inlineBlockBaseline(result.Box)
 	result.Box.Base().Baseline = &baseline
 	return result.Box
+}
+
+// inlineBlockSize resolves the margins, paddings, borders and width of an
+// inline-block, which do not depend on where it is placed or on the layout
+// of its content.
+func inlineBlockSize(ctx *Context, box boxes.Box, containing boxes.Box) {
+	resolvePercentages(box, containingBlockOf(containing))
+
+	// CSS 2.1 §10.3.9 and §10.6.6: auto margins of inline blocks are zero.
+	b := box.Base()
+	for _, margin := range []*units.MaybeFloat{&b.MarginLeft, &b.MarginRight, &b.MarginTop, &b.MarginBottom} {
+		if margin.Auto {
+			*margin = units.F(0)
+		}
+	}
+
+	inlineBlockWidth(ctx, box, containing)
 }
 
 // inlineBlockBaseline returns the position of the baseline of an
@@ -417,6 +428,14 @@ func splitInlineBox(ctx *Context, box boxes.Parent, containing boxes.Box, o inli
 			opts.WaitingFloats = &childWaitingFloats
 			return opts
 		}
+		if previous := s.breakBeforeInlineBlock(child, childSkip, lastLetter); previous != nil {
+			if firstLetter.Kind == absentBoundary {
+				firstLetter = atomicBoundary
+			}
+			resume = previous
+			broke = true
+			break
+		}
 		result := splitInlineLevel(ctx, child, containing, childOptions())
 		endSpacing := rightSpacing
 		if rtl {
@@ -425,8 +444,11 @@ func splitInlineBox(ctx *Context, box boxes.Parent, containing boxes.Box, o inli
 		} else {
 			s.o.MaxX -= result.FloatWidths.Right
 		}
-		if isLastChild && endSpacing != 0 && result.ResumeAt == nil {
-			// The spacing after the last child must fit too.
+		if _, atomic := child.(boxes.AtomicInline); !atomic && isLastChild && endSpacing != 0 && result.ResumeAt == nil {
+			// The spacing after the last child must fit too. The layout of
+			// an atomic box does not depend on the room it has: laying it
+			// out again would give the same box, and would double the work
+			// at each level of nested inline-blocks.
 			availableWidth -= endSpacing
 			result = splitInlineLevel(ctx, child, containing, childOptions())
 		}
@@ -572,6 +594,32 @@ func splitInlineBox(ctx *Context, box boxes.Parent, containing boxes.Box, o inli
 		result.LastLetter = boundary{Kind: leaderEndBoundary}
 	}
 	return result
+}
+
+// breakBeforeInlineBlock returns where the line resumes when child is an
+// inline-block that does not fit on the line and the line can break before
+// it, and nil otherwise, which includes when the line would end with it. An
+// inline-block is laid out whole, its descendants included: laying out one
+// that does not fit and then again on the next line would double the work
+// at each level of nested inline-blocks. Its width does not depend on its
+// layout, so whether it fits is known without laying it out. The decision
+// and the changes to the state of the split are the ones that laying it out
+// would lead to.
+func (s *inlineSplit) breakBeforeInlineBlock(child boxes.Box, childSkip ResumeAt, lastLetter boundary) ResumeAt {
+	block, ok := child.(*boxes.InlineBlockBox)
+	if !ok || block.IsTableWrapper || childSkip != nil || hasDeclarations(s.o.FirstLineStyle) ||
+		len(s.children) == 0 && len(s.waiting) == 0 {
+		return nil
+	}
+	inlineBlockSize(s.ctx, block, s.containing)
+	if !(s.o.PositionX+block.MarginWidth() > s.o.MaxX) {
+		return nil
+	}
+	if s.canBreakBefore(child, lastLetter, atomicBoundary) {
+		s.children = append(s.children, s.waiting...)
+		s.waiting = nil
+	}
+	return s.breakWaiting()
 }
 
 // canBreakBefore reports whether a line can break between what was placed

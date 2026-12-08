@@ -97,6 +97,11 @@ func getNextLinebox(
 	if exhausted {
 		return lineResult{}
 	}
+	if hasDeclarations(firstLetterStyle) {
+		// The first letter moves into a box of its own, which changes the
+		// content that was measured.
+		ctx.forgetIntrinsicWidths()
+	}
 	skip = firstLetterToBox(linebox, skip, firstLetterStyle)
 
 	lb := linebox.Base()
