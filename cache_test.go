@@ -6,6 +6,7 @@ import (
 	"image"
 	"image/png"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -32,11 +33,18 @@ func cacheDisk(t *testing.T) (*pdfgen.Cache, string) {
 
 func cacheFiles(t *testing.T, dir string) int {
 	t.Helper()
-	entries, err := os.ReadDir(dir)
+	// The files are in a folder that the cache makes inside dir.
+	n := 0
+	err := filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			n++
+		}
+		return err
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return len(entries)
+	return n
 }
 
 // cachePattern opens a page showing pattern.png, a PNG image whose pixels
