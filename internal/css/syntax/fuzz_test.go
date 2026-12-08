@@ -17,7 +17,7 @@ func FuzzTokenize(f *testing.F) {
 			t.Skip()
 		}
 		nodes := ParseComponentValueList(input, false)
-		if containsParseError(nodes) {
+		if hasErrors(nodes) {
 			t.Skip()
 		}
 		serialized := Serialize(nodes)
@@ -26,32 +26,6 @@ func FuzzTokenize(f *testing.F) {
 			t.Fatalf("serialization does not converge: %q became %q", canonical, got)
 		}
 	})
-}
-
-func containsParseError(nodes []Node) bool {
-	for _, node := range nodes {
-		switch n := node.(type) {
-		case *ParseError:
-			return true
-		case *ParenthesesBlock:
-			if containsParseError(n.Content) {
-				return true
-			}
-		case *SquareBracketsBlock:
-			if containsParseError(n.Content) {
-				return true
-			}
-		case *CurlyBracketsBlock:
-			if containsParseError(n.Content) {
-				return true
-			}
-		case *FunctionBlock:
-			if containsParseError(n.Arguments) {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 // treeDepth returns the deepest nesting of blocks, functions, rules and

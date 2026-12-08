@@ -752,7 +752,7 @@ func compileNth(f *functionalPseudoClass) (compiled, error) {
 // Out-of-range A and B saturate to the int limits when tokenized, so the
 // difference is computed without overflow.
 func nthMatches(a, b, position int) bool {
-	if b < -1<<62 || b > 1<<62 {
+	if int64(b) < -1<<62 || int64(b) > 1<<62 {
 		d := new(big.Int).Sub(big.NewInt(int64(position)), big.NewInt(int64(b)))
 		if a == 0 {
 			return d.Sign() == 0

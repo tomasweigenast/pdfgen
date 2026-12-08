@@ -38,7 +38,7 @@ func TestNestingDepthIsBounded(t *testing.T) {
 		if d := nestingDepth(nodes); d > MaxNestingDepth {
 			t.Fatalf("%q: depth %d > %d", open, d, MaxNestingDepth)
 		}
-		if !containsParseError(nodes) {
+		if !hasErrors(nodes) {
 			t.Fatalf("%q: no parse error for too deep nesting", open)
 		}
 		Serialize(nodes)
@@ -46,7 +46,7 @@ func TestNestingDepthIsBounded(t *testing.T) {
 	// Nesting up to the limit is kept intact, including what follows it.
 	src := strings.Repeat("(", MaxNestingDepth) + strings.Repeat(")", MaxNestingDepth) + " a"
 	nodes := ParseComponentValueList(src, false)
-	if containsParseError(nodes) || nestingDepth(nodes) != MaxNestingDepth || len(nodes) != 3 {
+	if hasErrors(nodes) || nestingDepth(nodes) != MaxNestingDepth || len(nodes) != 3 {
 		t.Fatalf("depth %d, %d nodes", nestingDepth(nodes), len(nodes))
 	}
 }

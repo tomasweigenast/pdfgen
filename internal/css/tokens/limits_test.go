@@ -1,6 +1,7 @@
 package tokens
 
 import (
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -44,9 +45,9 @@ func TestTokenizeHugeIntegers(t *testing.T) {
 		value   float64
 		integer int
 	}{
-		{"calc(1e300)", 1e300, 1<<63 - 1},
-		{"calc(-1e300)", -1e300, -1 << 63},
-		{"calc(1e300px)", 1e300, 1<<63 - 1},
+		{"calc(1e300)", 1e300, math.MaxInt},
+		{"calc(-1e300)", -1e300, math.MinInt},
+		{"calc(1e300px)", 1e300, math.MaxInt},
 	} {
 		r, err := ResolveMath(syntax.ParseOneComponentValue(tt.src, true), nil, "", nil)
 		if err != nil || r == nil {
