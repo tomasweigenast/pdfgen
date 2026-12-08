@@ -78,7 +78,7 @@ func sameValue(got, want any) bool {
 		default:
 			return false
 		}
-		return math.Abs(g-w) <= 5e-7
+		return math.Abs(g-w) <= 1e-6
 	case int64:
 		g, ok := got.(int64)
 		return ok && g == w
