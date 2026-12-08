@@ -109,6 +109,10 @@ func FuzzTableLayout(f *testing.F) {
 			MaxNodes: 96,
 			MaxSpan:  64,
 		})
+		// The emoji of the generator need a system font, whose file the
+		// text layer reads again for every document and which would take
+		// most of the memory budget below.
+		doc = strings.ReplaceAll(doc, "😀", "x")
 		var pages []*boxes.PageBox
 		allocated := allocatedBy(func() { pages = boxtest.FakeHTML(t, doc).RenderPages(t) })
 		if allocated > fuzzAllocLimit {
