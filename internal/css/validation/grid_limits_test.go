@@ -49,16 +49,25 @@ func TestGridRepeatClamped(t *testing.T) {
 
 func TestGridLineClamped(t *testing.T) {
 	for css, want := range map[string]props.GridLine{
-		"grid-row-start: 100000000":          {N: maxGridLines},
-		"grid-row-start: -100000000":         {N: -maxGridLines},
-		"grid-column-end: 99999999999 a":     {N: maxGridLines, Ident: "a"},
-		"grid-column-end: span 100000000":    {Span: true, N: maxGridLines},
-		"grid-column-end: span 100000000 b":  {Span: true, N: maxGridLines, Ident: "b"},
-		"grid-row-end: 7":                    {N: 7},
-		"grid-row-end: span 3":               {Span: true, N: 3},
+		"grid-row-start: 100000000":         {N: maxGridLines},
+		"grid-row-start: -100000000":        {N: -maxGridLines},
+		"grid-column-end: 99999999999 a":    {N: maxGridLines, Ident: "a"},
+		"grid-column-end: span 100000000":   {Span: true, N: maxGridLines},
+		"grid-column-end: span 100000000 b": {Span: true, N: maxGridLines, Ident: "b"},
+		"grid-row-end: 7":                   {N: 7},
+		"grid-row-end: span 3":              {Span: true, N: 3},
 	} {
 		if got := getValue(t, css, ""); got != want {
 			t.Errorf("%q = %#v, want %#v", css, got, want)
+		}
+	}
+}
+
+func TestValidateEmptyValue(t *testing.T) {
+	for id := range props.NumProps() {
+		name := props.Table[id].Name
+		if v, err := Validate(nil, name, ""); v != nil || err == nil {
+			t.Errorf("%s: empty value accepted as %#v", name, v)
 		}
 	}
 }
