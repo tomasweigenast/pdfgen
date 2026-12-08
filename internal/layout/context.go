@@ -50,6 +50,8 @@ type Context struct {
 	// repeatedBoxes counts the boxes that pages repeat, up to
 	// maxRepeatedBoxes; repeatedBoxesLimit lowers that limit in tests.
 	repeatedBoxes, repeatedBoxesLimit int
+	// footnoteNesting is the number of footnote areas being laid out.
+	footnoteNesting int
 }
 
 type bfcFrame struct {
