@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/tomasweigenast/pdfgen/internal/html"
 	"github.com/tomasweigenast/pdfgen/internal/pdf/writer"
@@ -188,22 +189,51 @@ func (e *element) prefixes(used map[string]bool) {
 func (e *element) write(b *bytes.Buffer, declarations []Property) {
 	b.WriteString("<" + e.name)
 	for _, a := range append(declarations, e.attrs...) {
-		b.WriteString(" " + a.Name + `="` + attrEscaper.Replace(a.Value) + `"`)
+		b.WriteString(" " + a.Name + `="`)
+		escapeXML(b, a.Value, true)
+		b.WriteString(`"`)
 	}
 	if e.text == "" && len(e.children) == 0 {
 		b.WriteString(" />")
 		return
 	}
 	b.WriteString(">")
-	b.WriteString(textEscaper.Replace(e.text))
+	escapeXML(b, e.text, false)
 	for _, c := range e.children {
 		c.write(b, nil)
 	}
 	b.WriteString("</" + e.name + ">")
 }
 
-var (
-	textEscaper = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
-	attrEscaper = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;",
-		"\r", "&#13;", "\n", "&#10;", "\t", "&#09;")
-)
+// escapeXML writes s as XML character data, or as an attribute value when
+// attr is set. Characters that XML 1.0 cannot carry (production [2]: most
+// control characters, U+FFFE and U+FFFF) and invalid UTF-8 are written as
+// U+FFFD, so that a title with a stray control character cannot make the
+// packet ill-formed. Carriage returns, which a parser would turn into line
+// feeds, are written as character references, as are the white space
+// characters that attribute value normalization would turn into spaces.
+func escapeXML(b *bytes.Buffer, s string, attr bool) {
+	for _, r := range s {
+		switch {
+		case r == '&':
+			b.WriteString("&amp;")
+		case r == '<':
+			b.WriteString("&lt;")
+		case r == '>':
+			b.WriteString("&gt;")
+		case r == '\r':
+			b.WriteString("&#13;")
+		case attr && r == '"':
+			b.WriteString("&quot;")
+		case attr && r == '\n':
+			b.WriteString("&#10;")
+		case attr && r == '\t':
+			b.WriteString("&#09;")
+		case r == '\t' || r == '\n' || 0x20 <= r && r <= 0xD7FF || 0xE000 <= r && r <= 0xFFFD || 0x10000 <= r:
+			// r is U+FFFD for invalid UTF-8, which the range allows.
+			b.WriteRune(r)
+		default:
+			b.WriteRune(utf8.RuneError)
+		}
+	}
+}

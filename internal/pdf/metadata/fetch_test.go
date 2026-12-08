@@ -58,3 +58,38 @@ func TestFetchXMPErrors(t *testing.T) {
 		t.Errorf("error %v is not a missing file", err)
 	}
 }
+
+// zeros is a reader of n zero bytes that allocates nothing.
+type zeros struct{ n int64 }
+
+func (z *zeros) Read(p []byte) (int, error) {
+	if z.n <= 0 {
+		return 0, io.EOF
+	}
+	n := int64(len(p))
+	if n > z.n {
+		n = z.n
+	}
+	clear(p[:n])
+	z.n -= n
+	return int(n), nil
+}
+
+type sizedFetcher struct{ size int64 }
+
+func (f sizedFetcher) Fetch(_ context.Context, url string, _ http.Header) (*urls.Response, error) {
+	return &urls.Response{URL: url, Status: 200, Body: io.NopCloser(&zeros{f.size})}, nil
+}
+
+// The XMP file is held in memory, and again in the packet, so a source that
+// never ends cannot be allowed to fill it.
+func TestFetchXMPOfAnOversizedFileFails(t *testing.T) {
+	_, err := FetchXMP(sizedFetcher{200 << 20}, []string{"test:big"})
+	if err == nil || !strings.Contains(err.Error(), "larger than") {
+		t.Fatalf("error = %v, want one about the size", err)
+	}
+	got, err := FetchXMP(sizedFetcher{maxXMPSize}, []string{"test:limit"})
+	if err != nil || len(got) != 1 || int64(len(got[0])) != maxXMPSize {
+		t.Fatalf("a file of exactly %d bytes: %d fragments, error %v", maxXMPSize, len(got), err)
+	}
+}
