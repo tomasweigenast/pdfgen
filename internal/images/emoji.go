@@ -55,11 +55,14 @@ func (i *emojiImage) Draw(s *stream.Stream, w, h float64, rendering string) {
 }
 
 // Embed writes the image XObject, with its soft mask. Color glyphs are
-// stored as the font has them.
+// stored as the font has them. A glyph whose PNG cannot be decoded is
+// reported and written as a transparent pixel: the font is input like any
+// other, and the rest of the document is still written.
 func (i *emojiImage) Embed(logger *slog.Logger, pdf *writer.PDF, interpolate bool, dpiRatio float64) (writer.Ref, error) {
 	raster, err := NewRaster(i.emoji.ID, i.emoji.PNG, Orientation{}, Options{})
 	if err != nil {
-		return writer.Ref{}, err
+		logging.Errorf(logger, "Failed to load the color glyph %s: %s", i.emoji.ID, err)
+		raster = &Raster{id: i.emoji.ID, pixmap: pixmap{width: 1, height: 1, components: 1, samples: []byte{0}, alpha: []byte{0}}}
 	}
 	return raster.Embed(logger, pdf, interpolate, dpiRatio)
 }

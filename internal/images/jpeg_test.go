@@ -15,6 +15,9 @@ func FuzzNewRaster(f *testing.F) {
 		if len(data) > 4<<20 {
 			t.Skip()
 		}
+		if tooLargeToFuzz(data) {
+			t.Skip()
+		}
 		if config, _, err := image.DecodeConfig(bytes.NewReader(data)); err == nil {
 			width, height := int64(config.Width), int64(config.Height)
 			if width < 0 || height < 0 || height != 0 && width > (4<<20)/height {

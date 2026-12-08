@@ -11,8 +11,17 @@ import (
 // read as signed. It is the format that /Predictor 15 expects
 // (ISO 32000-1 §7.4.4.4).
 func predictorFilter(samples []byte, width, height, bpp int) []byte {
+	out := make([]byte, 0, height*(width*bpp+1))
+	filterRows(samples, width, height, bpp, func(row []byte) { out = append(out, row...) })
+	return out
+}
+
+// filterRows calls yield with each row of samples filtered as
+// predictorFilter does, the filter type first. The row is reused between
+// calls.
+func filterRows(samples []byte, width, height, bpp int, yield func(row []byte)) {
 	stride := width * bpp
-	out := make([]byte, height*(stride+1))
+	dst := make([]byte, stride+1)
 	zero := make([]byte, stride)
 	for y := range height {
 		row := samples[y*stride : (y+1)*stride]
@@ -35,11 +44,24 @@ func predictorFilter(samples []byte, width, height, bpp int) []byte {
 				best = kind
 			}
 		}
-		dst := out[y*(stride+1) : (y+1)*(stride+1)]
 		dst[0] = byte(best)
 		filteredSum(row, prior, dst[1:], bpp, best)
+		yield(dst)
 	}
-	return out
+}
+
+// deflateFiltered compresses samples filtered as predictorFilter does, a
+// row at a time, so that no filtered copy of the whole image is held.
+func deflateFiltered(samples []byte, width, height, bpp int, best bool) []byte {
+	level := zlib.DefaultCompression
+	if best {
+		level = zlib.BestCompression
+	}
+	var buf bytes.Buffer
+	zw, _ := zlib.NewWriterLevel(&buf, level)
+	filterRows(samples, width, height, bpp, func(row []byte) { _, _ = zw.Write(row) })
+	_ = zw.Close()
+	return buf.Bytes()
 }
 
 // filteredSum returns the sum of the absolute values, read as signed, of
@@ -105,16 +127,4 @@ func abs(v int) int {
 		return -v
 	}
 	return v
-}
-
-func deflate(data []byte, best bool) []byte {
-	level := zlib.DefaultCompression
-	if best {
-		level = zlib.BestCompression
-	}
-	var buf bytes.Buffer
-	zw, _ := zlib.NewWriterLevel(&buf, level)
-	_, _ = zw.Write(data)
-	_ = zw.Close()
-	return buf.Bytes()
 }

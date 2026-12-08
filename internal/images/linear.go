@@ -8,12 +8,18 @@ import (
 
 	"github.com/tomasweigenast/pdfgen/internal/css/props"
 	"github.com/tomasweigenast/pdfgen/internal/css/syntax"
+	"github.com/tomasweigenast/pdfgen/internal/logging"
 	"github.com/tomasweigenast/pdfgen/internal/pdf/stream"
 )
 
-// maxRepeats bounds how many times a repeating linear gradient is unrolled.
-// Gradients that would need more are painted with their average color.
-const maxRepeats = 1 << 14
+// maxRepeatedStops bounds the number of stops of a repeating gradient once
+// it is unrolled over its box: 16384 periods of two stops. Gradients that
+// would need more are painted with their average color, as CSS Images 3
+// §3.6 asks when the period is too small for the output to render
+// faithfully; each stop becomes a PDF function, so a period of a few
+// thousandths of a pixel, or one of thousands of stops, would otherwise make
+// tens of millions of them.
+const maxRepeatedStops = 1 << 15
 
 // LinearGradient is a linear-gradient() or repeating-linear-gradient() image
 // (CSS Images 3 §3.1).
@@ -64,7 +70,14 @@ func (g *LinearGradient) layout(logger *slog.Logger, width, height float64) grad
 		dx = factorX * height / diagonal
 		dy = factorY * width / diagonal
 	} else {
-		dx, dy = math.Sin(g.angle), -math.Cos(g.angle)
+		angle := g.angle
+		if math.IsInf(angle, 0) || math.IsNaN(angle) {
+			// An angle too large for a float64 ("1e400deg") has no
+			// direction: use the default one, to bottom.
+			logging.Warnf(logger, "Infinite gradient angle, using the default instead")
+			angle = math.Pi
+		}
+		dx, dy = math.Sin(angle), -math.Cos(angle)
 	}
 	dx, dy = roundTo9(dx), roundTo9(dy)
 
@@ -92,7 +105,10 @@ func (g *LinearGradient) layout(logger *slog.Logger, width, height float64) grad
 
 	if g.repeating {
 		// CSS Images 3 §3.6: an empty range paints the average color.
-		if first == last || vectorLength/(last-first) > maxRepeats {
+		// The stops are repeated from wherever they are to both ends of
+		// the vector, which they may be far from.
+		periods := 1 + (math.Max(last, vectorLength)-math.Min(first, 0))/(last-first)
+		if first == last || !(float64(len(positions))*periods <= maxRepeatedStops) {
 			return solidLayout(gradientAverageColor(colors, positions))
 		}
 		colors, positions, hints, first, last = repeatLinear(colors, positions, hints, first, last, vectorLength)
