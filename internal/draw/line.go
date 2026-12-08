@@ -17,6 +17,12 @@ func drawLine(s *stream.Stream, x1, y1, x2, y2, thickness float64, style props.K
 	if !vertical && y1 != y2 {
 		return
 	}
+	// A negative width, or dashes without a length, are invalid in a PDF
+	// (ISO 32000-2 §8.4.3.2 and §8.4.3.6). A line of width zero is the
+	// thinnest the reader can draw, but one of dashes of zero has no dashes.
+	if !(thickness >= 0) || !finite(x1, y1, x2, y2, thickness) || thickness == 0 && (style == "dashed" || style == "dotted") {
+		return
+	}
 	// shifted draws the segment moved by d across its direction.
 	shifted := func(d float64) {
 		if vertical {
