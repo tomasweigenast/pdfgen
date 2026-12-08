@@ -2,6 +2,7 @@ package metadata
 
 import (
 	"fmt"
+	"log/slog"
 	"regexp"
 	"strconv"
 	"strings"
@@ -21,7 +22,7 @@ func producer() string { return "pdfgen " + Version }
 // SetInfo fills the document information dictionary info from the metadata
 // of the source document, and the language of the catalog. A nil m only sets
 // the producer.
-func SetInfo(info, catalog *writer.Dict, m *html.Metadata) {
+func SetInfo(logger *slog.Logger, info, catalog *writer.Dict, m *html.Metadata) {
 	info.Set("Producer", writer.Text(producer()))
 	if m == nil {
 		return
@@ -41,10 +42,10 @@ func SetInfo(info, catalog *writer.Dict, m *html.Metadata) {
 	if m.Generator != nil && *m.Generator != "" {
 		info.Set("Creator", writer.Text(*m.Generator))
 	}
-	if date, ok := w3cDateToPDF(m.Created, "created"); ok {
+	if date, ok := w3cDateToPDF(logger, m.Created, "created"); ok {
 		info.Set("CreationDate", writer.Text(date))
 	}
-	if date, ok := w3cDateToPDF(m.Modified, "modified"); ok {
+	if date, ok := w3cDateToPDF(logger, m.Modified, "modified"); ok {
 		info.Set("ModDate", writer.Text(date))
 	}
 	if m.Lang != nil && *m.Lang != "" {
@@ -66,13 +67,13 @@ var w3cDate = regexp.MustCompile(`^[ \t\n\f\r]*` +
 // §7.9.4): D:YYYYMMDDHHmmSSZ or D:YYYYMMDDHHmmSS+HH'mm. The seconds that a
 // date-time may omit are filled in, so that "2011-04-21T23:00Z" becomes
 // "D:20110421230000Z"; a date has no time zone. ok is false, after a warning, for an invalid date; nil is not an error.
-func w3cDateToPDF(s *string, attr string) (date string, ok bool) {
+func w3cDateToPDF(logger *slog.Logger, s *string, attr string) (date string, ok bool) {
 	if s == nil {
 		return "", false
 	}
 	match := w3cDate.FindStringSubmatch(*s)
 	if match == nil {
-		logging.Warnf("Invalid %s date: %q", attr, *s)
+		logging.Warnf(logger, "Invalid %s date: %q", attr, *s)
 		return "", false
 	}
 	group := func(name string) string { return match[w3cDate.SubexpIndex(name)] }

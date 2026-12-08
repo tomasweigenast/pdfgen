@@ -2,6 +2,7 @@ package stream_test
 
 import (
 	"fmt"
+	"log/slog"
 	"runtime"
 	"sync"
 	"testing"
@@ -23,7 +24,7 @@ type gauge struct {
 	prepared  int
 }
 
-func (i *preparedImage) Prepare(float64) error {
+func (i *preparedImage) Prepare(*slog.Logger, float64) error {
 	g := i.gauge
 	g.mu.Lock()
 	g.now++

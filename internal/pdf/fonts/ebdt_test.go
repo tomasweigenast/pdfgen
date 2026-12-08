@@ -33,7 +33,7 @@ func testBitmapTables(t testing.TB) (eblc, ebdt []byte) {
 
 func TestBitmapStrikeOfTheTestFont(t *testing.T) {
 	eblc, ebdt := testBitmapTables(t)
-	strike, err := parseBitmapStrike(eblc, ebdt, "test")
+	strike, err := parseBitmapStrike(nil, eblc, ebdt, "test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +89,7 @@ func TestBitmapTablesWithHugeCountsAreBounded(t *testing.T) {
 
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
-	strike, err := parseBitmapStrike(eblc, ebdt, "test")
+	strike, err := parseBitmapStrike(nil, eblc, ebdt, "test")
 	runtime.ReadMemStats(&after)
 	if err != nil {
 		t.Fatal(err)
@@ -108,7 +108,7 @@ func FuzzBitmapTables(f *testing.F) {
 	eblc, ebdt := testBitmapTables(f)
 	f.Add(eblc, ebdt)
 	f.Fuzz(func(t *testing.T, eblc, ebdt []byte) {
-		strike, err := parseBitmapStrike(eblc, ebdt, "fuzz")
+		strike, err := parseBitmapStrike(nil, eblc, ebdt, "fuzz")
 		if err != nil {
 			return
 		}

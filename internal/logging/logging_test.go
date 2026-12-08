@@ -8,8 +8,8 @@ import (
 
 func TestCaptureRecordsWarningsAndRestores(t *testing.T) {
 	c := StartCapture()
-	Warnf("ignored %s", "declaration")
-	Errorf("failed: %d", 3)
+	Warnf(nil, "ignored %s", "declaration")
+	Errorf(nil, "failed: %d", 3)
 	Logger.Info("note")
 	Logger.Debug("dropped")
 	Progressf("step %d", 1)
@@ -28,7 +28,7 @@ func TestCaptureRecordsWarningsAndRestores(t *testing.T) {
 	}
 
 	// Entries logged after Close must not reach the capture.
-	Warnf("after close")
+	Warnf(nil, "after close")
 	if n := len(c.Records()); n != 3 {
 		t.Errorf("records after close = %d, want 3", n)
 	}
@@ -45,8 +45,8 @@ func TestCaptureSeesDerivedLoggers(t *testing.T) {
 
 func TestCaptureLevelCollectsDebugEntries(t *testing.T) {
 	c := StartCaptureLevel(slog.LevelDebug)
-	Debugf("details %d", 1)
-	Warnf("careful")
+	Debugf(nil, "details %d", 1)
+	Warnf(nil, "careful")
 	c.Close()
 
 	want := []string{"DEBUG: details 1", "WARNING: careful"}
@@ -55,9 +55,29 @@ func TestCaptureLevelCollectsDebugEntries(t *testing.T) {
 	}
 
 	c = StartCapture()
-	Debugf("dropped")
+	Debugf(nil, "dropped")
 	c.Close()
 	if got := c.Messages(); len(got) != 0 {
 		t.Errorf("default capture kept debug entries: %q", got)
+	}
+}
+
+func TestWarnfWritesOnTheGivenLoggerOnly(t *testing.T) {
+	c := StartCapture()
+	defer c.Close()
+	own := &Capture{level: slog.LevelDebug}
+	l := slog.New(&captureHandler{c: own})
+	Warnf(l, "own %d", 1)
+	Errorf(l, "own %d", 2)
+	Debugf(l, "own %d", 3)
+	if got := c.Messages(); len(got) != 0 {
+		t.Errorf("Logger received %q", got)
+	}
+	want := []string{"WARNING: own 1", "ERROR: own 2", "DEBUG: own 3"}
+	if got := own.Lines(); !slices.Equal(got, want) {
+		t.Errorf("Lines() = %q, want %q", got, want)
+	}
+	if Or(nil) != Logger || Or(l) != l {
+		t.Error("Or does not fall back to Logger only for nil")
 	}
 }

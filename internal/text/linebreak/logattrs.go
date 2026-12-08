@@ -5,6 +5,8 @@ import (
 
 	"github.com/go-text/typesetting/language"
 	"github.com/go-text/typesetting/segmenter"
+
+	"github.com/tomasweigenast/pdfgen/internal/text/wordbreak"
 )
 
 // logAttr describes the position before a character: index i is between
@@ -62,6 +64,7 @@ func computeLogAttrs(text []rune) []logAttr {
 	}
 	initial := wordBoundaries(text, attrs)
 	wordStartsAndEnds(text, attrs)
+	dictionaryBreaks(text, attrs)
 	hyphenInsertions(text, attrs, initial)
 
 	// UAX #14 LB2 and LB3, UAX #29 GB1, GB2, WB1 and WB2.
@@ -73,6 +76,23 @@ func computeLogAttrs(text []rune) []logAttr {
 	attrs[0].charBreak, attrs[n].charBreak = true, true
 	attrs[0].wordBoundary, attrs[n].wordBoundary = true, true
 	return attrs
+}
+
+// dictionaryBreaks adds the line breaks and word boundaries that UAX #14
+// leaves to a dictionary in Thai, Lao, Khmer and Burmese text (class SA),
+// when a dictionary for the script has been registered with the wordbreak
+// package. Each word of those scripts ends where the next one starts, so
+// the position is both.
+func dictionaryBreaks(text []rune, attrs []logAttr) {
+	if !wordbreak.Enabled() {
+		return
+	}
+	for _, i := range wordbreak.Breaks(text) {
+		attrs[i].lineBreak = true
+		attrs[i].wordBoundary = true
+		attrs[i].wordStart = true
+		attrs[i].wordEnd = true
+	}
 }
 
 // commonClasses caches the classification of the characters most text is

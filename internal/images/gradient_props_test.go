@@ -41,7 +41,7 @@ func TestLinearGradientBuiltFromStops(t *testing.T) {
 		DirectionType: "angle",
 		Angle:         math.Pi / 2,
 	}, syntax.Color{})
-	got := g.layout(100, 50)
+	got := g.layout(nil, 100, 50)
 	if got.kind != gradientLinear || !approxSlice(got.points, []float64{0, 25, 20, 25}) {
 		t.Errorf("layout = %v %v, want the first 20px of the box width", got.kind, got.points)
 	}
@@ -52,7 +52,7 @@ func TestCurrentColorStopsTakeTheGivenColor(t *testing.T) {
 		Gradient:      props.Gradient{ColorStops: []props.ColorStop{{Color: props.Color{Color: syntax.Color{Space: syntax.CurrentColor, Alpha: 1}}}}},
 		DirectionType: "angle",
 	}, lime)
-	got := g.layout(10, 10)
+	got := g.layout(nil, 10, 10)
 	if got.kind != gradientSolid || !colorsNear(got.colors[0], lime) {
 		t.Errorf("layout = %v %v, want a solid lime", got.kind, got.colors)
 	}

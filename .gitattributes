@@ -1,3 +1,4 @@
 *.pdf binary
 # Expected documents are compared byte for byte.
 internal/text/fonts/testdata/colr/*.svg -text
+*.dict.gz binary

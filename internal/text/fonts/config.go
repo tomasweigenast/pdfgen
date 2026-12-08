@@ -6,6 +6,7 @@ import (
 	"crypto/md5"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -58,6 +59,10 @@ type FontConfiguration struct {
 	use   sync.Mutex
 	order uint64
 
+	// log receives the messages of the rendering or writing using the
+	// configuration; nil means logging.Logger.
+	log atomic.Pointer[slog.Logger]
+
 	systemOnce sync.Once
 	fontMap    *fontscan.FontMap
 	footprints []fontscan.Footprint
@@ -72,6 +77,14 @@ type FontConfiguration struct {
 	// files holds the data of the installed font files read, which the
 	// faces of a collection share.
 	files map[string][]byte
+	// fallbacks keeps the installed faces tried for characters that the
+	// requested families lack (see fallbackCandidates).
+	fallbacks map[fallbackKey][]int
+	// generics keeps the installed family each generic family stands for.
+	generics map[string]string
+	// closest keeps the face closestFace picked, by family and aspect:
+	// resolve asks for it for every character it has not seen yet.
+	closest map[closestKey]int
 
 	// metrics and ratios keep the measures of Strut and CharacterRatio.
 	metrics map[string]Metrics
@@ -95,6 +108,9 @@ func NewFontConfiguration(opts ...Option) *FontConfiguration {
 		instances: map[string]*Face{},
 		resolved:  map[resolveKey]map[rune]*Face{},
 		files:     map[string][]byte{},
+		fallbacks: map[fallbackKey][]int{},
+		generics:  map[string]string{},
+		closest:   map[closestKey]int{},
 		metrics:   map[string]Metrics{},
 		ratios:    map[string]float64{},
 		order:     configurations.Add(1),
@@ -136,10 +152,10 @@ func LockAll(fcs []*FontConfiguration) (unlock func()) {
 	}
 }
 
-type debugLogger struct{}
+type debugLogger struct{ l *slog.Logger }
 
-func (debugLogger) Printf(format string, args ...any) {
-	logging.Logger.Debug(fmt.Sprintf(format, args...))
+func (d debugLogger) Printf(format string, args ...any) {
+	logging.Debugf(d.l, format, args...)
 }
 
 // system indexes the installed fonts once. It returns nil when there are
@@ -156,20 +172,29 @@ func (fc *FontConfiguration) system() *fontscan.FontMap {
 				dir = filepath.Join(base, "pdfgen")
 			}
 		}
-		fm := fontscan.NewFontMap(debugLogger{})
+		fm := fontscan.NewFontMap(debugLogger{fc.logger()})
 		if err := fm.UseSystemFonts(dir); err != nil {
-			logging.Warnf("No system fonts available: %v", err)
+			logging.Warnf(fc.logger(), "No system fonts available: %v", err)
 			return
 		}
-		fp, err := fontscan.SystemFonts(debugLogger{}, dir)
+		fp, err := fontscan.SystemFonts(debugLogger{fc.logger()}, dir)
 		if err != nil {
-			logging.Warnf("No system fonts available: %v", err)
+			logging.Warnf(fc.logger(), "No system fonts available: %v", err)
 			return
 		}
 		fc.fontMap, fc.footprints = fm, fp
 	})
 	return fc.fontMap
 }
+
+// SetLogger sends the messages of the configuration to l, or to
+// logging.Logger when l is nil. Each rendering and writing sets the logger
+// of its options before using the configuration, which they never share
+// with another one running at the same time.
+func (fc *FontConfiguration) SetLogger(l *slog.Logger) { fc.log.Store(l) }
+
+// logger returns the logger set with SetLogger.
+func (fc *FontConfiguration) logger() *slog.Logger { return fc.log.Load() }
 
 // AddFontFace registers the font of an @font-face rule. The sources are tried
 // in order and the first one that loads is used. It returns an error wrapping
@@ -185,12 +210,12 @@ func (fc *FontConfiguration) AddFontFace(rule FontFaceRule, fetch Fetcher) error
 		}
 		data, err := fc.load(src, fetch)
 		if err != nil {
-			logging.Logger.Debug("Failed to load font", "source", src.Value, "error", err)
+			logging.Or(fc.logger()).Debug("Failed to load font", "source", src.Value, "error", err)
 			continue
 		}
 		face, err := NewFace(data, 0)
 		if err != nil {
-			logging.Logger.Debug("Failed to load font", "source", src.Value, "error", err)
+			logging.Or(fc.logger()).Debug("Failed to load font", "source", src.Value, "error", err)
 			continue
 		}
 		fc.register(face, rule)
@@ -336,7 +361,7 @@ func (fc *FontConfiguration) instance(base *Face, d Description) *Face {
 	if !base.IsVariable() {
 		return base
 	}
-	vars := base.VariationsFor(d.weight(), d.Size, d.Variations)
+	vars := base.VariationsFor(d.weight(), d.Style, d.Size, d.Variations)
 	key := base.ID + variationsKey(vars)
 	if inst, ok := fc.instances[key]; ok {
 		return inst
@@ -393,35 +418,55 @@ var genericFamilies = map[string]bool{
 	"fantasy": true, "system-ui": true,
 }
 
-// systemFace returns the installed font of a family that best matches the
-// description. A named family must match exactly, while a generic family
-// stands for whatever the system maps it to.
+// systemFace returns the installed face of a family that best matches the
+// description, when it has a glyph for r. A named family must match
+// exactly, while a generic family stands for the first of its substitutes
+// that is installed, or failing that whatever the system maps it to.
 func (fc *FontConfiguration) systemFace(family string, d Description, r rune) *Face {
 	fm := fc.system()
 	if fm == nil {
 		return nil
 	}
-	fm.SetQuery(fontscan.Query{Families: []string{family}, Aspect: d.aspect()})
-	fm.SetScript(language.LookupScript(r))
-	gt := fm.ResolveFace(r)
-	if gt == nil {
+	if genericFamilies[strings.ToLower(family)] {
+		concrete := fc.genericFamily(family)
+		if concrete == "" {
+			fm.SetQuery(fontscan.Query{Families: []string{family}, Aspect: d.aspect()})
+			fm.SetScript(language.LookupScript(r))
+			if gt := fm.ResolveFace(r); gt != nil {
+				return fc.wrapSystem(fm, gt)
+			}
+			return nil
+		}
+		family = concrete
+	}
+	// The face is picked from the index rather than resolved by the font
+	// map, which loads a fallback font of its own for a character the
+	// family lacks.
+	i := fc.closestFace(font.NormalizeFamily(family), d)
+	if i < 0 || !fc.footprints[i].Runes.Contains(r) {
 		return nil
 	}
-	if name, _ := fm.FontMetadata(gt.Font); !genericFamilies[strings.ToLower(family)] && name != font.NormalizeFamily(family) {
-		return nil
-	}
-	return fc.wrapSystem(fm, gt)
+	return fc.systemAt(fc.footprints[i].Location)
 }
 
-// fallback searches the installed fonts for any face with a glyph for r,
-// starting from the families of the description.
+// fallback searches the installed fonts for any face with a glyph for r:
+// first the substitutes of the families of the description, ranked as
+// fontconfig ranks them, then the fonts fontscan finds for the script of r.
+// Only the face chosen is loaded.
 func (fc *FontConfiguration) fallback(d Description, lang string, r rune) *Face {
 	fm := fc.system()
 	if fm == nil {
 		return nil
 	}
-	fm.SetQuery(fontscan.Query{Families: d.Families, Aspect: d.aspect()})
 	script := language.LookupScript(r)
+	for _, i := range fc.fallbackCandidates(d, fallbackLanguage(lang, script)) {
+		if fp := &fc.footprints[i]; fp.Runes.Contains(r) {
+			if face := fc.systemAt(fp.Location); face != nil && face.HasGlyph(r) {
+				return face
+			}
+		}
+	}
+	fm.SetQuery(fontscan.Query{Families: d.Families, Aspect: d.aspect()})
 	fm.SetScript(script)
 	gt := fm.ResolveFace(r)
 	if gt != nil && lang != "" && script == language.Han {
@@ -449,14 +494,21 @@ func (fc *FontConfiguration) wrapSystem(fm *fontscan.FontMap, gt *font.Face) *Fa
 	return face
 }
 
-func (fc *FontConfiguration) openSystem(loc fontscan.Location, gt *font.Face) *Face {
-	data, ok := fc.files[loc.File]
-	var err error
-	if !ok {
-		if data, err = os.ReadFile(loc.File); err == nil {
-			fc.files[loc.File] = data
-		}
+// fileData returns the content of an installed font file, read once.
+func (fc *FontConfiguration) fileData(path string) ([]byte, error) {
+	if data, ok := fc.files[path]; ok {
+		return data, nil
 	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	fc.files[path] = data
+	return data, nil
+}
+
+func (fc *FontConfiguration) openSystem(loc fontscan.Location, gt *font.Face) *Face {
+	data, err := fc.fileData(loc.File)
 	if err == nil {
 		var loaders []*opentype.Loader
 		if loaders, err = opentype.NewLoaders(bytes.NewReader(data)); err == nil && int(loc.Index) < len(loaders) {
@@ -465,6 +517,6 @@ func (fc *FontConfiguration) openSystem(loc fontscan.Location, gt *font.Face) *F
 			return face
 		}
 	}
-	logging.Warnf("Cannot read font file %q: %v", loc.File, err)
+	logging.Warnf(fc.logger(), "Cannot read font file %q: %v", loc.File, err)
 	return &Face{ID: loc.File, GoText: gt, Family: gt.Describe().Family}
 }

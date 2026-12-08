@@ -1,6 +1,7 @@
 package anchors
 
 import (
+	"log/slog"
 	"sort"
 
 	"github.com/tomasweigenast/pdfgen/internal/logging"
@@ -25,7 +26,7 @@ type Resolved struct {
 // anchors it defines. Internal links to a missing anchor are dropped with an
 // error. When several anchors share a name the first one in document order
 // is the destination.
-func ResolveLinks(pages []*Data) []Resolved {
+func ResolveLinks(logger *slog.Logger, pages []*Data) []Resolved {
 	known := map[string]bool{}
 	out := make([]Resolved, len(pages))
 	for i, page := range pages {
@@ -46,7 +47,7 @@ func ResolveLinks(pages []*Data) []Resolved {
 	for i, page := range pages {
 		for _, link := range page.Links {
 			if link.Kind == urls.LinkInternal && !known[link.Target] {
-				logging.Errorf("No anchor #%s for internal URI reference", link.Target)
+				logging.Errorf(logger, "No anchor #%s for internal URI reference", link.Target)
 				continue
 			}
 			out[i].Links = append(out[i].Links, link)

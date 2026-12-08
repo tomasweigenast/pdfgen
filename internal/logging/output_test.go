@@ -22,10 +22,10 @@ func TestSetOutputFiltersByLevel(t *testing.T) {
 			var buf bytes.Buffer
 			restore := SetOutput(&buf, tt.level)
 			Logger.Info("note")
-			Warnf("careful")
-			Errorf("broken")
+			Warnf(nil, "careful")
+			Errorf(nil, "broken")
 			restore()
-			Warnf("after restore")
+			Warnf(nil, "after restore")
 			if got := buf.String(); got != tt.want {
 				t.Errorf("output = %q, want %q", got, tt.want)
 			}

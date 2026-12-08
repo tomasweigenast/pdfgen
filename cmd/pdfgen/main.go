@@ -29,6 +29,9 @@ import (
 	"time"
 
 	"github.com/tomasweigenast/pdfgen"
+	// The command renders any document, so it carries the word lists that
+	// break Thai, Lao, Khmer and Burmese text between words.
+	_ "github.com/tomasweigenast/pdfgen/seadict"
 )
 
 // commit is set by the release build.

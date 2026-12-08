@@ -40,7 +40,8 @@
 // Stylesheets, images and fonts are fetched by a [Fetcher]: a
 // [DefaultFetcher] reads file:, http:, https: and data: URLs, and an
 // application can provide its own with [WithFetcher]. Resources that cannot
-// be loaded, like invalid CSS, are reported through the logging output and
+// be loaded, like invalid CSS, are reported through the logger of the
+// rendering, [Options.Logger], or the one set with [SetLogger], and
 // skipped; only fatal errors, such as a [FatalError] returned by a fetcher,
 // make the rendering fail.
 //

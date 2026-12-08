@@ -185,9 +185,9 @@ func TestParseURL(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, ok := ParseURL(tt.in, tt.base, tt.allowRelative)
+			got, ok := ParseURL(nil, tt.in, tt.base, tt.allowRelative)
 			if got != tt.want || ok != tt.ok {
-				t.Errorf("ParseURL(%q) = %q, %v; want %q, %v", tt.in, got, ok, tt.want, tt.ok)
+				t.Errorf("ParseURL(nil, %q) = %q, %v; want %q, %v", tt.in, got, ok, tt.want, tt.ok)
 			}
 		})
 	}
@@ -195,7 +195,7 @@ func TestParseURL(t *testing.T) {
 
 func TestParseURLRelativeWithoutBaseIsReported(t *testing.T) {
 	logs := testutil.CaptureLogs(t)
-	if got, ok := ParseURL("img.png", "", false); ok || got != "" {
+	if got, ok := ParseURL(nil, "img.png", "", false); ok || got != "" {
 		t.Errorf("got %q, %v", got, ok)
 	}
 	lines := logs.Lines()

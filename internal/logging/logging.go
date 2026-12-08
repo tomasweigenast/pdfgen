@@ -19,24 +19,39 @@ var (
 	Progress = slog.New(newSwitch(slog.NewTextHandler(io.Discard, nil)))
 )
 
-// Warnf logs a formatted warning on Logger.
-func Warnf(format string, args ...any) {
-	if Logger.Enabled(context.Background(), slog.LevelWarn) {
-		Logger.Warn(fmt.Sprintf(format, args...))
+// Or returns l, or Logger when l is nil. Each rendering carries the logger
+// given in its options, nil when it uses Logger.
+func Or(l *slog.Logger) *slog.Logger {
+	if l == nil {
+		return Logger
+	}
+	return l
+}
+
+// Warnf logs a formatted warning on l, or on Logger when l is nil.
+func Warnf(l *slog.Logger, format string, args ...any) {
+	l = Or(l)
+	if l.Enabled(context.Background(), slog.LevelWarn) {
+		l.Warn(fmt.Sprintf(format, args...))
 	}
 }
 
-// Debugf logs a formatted message on Logger at debug level. It is dropped
-// unless the handler accepts debug entries, as when a test captures them.
-func Debugf(format string, args ...any) {
-	if Logger.Enabled(context.Background(), slog.LevelDebug) {
-		Logger.Debug(fmt.Sprintf(format, args...))
+// Debugf logs a formatted message at debug level on l, or on Logger when l
+// is nil. It is dropped unless the handler accepts debug entries, as when a
+// test captures them.
+func Debugf(l *slog.Logger, format string, args ...any) {
+	l = Or(l)
+	if l.Enabled(context.Background(), slog.LevelDebug) {
+		l.Debug(fmt.Sprintf(format, args...))
 	}
 }
 
-// Errorf logs a formatted error on Logger.
-func Errorf(format string, args ...any) {
-	Logger.Error(fmt.Sprintf(format, args...))
+// Errorf logs a formatted error on l, or on Logger when l is nil.
+func Errorf(l *slog.Logger, format string, args ...any) {
+	l = Or(l)
+	if l.Enabled(context.Background(), slog.LevelError) {
+		l.Error(fmt.Sprintf(format, args...))
+	}
 }
 
 // Progressf logs a formatted rendering step on Progress.

@@ -2,6 +2,7 @@ package validation
 
 import (
 	"fmt"
+	"log/slog"
 	"strings"
 
 	"github.com/tomasweigenast/pdfgen/internal/css/props"
@@ -15,7 +16,7 @@ import (
 // ones that are also accepted without it. An empty prefix disables them.
 var VendorPrefix = "-pdfgen-"
 
-func warnf(format string, args ...any) { logging.Warnf(format, args...) }
+func warnf(l *slog.Logger, format string, args ...any) { logging.Warnf(l, format, args...) }
 
 // notPrintMedia lists the properties that do not apply to paged media.
 var notPrintMedia = setOf(
@@ -97,8 +98,8 @@ func isNesting(n syntax.Node) bool { return syntax.IsLiteral(n, nestingSelector.
 // PreprocessDeclarations expands the shorthands of declarations, drops the
 // unsupported properties and the invalid values, and logs a warning for each
 // declaration that is ignored. Nested rules are ignored.
-func PreprocessDeclarations(baseURL string, declarations []syntax.Node) []Declaration {
-	out, _ := preprocess(baseURL, declarations, nil, false)
+func PreprocessDeclarations(logger *slog.Logger, baseURL string, declarations []syntax.Node) []Declaration {
+	out, _ := preprocess(logger, baseURL, declarations, nil, false)
 	return out
 }
 
@@ -107,11 +108,11 @@ func PreprocessDeclarations(baseURL string, declarations []syntax.Node) []Declar
 // declaration carries the selectors of its rule, and the declarations of
 // nested rules are included with their own selectors (CSS Nesting 1). An
 // error is returned if a selector cannot be compiled.
-func PreprocessRuleDeclarations(baseURL string, declarations, prelude []syntax.Node) ([]Declaration, error) {
-	return preprocess(baseURL, declarations, prelude, true)
+func PreprocessRuleDeclarations(logger *slog.Logger, baseURL string, declarations, prelude []syntax.Node) ([]Declaration, error) {
+	return preprocess(logger, baseURL, declarations, prelude, true)
 }
 
-func preprocess(baseURL string, declarations, prelude []syntax.Node, hasPrelude bool) ([]Declaration, error) {
+func preprocess(logger *slog.Logger, baseURL string, declarations, prelude []syntax.Node, hasPrelude bool) ([]Declaration, error) {
 	var selectors []selector.Selector
 	if hasPrelude {
 		original := prelude
@@ -142,7 +143,7 @@ func preprocess(baseURL string, declarations, prelude []syntax.Node, hasPrelude 
 	for _, node := range declarations {
 		if e, ok := node.(*syntax.ParseError); ok {
 			line, column := e.Pos()
-			warnf("Error: %s at %d:%d.", e.Message, line, column)
+			warnf(logger, "Error: %s at %d:%d.", e.Message, line, column)
 		}
 
 		if rule, ok := node.(*syntax.QualifiedRule); ok {
@@ -153,7 +154,7 @@ func preprocess(baseURL string, declarations, prelude []syntax.Node, hasPrelude 
 			if err != nil {
 				return nil, err
 			}
-			more, err := preprocess(baseURL, syntax.ParseBlocksContents(rule.Content, false, false), nested, true)
+			more, err := preprocess(logger, baseURL, syntax.ParseBlocksContents(rule.Content, false, false), nested, true)
 			if err != nil {
 				return nil, err
 			}
@@ -165,7 +166,7 @@ func preprocess(baseURL string, declarations, prelude []syntax.Node, hasPrelude 
 		if !ok {
 			continue
 		}
-		out = append(out, preprocessDeclaration(baseURL, declaration, selectors)...)
+		out = append(out, preprocessDeclaration(logger, baseURL, declaration, selectors)...)
 	}
 	return out, nil
 }
@@ -210,7 +211,7 @@ func nestedPrelude(rule *syntax.QualifiedRule, parent []syntax.Node) ([]syntax.N
 	return prelude[:len(prelude)-1], nil
 }
 
-func preprocessDeclaration(baseURL string, declaration *syntax.Declaration, selectors []selector.Selector) []Declaration {
+func preprocessDeclaration(logger *slog.Logger, baseURL string, declaration *syntax.Declaration, selectors []selector.Selector) []Declaration {
 	name := declaration.LowerName
 	if isCustomProperty(declaration.Name) {
 		name = declaration.Name
@@ -220,9 +221,9 @@ func preprocessDeclaration(baseURL string, declaration *syntax.Declaration, sele
 	ignore := func(level, reason string) {
 		msg := fmt.Sprintf("Ignored `%s:%s` at %d:%d, %s.", declaration.Name, syntax.Serialize(declaration.Value), line, column, reason)
 		if level == "debug" {
-			logging.Debugf("%s", msg)
+			logging.Debugf(logger, "%s", msg)
 		} else {
-			logging.Warnf("%s", msg)
+			logging.Warnf(logger, "%s", msg)
 		}
 	}
 
@@ -237,11 +238,11 @@ func preprocessDeclaration(baseURL string, declaration *syntax.Declaration, sele
 		case proprietary[unprefixed]:
 			name = unprefixed
 		case unstable[unprefixed]:
-			warnf("Deprecated `%s:%s` at %d:%d, prefixes on unstable attributes are deprecated, use '%s' instead.",
+			warnf(logger, "Deprecated `%s:%s` at %d:%d, prefixes on unstable attributes are deprecated, use '%s' instead.",
 				declaration.Name, syntax.Serialize(declaration.Value), line, column, unprefixed)
 			name = unprefixed
 		default:
-			warnf("Ignored `%s:%s` at %d:%d, prefix on this attribute is not supported, use '%s' instead.",
+			warnf(logger, "Ignored `%s:%s` at %d:%d, prefix on this attribute is not supported, use '%s' instead.",
 				declaration.Name, syntax.Serialize(declaration.Value), line, column, unprefixed)
 			return nil
 		}

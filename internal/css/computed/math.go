@@ -78,7 +78,7 @@ func (s *Style) resolveMath(id props.PropID, value props.Value) (props.Value, bo
 	}
 
 	line, column := last.Pos()
-	logging.Warnf("Invalid math function at %d:%d: %s", line, column, last.Serialize())
+	logging.Warnf(s.Logger(), "Invalid math function at %d:%d: %s", line, column, last.Serialize())
 	if id.Inherited() && s.parent != nil {
 		v := s.parent.Get(id)
 		s.store(id, v)

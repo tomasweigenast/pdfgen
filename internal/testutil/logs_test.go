@@ -9,7 +9,7 @@ import (
 
 func TestCaptureLogsCollectsLoggerOutput(t *testing.T) {
 	logs := CaptureLogs(t)
-	logging.Warnf("Ignored `%s`", "color: nope")
+	logging.Warnf(nil, "Ignored `%s`", "color: nope")
 	if got, want := logs.Lines(), []string{"WARNING: Ignored `color: nope`"}; !slices.Equal(got, want) {
 		t.Errorf("Lines() = %q, want %q", got, want)
 	}
@@ -26,7 +26,7 @@ func TestAssertNoLogsFailsOnWarning(t *testing.T) {
 		// The inner test failing is the behaviour under test; report it
 		// through a recorder rather than failing the outer run.
 		AssertNoLogs(&failRecorder{TB: inner, failed: &failed})
-		logging.Warnf("boom")
+		logging.Warnf(nil, "boom")
 	})
 	if !failed {
 		t.Error("AssertNoLogs did not fail after a warning")

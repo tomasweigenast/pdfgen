@@ -45,7 +45,7 @@ type embedded struct {
 func embed(t testing.TB, r *Raster, interpolate bool, ratio float64) embedded {
 	t.Helper()
 	pdf := writer.New()
-	ref, err := r.Embed(pdf, interpolate, ratio)
+	ref, err := r.Embed(nil, pdf, interpolate, ratio)
 	if err != nil {
 		t.Fatal(err)
 	}

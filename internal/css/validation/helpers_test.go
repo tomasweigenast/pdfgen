@@ -26,7 +26,7 @@ func getValueLevel(t *testing.T, css, wantLog string, level slog.Level) props.Va
 	t.Helper()
 	declarations := syntax.ParseBlocksContents(css, false, false)
 	capture := logging.StartCaptureLevel(level)
-	result := PreprocessDeclarations(testBaseURL, declarations)
+	result := PreprocessDeclarations(nil, testBaseURL, declarations)
 	capture.Close()
 	logs := capture.Lines()
 
@@ -72,7 +72,7 @@ func assertValue(t *testing.T, css string, want props.Value) {
 func expandToMap(t *testing.T, css string) map[string]props.Value {
 	t.Helper()
 	capture := logging.StartCapture()
-	result := PreprocessDeclarations(testBaseURL, syntax.ParseBlocksContents(css, false, false))
+	result := PreprocessDeclarations(nil, testBaseURL, syntax.ParseBlocksContents(css, false, false))
 	capture.Close()
 	if logs := capture.Lines(); len(logs) != 0 {
 		t.Fatalf("%q: unexpected logs %q", css, logs)

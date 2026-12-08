@@ -3,6 +3,7 @@ package pdf
 import (
 	"fmt"
 	"io"
+	"log/slog"
 	"math"
 	"slices"
 	"time"
@@ -74,6 +75,9 @@ type Options struct {
 	// Now returns the current time, used by the variants that date the
 	// file; nil means time.Now.
 	Now func() time.Time
+	// Logger receives the warnings and errors of the writing; nil means
+	// logging.Logger.
+	Logger *slog.Logger
 }
 
 // Attachment is a file to embed in the PDF file.
@@ -123,8 +127,15 @@ func Generate(doc *Document, w io.Writer, opts Options) error {
 	xmp := append(slices.Clone(opts.XMP), files...)
 
 	file := writer.New()
-	unlock := textfonts.LockAll(doc.fontConfigurations())
+	fcs := doc.fontConfigurations()
+	unlock := textfonts.LockAll(fcs)
+	for _, fc := range fcs {
+		fc.SetLogger(opts.Logger)
+	}
 	err = paintDocument(file, doc, scale, compress, opts, variant, xmp)
+	for _, fc := range fcs {
+		fc.SetLogger(nil)
+	}
 	unlock()
 	if err != nil {
 		return err
@@ -170,7 +181,10 @@ func paintDocument(file *writer.PDF, doc *Document, scale float64, compress bool
 	}
 	resourcesRef := file.Reserve()
 	res := stream.NewResources(spaces.dict)
+	res.Logger = opts.Logger
 	res.Fonts = fonts.NewRegistry(opts.FullFonts)
+	res.Fonts.Logger = opts.Logger
+	res.NoInterpolation = variant != nil && variant.NoInterpolation
 	// Form fields can show any glyph of their fonts, which are embedded
 	// whole from their first use, even by the text of an earlier page.
 	for _, page := range doc.Pages {
@@ -183,12 +197,12 @@ func paintDocument(file *writer.PDF, doc *Document, scale float64, compress bool
 	for i, page := range doc.Pages {
 		data[i] = &page.Data
 	}
-	resolved := anchors.ResolveLinks(data)
+	resolved := anchors.ResolveLinks(opts.Logger, data)
 
 	var destinations []anchors.NamedDestination
 	var tagged []tags.Page
 	var pages []variants.Page
-	linkedFiles := &anchors.LinkedFiles{}
+	linkedFiles := &anchors.LinkedFiles{Logger: opts.Logger}
 	for i, page := range doc.Pages {
 		var marks *stream.Tags
 		var links, widgets anchors.BoxAnnotations
@@ -217,7 +231,7 @@ func paintDocument(file *writer.PDF, doc *Document, scale float64, compress bool
 	}
 	anchors.AddOutlines(file, doc.BookmarkTree(scale, true), file.PageRefs())
 
-	metadata.SetInfo(file.Info(), file.Catalog(), doc.Metadata)
+	metadata.SetInfo(opts.Logger, file.Info(), file.Catalog(), doc.Metadata)
 	if opts.CustomMetadata {
 		metadata.SetCustomInfo(file.Info(), doc.Metadata)
 	}
@@ -245,7 +259,7 @@ func paintDocument(file *writer.PDF, doc *Document, scale float64, compress bool
 	anchors.SetNameTree(file.Catalog(), destinations)
 
 	if opts.Tags {
-		tags.Add(file, tagged, opts.PDFVersion)
+		tags.Add(opts.Logger, file, tagged, opts.PDFVersion)
 	}
 
 	// The output intent is chosen from the color profiles of the document.
@@ -253,6 +267,7 @@ func paintDocument(file *writer.PDF, doc *Document, scale float64, compress bool
 
 	if variant != nil {
 		variant.Apply(file, variants.Context{
+			Logger:      opts.Logger,
 			Metadata:    doc.Metadata,
 			XMP:         xmp,
 			Attachments: attachments,
@@ -283,6 +298,7 @@ func newPage(file *writer.PDF, page *Page, res *stream.Resources, resourcesRef w
 		ColorProfiles: spaces.profileNames(),
 		Compress:      compress,
 		Tags:          marks,
+		Logger:        res.Logger,
 	})
 	// The origin of the page is its top-left corner, with y going down.
 	s.Transform(1, 0, 0, -1, 0, page.Height*scale)

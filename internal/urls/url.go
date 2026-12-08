@@ -3,6 +3,7 @@ package urls
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -278,7 +279,7 @@ func isURISafe(c byte) bool {
 // A relative reference with no base is kept as it is when allowRelative is
 // set, and otherwise reported as an error mentioning context; ok is false
 // then.
-func JoinChecked(base, ref string, allowRelative bool, context string) (uri string, ok bool) {
+func JoinChecked(logger *slog.Logger, base, ref string, allowRelative bool, context string) (uri string, ok bool) {
 	switch {
 	case IsAbsolute(ref):
 		return IRIToURI(ref), true
@@ -287,7 +288,7 @@ func JoinChecked(base, ref string, allowRelative bool, context string) (uri stri
 	case allowRelative:
 		return IRIToURI(ref), true
 	}
-	logging.Errorf("Relative URI reference without a base URI: %s", context)
+	logging.Errorf(logger, "Relative URI reference without a base URI: %s", context)
 	return "", false
 }
 
@@ -427,20 +428,20 @@ func GetURLTuple(url, baseURL string) (link Link, ok bool) {
 // fragment never needs a base URL, and a URL that differs from baseURL only
 // by its fragment is an internal link. The result is nil when the value
 // cannot be resolved.
-func GetLink(url, baseURL string) *Link {
+func GetLink(logger *slog.Logger, url, baseURL string) *Link {
 	if strings.HasPrefix(url, "#") && len(url) > 1 {
 		return &Link{LinkInternal, Unquote(url[1:])}
 	}
-	uri, ok := JoinChecked(baseURL, url, true, url)
+	uri, ok := JoinChecked(logger, baseURL, url, true, url)
 	if !ok || uri == "" {
 		return nil
 	}
 	if baseURL != "" {
 		parsed, err := split(uri)
 		if err != nil {
-			logging.Warnf("Malformed URL: %s", uri)
+			logging.Warnf(logger, "Malformed URL: %s", uri)
 		} else if parsedBase, err := split(baseURL); err != nil {
-			logging.Warnf("Malformed base URL: %s", baseURL)
+			logging.Warnf(logger, "Malformed base URL: %s", baseURL)
 		} else if parsed.fragment != "" && parsed.withoutFragment() == parsedBase.withoutFragment() {
 			return &Link{LinkInternal, Unquote(parsed.fragment)}
 		}

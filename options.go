@@ -3,6 +3,7 @@ package pdfgen
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"regexp"
 	"strings"
@@ -104,6 +105,13 @@ type Options struct {
 	// rules, shared with other renderings. Nil gives the rendering its own.
 	// Render.
 	CounterStyle *CounterStyle
+	// Logger receives the warnings, errors and debugging messages of the
+	// rendering, at the levels that its handler accepts, so that renderings
+	// running at the same time can keep their messages apart. Nil sends them
+	// to the logger set with SetLogger. The document keeps the logger of its
+	// rendering for writing; a Logger given to the writing replaces it.
+	// Render and writing.
+	Logger *slog.Logger
 }
 
 var pdfVersionPattern = regexp.MustCompile(`^[1-9]\.[0-9]$`)

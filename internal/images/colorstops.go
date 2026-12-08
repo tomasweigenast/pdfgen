@@ -1,6 +1,7 @@
 package images
 
 import (
+	"log/slog"
 	"math"
 
 	"github.com/tomasweigenast/pdfgen/internal/css/props"
@@ -15,12 +16,12 @@ const maxHint = 1 << 32
 // resolveLength returns the absolute value of l in px, percentages being
 // relative to ref. It reports false for keywords and for lengths that cannot
 // be resolved at this stage, which gradients treat as missing.
-func resolveLength(l props.Length, ref float64) (float64, bool) {
+func resolveLength(logger *slog.Logger, l props.Length, ref float64) (float64, bool) {
 	if l.IsKeyword() {
 		return 0, false
 	}
 	if l.Calc != nil {
-		logging.Warnf("Unresolved calc() in a gradient, using the default instead")
+		logging.Warnf(logger, "Unresolved calc() in a gradient, using the default instead")
 		return 0, false
 	}
 	switch l.Dimension.Unit {
@@ -29,7 +30,7 @@ func resolveLength(l props.Length, ref float64) (float64, bool) {
 	case "%":
 		return ref * l.Dimension.Value / 100, true
 	}
-	logging.Warnf("Unsupported unit %q in a gradient, using the default instead", l.Dimension.Unit)
+	logging.Warnf(logger, "Unsupported unit %q in a gradient, using the default instead", l.Dimension.Unit)
 	return 0, false
 }
 
@@ -37,20 +38,20 @@ func resolveLength(l props.Length, ref float64) (float64, bool) {
 // of the given length (CSS Images 3 §3.4.3), and turns the hints into the
 // exponents of PDF interpolation functions (ISO 32000-1 §7.10.3). Unset
 // positions are nil. Positions are returned in px.
-func processColorStops(vectorLength float64, positions []*props.Length, hints []props.Length) ([]float64, []float64) {
+func processColorStops(logger *slog.Logger, vectorLength float64, positions []*props.Length, hints []props.Length) ([]float64, []float64) {
 	resolved := make([]float64, len(positions))
 	for i, p := range positions {
 		resolved[i] = math.NaN()
 		if p == nil {
 			continue
 		}
-		if v, ok := resolveLength(*p, vectorLength); ok {
+		if v, ok := resolveLength(logger, *p, vectorLength); ok {
 			resolved[i] = v
 		}
 	}
 	hintFractions := make([]float64, len(hints))
 	for i, h := range hints {
-		v, ok := resolveLength(h, vectorLength)
+		v, ok := resolveLength(logger, h, vectorLength)
 		if !ok {
 			v = vectorLength / 2
 		}

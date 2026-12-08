@@ -2,6 +2,7 @@ package cascade
 
 import (
 	"fmt"
+	"log/slog"
 	"strconv"
 	"strings"
 
@@ -62,14 +63,14 @@ func FindStylesheets(doc *html.Document, env *Environment) []*Stylesheet {
 			if !el.HasLinkType("stylesheet") || el.HasLinkType("alternate") {
 				continue
 			}
-			href, ok := html.ParseURL(el.Get("href"), doc.BaseURL, false)
+			href, ok := html.ParseURL(env.logger(), el.Get("href"), doc.BaseURL, false)
 			if !ok {
 				continue
 			}
 			sheet, err := LoadStylesheet(href, env, true)
 			if err != nil {
 				if !env.check(err) {
-					logging.Errorf("Failed to load stylesheet at %s: %s", href, err)
+					logging.Errorf(env.logger(), "Failed to load stylesheet at %s: %s", href, err)
 				}
 				continue
 			}
@@ -94,16 +95,16 @@ func prefixed(name string) string { return validation.VendorPrefix + name }
 // specificity of an id, and those that other attributes imply: lang, id and
 // name anchors, sizes of svg elements, and presentational hints when
 // enabled (HTML Living Standard §15), with a zero specificity.
-func styleAttributes(doc *html.Document, presentationalHints bool) []attributeDeclarations {
+func styleAttributes(logger *slog.Logger, doc *html.Document, presentationalHints bool) []attributeDeclarations {
 	var out []attributeDeclarations
 	for _, el := range doc.Elements() {
 		if style, ok := el.Lookup("style"); ok && style != "" {
-			declarations := validation.PreprocessDeclarations(doc.BaseURL, syntax.ParseBlocksContents(style, false, false))
+			declarations := validation.PreprocessDeclarations(logger, doc.BaseURL, syntax.ParseBlocksContents(style, false, false))
 			out = append(out, attributeDeclarations{el, [3]int{1, 0, 0}, declarations})
 		}
 		hint := func(target *html.Element, css string) {
 			node := syntax.ParseOneDeclaration(css, false)
-			out = append(out, attributeDeclarations{target, [3]int{}, validation.PreprocessDeclarations(doc.BaseURL, []syntax.Node{node})})
+			out = append(out, attributeDeclarations{target, [3]int{}, validation.PreprocessDeclarations(logger, doc.BaseURL, []syntax.Node{node})})
 		}
 		if lang := el.Get("lang"); lang != "" {
 			hint(el, prefixed("lang")+`:"`+lang+`"`)
@@ -132,7 +133,7 @@ func styleAttributes(doc *html.Document, presentationalHints bool) []attributeDe
 			}
 		}
 		if presentationalHints && isHTML {
-			presentationalHintsOf(el, doc.BaseURL, hint)
+			presentationalHintsOf(logger, el, doc.BaseURL, hint)
 		}
 	}
 	return out
@@ -153,8 +154,8 @@ func alignHint(el *html.Element, hint func(*html.Element, string)) {
 	}
 }
 
-func backgroundHints(el *html.Element, baseURL string, hint func(*html.Element, string)) {
-	if background, ok := html.ParseURL(el.Get("background"), baseURL, false); ok {
+func backgroundHints(logger *slog.Logger, el *html.Element, baseURL string, hint func(*html.Element, string)) {
+	if background, ok := html.ParseURL(logger, el.Get("background"), baseURL, false); ok {
 		hint(el, "background-image:"+URLToCSS(background))
 	}
 	if bgcolor := el.Get("bgcolor"); bgcolor != "" {
@@ -170,7 +171,7 @@ var fontSizes = map[int]string{
 
 // presentationalHintsOf gives the declarations that presentational
 // attributes of an HTML element imply (HTML Living Standard §15.3).
-func presentationalHintsOf(el *html.Element, baseURL string, hint func(*html.Element, string)) {
+func presentationalHintsOf(logger *slog.Logger, el *html.Element, baseURL string, hint func(*html.Element, string)) {
 	switch el.LocalName() {
 	case "body":
 		for _, attribute := range []string{"marginheight", "topmargin"} {
@@ -187,7 +188,7 @@ func presentationalHintsOf(el *html.Element, baseURL string, hint func(*html.Ele
 				break
 			}
 		}
-		backgroundHints(el, baseURL, hint)
+		backgroundHints(logger, el, baseURL, hint)
 		if text := el.Get("text"); text != "" {
 			hint(el, "color:"+legacyColor(text))
 		}
@@ -234,7 +235,7 @@ func presentationalHintsOf(el *html.Element, baseURL string, hint func(*html.Ele
 		if v, ok := html.MapToDimensionProperty(el.Get("height")); ok {
 			hint(el, "height:"+v)
 		}
-		backgroundHints(el, baseURL, hint)
+		backgroundHints(logger, el, baseURL, hint)
 		if color := el.Get("bordercolor"); color != "" {
 			hint(el, "border-color:"+legacyColor(color))
 		}
@@ -243,7 +244,7 @@ func presentationalHintsOf(el *html.Element, baseURL string, hint func(*html.Ele
 		}
 	case "tr", "td", "th", "thead", "tbody", "tfoot":
 		alignHint(el, hint)
-		backgroundHints(el, baseURL, hint)
+		backgroundHints(logger, el, baseURL, hint)
 		switch el.LocalName() {
 		case "td", "th":
 			if v, ok := html.MapToDimensionPropertyIgnoringZero(el.Get("height")); ok {

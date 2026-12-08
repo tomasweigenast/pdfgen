@@ -1,6 +1,7 @@
 package stream
 
 import (
+	"log/slog"
 	"math"
 	"slices"
 	"strconv"
@@ -30,6 +31,9 @@ type Options struct {
 	// Tags records the marked-content sequences of a tagged page; nil
 	// draws untagged content.
 	Tags *Tags
+	// Logger receives the warnings about the drawing; nil means
+	// logging.Logger.
+	Logger *slog.Logger
 }
 
 type colorState struct {
@@ -88,6 +92,9 @@ func New(res *Resources, opts Options) *Stream {
 	s.Content.Compress = opts.Compress
 	return s
 }
+
+// Logger returns the logger of the options of s, nil for logging.Logger.
+func (s *Stream) Logger() *slog.Logger { return s.opts.Logger }
 
 // Clone returns an empty stream with the same resources and options as s.
 func (s *Stream) Clone() *Stream { return s.cloneWith(s.res, writer.NewDict()) }
@@ -226,7 +233,7 @@ func (s *Stream) SetColor(c syntax.Color, stroke bool) {
 		s.SetColorSpace(c.Space, stroke)
 		s.SetColorSpecial("", stroke, c.Coordinates...)
 	default:
-		logging.Warnf("Unsupported color space %s, use sRGB instead", c.Space)
+		logging.Warnf(s.opts.Logger, "Unsupported color space %s, use sRGB instead", c.Space)
 		var rgb [3]float64
 		copy(rgb[:], c.Coordinates)
 		s.SetColorRGB(rgb[0], rgb[1], rgb[2], stroke)

@@ -127,7 +127,7 @@ func TestVariationsForVariableFace(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := staticVariableFace(axes...).VariationsFor(tc.weight, tc.size, tc.settings)
+			got := staticVariableFace(axes...).VariationsFor(tc.weight, "normal", tc.size, tc.settings)
 			if len(got) != len(tc.want) {
 				t.Fatalf("got %v, want %v", got, tc.want)
 			}
@@ -142,7 +142,7 @@ func TestVariationsForVariableFace(t *testing.T) {
 
 func TestVariationsForSkipsAxesTheFontLacks(t *testing.T) {
 	f := staticVariableFace(Axis{Tag: opentype.MustNewTag("wdth"), Min: 75, Default: 100, Max: 125})
-	got := f.VariationsFor(700, 16, props.FontSettings{Normal: true})
+	got := f.VariationsFor(700, "normal", 16, props.FontSettings{Normal: true})
 	if len(got) != 0 {
 		t.Errorf("got %v, want no variations", got)
 	}

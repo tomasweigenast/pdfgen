@@ -44,10 +44,8 @@ var veraPDFFlavours = []struct{ variant, flavour string }{
 }
 
 const (
-	interpolatedImages = "images are interpolated unless image-rendering says otherwise"
 	unmappedTableParts = "THead, TBody and TFoot are not standard structure types in PDF 1.4 and have no role map"
 	noAttachment       = "PDF/A-4f requires embedded files, and the document has none"
-	conformanceU       = "the identification of PDF/A-4u has the conformance U, which PDF/A-4 does not define"
 	formFlag           = "form fields have no appearance stream and the form asks viewers to generate them"
 	formAppearance     = "form fields have no appearance dictionary"
 	cmykProfile        = "the version of the CMYK ICC profile is newer than PDF/A-1 allows"
@@ -84,24 +82,11 @@ func ua2Failures(rules ...string) map[string]string {
 // here that the file does not break is reported too, to keep the list exact.
 var knownFailures = map[string]map[string]map[string]string{
 	"testdata/verapdf/document.html": {
-		"1a": {"6.2.4-3": interpolatedImages, "6.8.3.4-1": unmappedTableParts},
-		"1b": {"6.2.4-3": interpolatedImages},
-		"2a": {"6.2.8-3": interpolatedImages},
-		"2b": {"6.2.8-3": interpolatedImages},
-		"2u": {"6.2.8-3": interpolatedImages},
-		"3a": {"6.2.8-3": interpolatedImages},
-		"3b": {"6.2.8-3": interpolatedImages},
-		"3u": {"6.2.8-3": interpolatedImages},
-		"4": {
-			"6.2.7.1-3": interpolatedImages,
-			"6.7.3-3":   conformanceU,
-		},
-		"4e":  {"6.2.7.1-3": interpolatedImages},
-		"4f":  {"6.2.7.1-3": interpolatedImages, "6.9-5": noAttachment},
+		"1a":  {"6.8.3.4-1": unmappedTableParts},
+		"4f":  {"6.9-5": noAttachment},
 		"ua2": ua2Failures("8.2.5.25-1", "Table 5. Document-Span-1", "8.8-1"),
 	},
 	"testdata/samples/book/book.html": {
-		"4":   {"6.7.3-3": conformanceU},
 		"4f":  {"6.9-5": noAttachment},
 		"ua2": ua2Failures("8.2.5.25-1", "8.2.5.27-1", "8.8-1", "Table 5. Art-Span-1", "Table 5. BlockQuote-Span-1", "Table 5. Document-Span-1"),
 	},
@@ -114,7 +99,7 @@ var knownFailures = map[string]map[string]map[string]string{
 		"3a":  {"6.3.3-1": formAppearance, "6.4.1-3": formFlag},
 		"3b":  {"6.3.3-1": formAppearance, "6.4.1-3": formFlag},
 		"3u":  {"6.3.3-1": formAppearance, "6.4.1-3": formFlag},
-		"4":   {"6.3.3-1": formAppearance, "6.4.1-2": formFlag, "6.7.3-3": conformanceU},
+		"4":   {"6.3.3-1": formAppearance, "6.4.1-2": formFlag},
 		"4e":  {"6.3.3-1": formAppearance, "6.4.1-2": formFlag},
 		"4f":  {"6.3.3-1": formAppearance, "6.4.1-2": formFlag, "6.9-5": noAttachment},
 		"ua2": ua2Failures("8.10.2.3-1", "8.2.5.25-1", "8.8-1", "Table 5. Document-Span-1"),
@@ -122,7 +107,7 @@ var knownFailures = map[string]map[string]map[string]string{
 	"testdata/samples/report/report.html": {
 		"1a":  {"6.2.3.2-1": cmykProfile, "6.8.3.4-1": unmappedTableParts},
 		"1b":  {"6.2.3.2-1": cmykProfile},
-		"4":   {"6.7.3-3": conformanceU, "6.9-3": textAttachment},
+		"4":   {"6.9-3": textAttachment},
 		"ua2": ua2Failures("8.2.5.25-1", "8.2.5.27-1", "8.8-1", "Table 5. Document-Caption-1", "Table 5. Document-Span-1"),
 	},
 }

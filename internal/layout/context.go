@@ -2,6 +2,7 @@ package layout
 
 import (
 	"errors"
+	"log/slog"
 	"slices"
 
 	"github.com/tomasweigenast/pdfgen/internal/boxes"
@@ -56,6 +57,14 @@ type bfcFrame struct {
 type brokenOutOfFlow struct {
 	Fragment, Original, ContainingBlock, BFCRoot boxes.Box
 	ResumeAt                                     ResumeAt
+}
+
+// logger returns the logger of the rendering, nil for logging.Logger.
+func (c *Context) logger() *slog.Logger {
+	if c == nil || c.Builder == nil {
+		return nil
+	}
+	return c.Builder.Logger
 }
 
 // NewContext shares the resources used to build the document's box tree.

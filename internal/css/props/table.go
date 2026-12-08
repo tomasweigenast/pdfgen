@@ -1,6 +1,7 @@
 package props
 
 import (
+	"log/slog"
 	"math"
 
 	"github.com/tomasweigenast/pdfgen/internal/css/syntax"
@@ -55,6 +56,9 @@ type ComputeContext interface {
 	// Strut returns the used line height and the baseline position of the
 	// first available font.
 	Strut() (lineHeight, baseline float64)
+	// Logger receives the messages of the rendering; nil means
+	// logging.Logger.
+	Logger() *slog.Logger
 }
 
 // mmToPx is the size of a millimetre in CSS pixels (CSS Values 3 §5.2), as

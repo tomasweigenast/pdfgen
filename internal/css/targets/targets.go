@@ -1,6 +1,7 @@
 package targets
 
 import (
+	"log/slog"
 	"maps"
 	"strings"
 
@@ -131,6 +132,8 @@ type CounterLookupItem struct {
 // depends on them, so that target-counter(), target-counters() and
 // target-text() can be resolved once the anchors are built and paginated.
 type Collector struct {
+	// Logger receives the messages of the rendering; nil means logging.Logger.
+	Logger *slog.Logger
 	// Collecting is true while the box tree is built. Missing page counters
 	// are then collected; during pagination they are mixed in instead.
 	Collecting bool
@@ -166,7 +169,7 @@ func (c *Collector) CounterItem(box any, property string) *CounterLookupItem {
 // keeps its first element, with a warning.
 func (c *Collector) CollectAnchor(name string) {
 	if _, ok := c.targets[name]; ok {
-		logging.Warnf("Anchor defined twice: %s", logging.Repr(name))
+		logging.Warnf(c.Logger, "Anchor defined twice: %s", logging.Repr(name))
 		return
 	}
 	c.targetKeys = append(c.targetKeys, name)
@@ -232,7 +235,7 @@ func (c *Collector) LookupTarget(link props.ContentItem, source Source, property
 		c.HadPendingTargets = true
 		item.addParseAgain(sourceKey{source, property}, parseAgain)
 	case Undefined:
-		logging.Errorf("Content discarded: target points to undefined anchor %s", describeLink(link))
+		logging.Errorf(c.Logger, "Content discarded: target points to undefined anchor %s", describeLink(link))
 	}
 	return item
 }

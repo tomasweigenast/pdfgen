@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"strings"
 
 	"github.com/tomasweigenast/pdfgen/internal/css/counters"
@@ -47,7 +48,19 @@ type Environment struct {
 	PageRules *[]PageRule
 	Layers    *[]string
 
+	// Logger receives the messages of the rendering; nil means
+	// logging.Logger.
+	Logger *slog.Logger
+
 	fatal error
+}
+
+// logger returns the logger of env, which may be nil.
+func (env *Environment) logger() *slog.Logger {
+	if env == nil {
+		return nil
+	}
+	return env.Logger
 }
 
 // Err returns the first fatal fetching error met while loading, which
@@ -153,7 +166,7 @@ func loadStylesheet(url string, env *Environment, checkType bool, into *Styleshe
 		s = newStylesheet(resp.URL, env)
 	}
 	if checkType && resp.MIMEType != "text/css" {
-		logging.Errorf("Unsupported stylesheet type %s for %s", resp.MIMEType, resp.URL)
+		logging.Errorf(env.logger(), "Unsupported stylesheet type %s for %s", resp.MIMEType, resp.URL)
 		return s, nil
 	}
 	data, err := io.ReadAll(resp.Body)
@@ -184,7 +197,7 @@ func (s *Stylesheet) preprocess(rules []syntax.Node, ignoreImports bool, layer s
 		switch rule := node.(type) {
 		case *syntax.ParseError:
 			line, column := rule.Pos()
-			logging.Warnf("Parse error at %d:%d: %s", line, column, rule.Message)
+			logging.Warnf(s.env.logger(), "Parse error at %d:%d: %s", line, column, rule.Message)
 		case *syntax.QualifiedRule:
 			if s.styleRule(rule, layer, layered) {
 				ignoreImports = true
@@ -192,7 +205,7 @@ func (s *Stylesheet) preprocess(rules []syntax.Node, ignoreImports bool, layer s
 		case *syntax.AtRule:
 			if rule.Content == nil && rule.LowerAtKeyword != "import" && rule.LowerAtKeyword != "layer" {
 				line, column := rule.Pos()
-				logging.Warnf("Unknown empty rule %s at %d:%d", atRuleRepr(rule), line, column)
+				logging.Warnf(s.env.logger(), "Unknown empty rule %s at %d:%d", atRuleRepr(rule), line, column)
 				continue
 			}
 			ignoreImports = s.atRule(rule, ignoreImports, layer, layered)
@@ -204,9 +217,9 @@ func (s *Stylesheet) preprocess(rules []syntax.Node, ignoreImports bool, layer s
 // returns false when the rule is reported as invalid.
 func (s *Stylesheet) styleRule(rule *syntax.QualifiedRule, layer string, layered bool) bool {
 	contents := syntax.ParseBlocksContents(rule.Content, false, false)
-	declarations, err := validation.PreprocessRuleDeclarations(s.BaseURL, contents, rule.Prelude)
+	declarations, err := validation.PreprocessRuleDeclarations(s.env.logger(), s.BaseURL, contents, rule.Prelude)
 	if err != nil {
-		logging.Warnf("Invalid or unsupported selector, %s", err.Error())
+		logging.Warnf(s.env.logger(), "Invalid or unsupported selector, %s", err.Error())
 		return false
 	}
 	for start := 0; start < len(declarations); {
@@ -221,9 +234,9 @@ func (s *Stylesheet) styleRule(rule *syntax.QualifiedRule, layer string, layered
 			if !supportedPseudoElements[sel.PseudoElement] {
 				prelude := syntax.Serialize(rule.Prelude)
 				if strings.HasPrefix(sel.PseudoElement, "-") {
-					logging.Debugf("Invalid or unsupported selector, '%s', ignored prefixed pseudo-element: %s", prelude, sel.PseudoElement)
+					logging.Debugf(s.env.logger(), "Invalid or unsupported selector, '%s', ignored prefixed pseudo-element: %s", prelude, sel.PseudoElement)
 				} else {
-					logging.Warnf("Invalid or unsupported selector, '%s', unknown pseudo-element: %s", prelude, sel.PseudoElement)
+					logging.Warnf(s.env.logger(), "Invalid or unsupported selector, '%s', unknown pseudo-element: %s", prelude, sel.PseudoElement)
 				}
 				return false
 			}
@@ -248,16 +261,16 @@ func (s *Stylesheet) atRule(rule *syntax.AtRule, ignoreImports bool, layer strin
 	switch rule.LowerAtKeyword {
 	case "import":
 		if ignoreImports {
-			logging.Warnf("@import rule %s not at the beginning of the the whole rule was ignored at %d:%d.",
+			logging.Warnf(s.env.logger(), "@import rule %s not at the beginning of the the whole rule was ignored at %d:%d.",
 				logging.Repr(syntax.Serialize(rule.Prelude)), line, column)
 			return ignoreImports
 		}
 		s.importRule(rule, layer, layered)
 		return ignoreImports
 	case "media":
-		query, ok := media.Parse(rule.Prelude)
+		query, ok := media.Parse(s.env.logger(), rule.Prelude)
 		if !ok {
-			logging.Warnf("Invalid media type %s the whole @media rule was ignored at %d:%d.",
+			logging.Warnf(s.env.logger(), "Invalid media type %s the whole @media rule was ignored at %d:%d.",
 				logging.Repr(syntax.Serialize(rule.Prelude)), line, column)
 			return ignoreImports
 		}
@@ -279,7 +292,7 @@ func (s *Stylesheet) atRule(rule *syntax.AtRule, ignoreImports bool, layer strin
 		s.layerRule(rule, layer, layered)
 		return ignoreImports
 	}
-	logging.Warnf("Unknown rule %s at %d:%d", atRuleRepr(rule), line, column)
+	logging.Warnf(s.env.logger(), "Unknown rule %s at %d:%d", atRuleRepr(rule), line, column)
 	return ignoreImports
 }
 
@@ -291,7 +304,7 @@ func (s *Stylesheet) importRule(rule *syntax.AtRule, layer string, layered bool)
 	if len(tokens) > 0 {
 		if str, ok := tokens[0].(*syntax.StringToken); ok {
 			invalidSyntax = false
-			url, found = urls.JoinChecked(s.BaseURL, str.Value, false, fmt.Sprintf("@import at %d:%d", line, column))
+			url, found = urls.JoinChecked(s.env.logger(), s.BaseURL, str.Value, false, fmt.Sprintf("@import at %d:%d", line, column))
 		} else if u, ok, _ := tk.GetURL(tokens[0], s.BaseURL); ok {
 			if external, ok := u.External(); ok {
 				invalidSyntax = false
@@ -301,7 +314,7 @@ func (s *Stylesheet) importRule(rule *syntax.AtRule, layer string, layered bool)
 	}
 	if !found {
 		if invalidSyntax {
-			logging.Warnf("Invalid @import rule %s, the whole rule was ignored at %d:%d.", logging.Repr(prelude), line, column)
+			logging.Warnf(s.env.logger(), "Invalid @import rule %s, the whole rule was ignored at %d:%d.", logging.Repr(prelude), line, column)
 		}
 		return
 	}
@@ -313,7 +326,7 @@ func (s *Stylesheet) importRule(rule *syntax.AtRule, layer string, layered bool)
 			next = next[1:]
 			name, ok := parseLayer(fn.Arguments)
 			if !ok {
-				logging.Warnf("Invalid layer name %s the whole @import rule was ignored at %d:%d.",
+				logging.Warnf(s.env.logger(), "Invalid layer name %s the whole @import rule was ignored at %d:%d.",
 					logging.Repr(fn.Serialize()), line, column)
 				return
 			}
@@ -330,9 +343,9 @@ func (s *Stylesheet) importRule(rule *syntax.AtRule, layer string, layered bool)
 		}
 	}
 
-	query, ok := media.Parse(next)
+	query, ok := media.Parse(s.env.logger(), next)
 	if !ok {
-		logging.Warnf("Invalid media type %s the whole @import rule was ignored at %d:%d.", logging.Repr(prelude), line, column)
+		logging.Warnf(s.env.logger(), "Invalid media type %s the whole @import rule was ignored at %d:%d.", logging.Repr(prelude), line, column)
 		return
 	}
 	if !media.Evaluate(query, s.env.mediaType()) {
@@ -340,7 +353,7 @@ func (s *Stylesheet) importRule(rule *syntax.AtRule, layer string, layered bool)
 	}
 	if _, err := loadStylesheet(url, s.env, false, s, newLayer, newLayered); err != nil {
 		if !s.env.check(err) {
-			logging.Errorf("Failed to load stylesheet at %s : %s", url, err)
+			logging.Errorf(s.env.logger(), "Failed to load stylesheet at %s : %s", url, err)
 		}
 	}
 }
@@ -349,13 +362,13 @@ func (s *Stylesheet) pageRule(rule *syntax.AtRule) bool {
 	line, column := rule.Pos()
 	selectors, ok := ParsePageSelectors(rule.Prelude)
 	if !ok {
-		logging.Warnf("Unsupported @page selector %s, the whole @page rule was ignored at %d:%d.",
+		logging.Warnf(s.env.logger(), "Unsupported @page selector %s, the whole @page rule was ignored at %d:%d.",
 			logging.Repr(syntax.Serialize(rule.Prelude)), line, column)
 		return false
 	}
 	for _, sel := range selectors {
 		content := syntax.ParseBlocksContents(rule.Content, false, false)
-		if declarations := validation.PreprocessDeclarations(s.BaseURL, content); len(declarations) > 0 {
+		if declarations := validation.PreprocessDeclarations(s.env.logger(), s.BaseURL, content); len(declarations) > 0 {
 			*s.pageRules = append(*s.pageRules, PageRule{Selectors: []PageSelector{sel}, Declarations: declarations})
 		}
 		for _, node := range content {
@@ -366,17 +379,17 @@ func (s *Stylesheet) pageRule(rule *syntax.AtRule) bool {
 			mLine, mColumn := margin.Pos()
 			switch {
 			case !PageMarginBoxes[margin.LowerAtKeyword]:
-				logging.Warnf("Unknown @page rule %s at %d:%d", atRuleRepr(margin), mLine, mColumn)
+				logging.Warnf(s.env.logger(), "Unknown @page rule %s at %d:%d", atRuleRepr(margin), mLine, mColumn)
 				continue
 			case margin.Content == nil:
-				logging.Warnf("Empty @page rule %s at %d:%d", atRuleRepr(margin), mLine, mColumn)
+				logging.Warnf(s.env.logger(), "Empty @page rule %s at %d:%d", atRuleRepr(margin), mLine, mColumn)
 				continue
 			case len(tk.RemoveWhitespace(margin.Prelude)) > 0:
-				logging.Warnf("Invalid prelude %s for @page rule %s at %d:%d",
+				logging.Warnf(s.env.logger(), "Invalid prelude %s for @page rule %s at %d:%d",
 					logging.Repr(syntax.Serialize(margin.Prelude)), atRuleRepr(margin), mLine, mColumn)
 				continue
 			}
-			declarations := validation.PreprocessDeclarations(s.BaseURL, syntax.ParseBlocksContents(margin.Content, false, false))
+			declarations := validation.PreprocessDeclarations(s.env.logger(), s.BaseURL, syntax.ParseBlocksContents(margin.Content, false, false))
 			if len(declarations) > 0 {
 				*s.pageRules = append(*s.pageRules, PageRule{
 					Selectors:    []PageSelector{sel},
@@ -394,12 +407,12 @@ func (s *Stylesheet) fontFace(rule *syntax.AtRule) {
 	line, column := rule.Pos()
 	content := syntax.ParseBlocksContents(rule.Content, false, false)
 	descriptors := map[string]any{}
-	for _, d := range validation.PreprocessDescriptors("font-face", s.BaseURL, content) {
+	for _, d := range validation.PreprocessDescriptors(s.env.logger(), "font-face", s.BaseURL, content) {
 		descriptors[d.Name] = d.Value
 	}
 	for _, key := range []string{"src", "font-family"} {
 		if _, ok := descriptors[key]; !ok {
-			logging.Warnf("Missing %s descriptor in '@font-face' rule at %d:%d", key, line, column)
+			logging.Warnf(s.env.logger(), "Missing %s descriptor in '@font-face' rule at %d:%d", key, line, column)
 			return
 		}
 	}
@@ -408,7 +421,7 @@ func (s *Stylesheet) fontFace(rule *syntax.AtRule) {
 	}
 	face := FontFaceRule(descriptors)
 	if err := s.env.FontConfig.AddFontFace(face, s.env.fetchBytes); err != nil {
-		logging.Warnf("Font-face %s cannot be loaded", logging.Repr(face.Family))
+		logging.Warnf(s.env.logger(), "Font-face %s cannot be loaded", logging.Repr(face.Family))
 	}
 }
 
@@ -516,7 +529,7 @@ func (s *Stylesheet) colorProfile(rule *syntax.AtRule) {
 	prelude := syntax.Serialize(rule.Prelude)
 	name, ok := colorProfileName(rule.Prelude)
 	if !ok {
-		logging.Warnf("Invalid color profile name %s, the whole @color-profile rule was ignored at %d:%d.",
+		logging.Warnf(s.env.logger(), "Invalid color profile name %s, the whole @color-profile rule was ignored at %d:%d.",
 			logging.Repr(prelude), line, column)
 		return
 	}
@@ -524,7 +537,7 @@ func (s *Stylesheet) colorProfile(rule *syntax.AtRule) {
 	var src *urls.Link
 	intent := "relative-colorimetric"
 	var components [][]string
-	for _, d := range validation.PreprocessDescriptors("color-profile", s.BaseURL, content) {
+	for _, d := range validation.PreprocessDescriptors(s.env.logger(), "color-profile", s.BaseURL, content) {
 		switch d.Name {
 		case "src":
 			link := d.Value.(urls.Link)
@@ -534,12 +547,12 @@ func (s *Stylesheet) colorProfile(rule *syntax.AtRule) {
 		case "components":
 			components = d.Value.([][]string)
 		default:
-			logging.Warnf("Unknown descriptor %s for profile named %s at %d:%d.",
+			logging.Warnf(s.env.logger(), "Unknown descriptor %s for profile named %s at %d:%d.",
 				logging.Repr(d.Name), logging.Repr(prelude), line, column)
 		}
 	}
 	if src == nil {
-		logging.Warnf("No source for profile named %s, the whole @color-profile rule was ignored at %d:%d.",
+		logging.Warnf(s.env.logger(), "No source for profile named %s, the whole @color-profile rule was ignored at %d:%d.",
 			logging.Repr(prelude), line, column)
 		return
 	}
@@ -549,7 +562,7 @@ func (s *Stylesheet) colorProfile(rule *syntax.AtRule) {
 		profile, err = NewColorProfile(data, src.Target, intent, components)
 	}
 	if err != nil {
-		logging.Warnf("Invalid profile file for profile named %s, the whole @color-profile rule was ignored at %d:%d.",
+		logging.Warnf(s.env.logger(), "Invalid profile file for profile named %s, the whole @color-profile rule was ignored at %d:%d.",
 			logging.Repr(strings.TrimSpace(prelude)), line, column)
 		return
 	}
@@ -567,14 +580,14 @@ func (s *Stylesheet) counterStyle(rule *syntax.AtRule, ignoreImports bool) bool 
 	}
 	name, ok := counters.ParseName(rule.Prelude, registry)
 	if !ok {
-		logging.Warnf("Invalid counter style name %s, the whole @counter-style rule was ignored at %d:%d.",
+		logging.Warnf(s.env.logger(), "Invalid counter style name %s, the whole @counter-style rule was ignored at %d:%d.",
 			logging.Repr(syntax.Serialize(rule.Prelude)), line, column)
 		return ignoreImports
 	}
 
 	content := syntax.ParseBlocksContents(rule.Content, false, false)
 	style := &counters.Style{}
-	for _, d := range validation.PreprocessDescriptors("counter-style", s.BaseURL, content) {
+	for _, d := range validation.PreprocessDescriptors(s.env.logger(), "counter-style", s.BaseURL, content) {
 		switch v := d.Value.(type) {
 		case validation.CounterSystem:
 			style.System = &v
@@ -609,19 +622,19 @@ func (s *Stylesheet) counterStyle(rule *syntax.AtRule, ignoreImports bool) bool 
 		switch system {
 		case "cyclic", "fixed", "symbolic":
 			if len(style.Symbols) < 1 {
-				logging.Warnf("In counter style %s at %d:%d, counter style %s needs at least one symbol",
+				logging.Warnf(s.env.logger(), "In counter style %s at %d:%d, counter style %s needs at least one symbol",
 					logging.Repr(name), line, column, logging.Repr(system))
 				return true
 			}
 		case "alphabetic", "numeric":
 			if len(style.Symbols) < 2 {
-				logging.Warnf("In counter style %s at %d:%d, counter style %s needs at least two symbols",
+				logging.Warnf(s.env.logger(), "In counter style %s at %d:%d, counter style %s needs at least two symbols",
 					logging.Repr(name), line, column, logging.Repr(system))
 				return true
 			}
 		case "additive":
 			if len(style.AdditiveSymbols) < 2 {
-				logging.Warnf(`In counter style %s at %d:%d, counter style "additive" needs at least two additive symbols`,
+				logging.Warnf(s.env.logger(), `In counter style %s at %d:%d, counter style "additive" needs at least two additive symbols`,
 					logging.Repr(name), line, column)
 				return true
 			}
@@ -641,7 +654,7 @@ func (s *Stylesheet) layerRule(rule *syntax.AtRule, layer string, layered bool) 
 		for _, tokens := range tk.SplitOnComma(prelude) {
 			name, ok := parseLayer(tokens)
 			if !ok {
-				logging.Warnf("Unsupported @layer selector %s, the whole @layer rule was ignored at %d:%d.",
+				logging.Warnf(s.env.logger(), "Unsupported @layer selector %s, the whole @layer rule was ignored at %d:%d.",
 					logging.Repr(syntax.Serialize(rule.Prelude)), line, column)
 				return
 			}
@@ -653,7 +666,7 @@ func (s *Stylesheet) layerRule(rule *syntax.AtRule, layer string, layered bool) 
 	}
 	if len(names) > 1 {
 		if len(rule.Content) > 0 {
-			logging.Warnf("@layer rule with multiple layer names, the whole @layer rule was ignored at %d:%d.", line, column)
+			logging.Warnf(s.env.logger(), "@layer rule with multiple layer names, the whole @layer rule was ignored at %d:%d.", line, column)
 			return
 		}
 		for _, name := range names {

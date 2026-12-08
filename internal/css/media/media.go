@@ -4,6 +4,7 @@ import (
 	"github.com/tomasweigenast/pdfgen/internal/css/syntax"
 	tk "github.com/tomasweigenast/pdfgen/internal/css/tokens"
 	"github.com/tomasweigenast/pdfgen/internal/logging"
+	"log/slog"
 )
 
 // Query is a parsed media query list. Only media types are supported: a
@@ -26,7 +27,7 @@ func Evaluate(q Query, deviceMediaType string) bool {
 // (Media Queries 4 §3). An empty list is "all" and a leading only is
 // ignored. Anything other than a single identifier per query is reported
 // with a warning, and the boolean is then false.
-func Parse(tokens []syntax.Node) (Query, bool) {
+func Parse(logger *slog.Logger, tokens []syntax.Node) (Query, bool) {
 	tokens = tk.RemoveWhitespace(tokens)
 	if len(tokens) == 0 {
 		return Query{"all"}, true
@@ -42,7 +43,7 @@ func Parse(tokens []syntax.Node) (Query, bool) {
 				continue
 			}
 		}
-		logging.Warnf("Expected a media type, got %s", logging.Repr(syntax.Serialize(part)))
+		logging.Warnf(logger, "Expected a media type, got %s", logging.Repr(syntax.Serialize(part)))
 		return nil, false
 	}
 	return q, true

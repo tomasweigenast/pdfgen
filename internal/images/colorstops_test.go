@@ -55,7 +55,7 @@ func TestProcessColorStops(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			pos, hints := processColorStops(tc.length, tc.positions, tc.hints)
+			pos, hints := processColorStops(nil, tc.length, tc.positions, tc.hints)
 			if !floatsNear(pos, tc.wantPos) {
 				t.Errorf("positions = %v, want %v", pos, tc.wantPos)
 			}

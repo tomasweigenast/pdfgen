@@ -1,6 +1,7 @@
 package html
 
 import (
+	"log/slog"
 	"regexp"
 	"strings"
 
@@ -47,7 +48,7 @@ type Attachment struct {
 
 // Metadata extracts the metadata of the document. Invalid dates and
 // attachments without a usable href are reported and skipped.
-func (d *Document) Metadata() *Metadata {
+func (d *Document) Metadata(logger *slog.Logger) *Metadata {
 	m := &Metadata{Custom: map[string]string{}}
 	if v, ok := d.Root.Lookup("lang"); ok {
 		m.Lang = &v
@@ -63,17 +64,17 @@ func (d *Document) Metadata() *Metadata {
 				m.Title = &title
 			}
 		case "meta":
-			m.addMeta(e)
+			m.addMeta(logger, e)
 		case "link":
 			if e.HasLinkType("attachment") {
-				m.addAttachment(d, e)
+				m.addAttachment(logger, d, e)
 			}
 		}
 	}
 	return m
 }
 
-func (m *Metadata) addMeta(e *Element) {
+func (m *Metadata) addMeta(logger *slog.Logger, e *Element) {
 	name := syntax.AsciiLower(e.Get("name"))
 	content := e.Get("content")
 	switch name {
@@ -96,11 +97,11 @@ func (m *Metadata) addMeta(e *Element) {
 		}
 	case "dcterms.created":
 		if m.Created == nil {
-			m.Created = parseW3CDate(name, content)
+			m.Created = parseW3CDate(logger, name, content)
 		}
 	case "dcterms.modified":
 		if m.Modified == nil {
-			m.Modified = parseW3CDate(name, content)
+			m.Modified = parseW3CDate(logger, name, content)
 		}
 	case "":
 	default:
@@ -111,10 +112,10 @@ func (m *Metadata) addMeta(e *Element) {
 	}
 }
 
-func (m *Metadata) addAttachment(d *Document, e *Element) {
-	url, ok := ParseURL(e.Get("href"), d.BaseURL, false)
+func (m *Metadata) addAttachment(logger *slog.Logger, d *Document, e *Element) {
+	url, ok := ParseURL(logger, e.Get("href"), d.BaseURL, false)
 	if !ok {
-		logging.Errorf(`Missing href in <link rel="attachment">`)
+		logging.Errorf(logger, `Missing href in <link rel="attachment">`)
 		return
 	}
 	m.Attachments = append(m.Attachments, Attachment{URL: url, Description: e.Get("title")})
@@ -144,10 +145,10 @@ var w3cDate = regexp.MustCompile(`^[ \t\n\f\r]*` +
 
 // parseW3CDate returns a pointer to the date string when it is valid, and
 // nil, after a warning, otherwise.
-func parseW3CDate(metaName, s string) *string {
+func parseW3CDate(logger *slog.Logger, metaName, s string) *string {
 	if w3cDate.MatchString(s) {
 		return &s
 	}
-	logging.Warnf(`Invalid date in <meta name="%s"> '%s'`, metaName, s)
+	logging.Warnf(logger, `Invalid date in <meta name="%s"> '%s'`, metaName, s)
 	return nil
 }

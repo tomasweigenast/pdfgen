@@ -1,6 +1,7 @@
 package html
 
 import (
+	"log/slog"
 	"strings"
 
 	"github.com/tomasweigenast/pdfgen/internal/urls"
@@ -56,8 +57,8 @@ type ImgInfo struct {
 }
 
 // Img returns the image source and the alternative text of an img element.
-func (e *Element) Img() ImgInfo {
-	src, _ := ParseURL(e.Get("src"), e.doc.BaseURL, false)
+func (e *Element) Img(logger *slog.Logger) ImgInfo {
+	src, _ := ParseURL(logger, e.Get("src"), e.doc.BaseURL, false)
 	return ImgInfo{Src: src, Alt: e.Get("alt")}
 }
 
@@ -72,15 +73,19 @@ type ResourceInfo struct {
 
 // Embed returns the resource of an embed element; ok is false when it has
 // no usable src.
-func (e *Element) Embed() (info ResourceInfo, ok bool) { return e.resource("src") }
+func (e *Element) Embed(logger *slog.Logger) (info ResourceInfo, ok bool) {
+	return e.resource(logger, "src")
+}
 
 // Object returns the resource of an object element; ok is false when it
 // has no usable data attribute, in which case the children are its
 // fallback content.
-func (e *Element) Object() (info ResourceInfo, ok bool) { return e.resource("data") }
+func (e *Element) Object(logger *slog.Logger) (info ResourceInfo, ok bool) {
+	return e.resource(logger, "data")
+}
 
-func (e *Element) resource(attr string) (ResourceInfo, bool) {
-	url, ok := ParseURL(e.Get(attr), e.doc.BaseURL, false)
+func (e *Element) resource(logger *slog.Logger, attr string) (ResourceInfo, bool) {
+	url, ok := ParseURL(logger, e.Get(attr), e.doc.BaseURL, false)
 	if !ok {
 		return ResourceInfo{}, false
 	}
@@ -89,12 +94,12 @@ func (e *Element) resource(attr string) (ResourceInfo, bool) {
 
 // Link returns the destination of an a element, or nil when it has no
 // usable href.
-func (e *Element) Link() *urls.Link {
-	href, ok := ParseURL(e.Get("href"), e.doc.BaseURL, true)
+func (e *Element) Link(logger *slog.Logger) *urls.Link {
+	href, ok := ParseURL(logger, e.Get("href"), e.doc.BaseURL, true)
 	if !ok {
 		return nil
 	}
-	return urls.GetLink(href, e.doc.BaseURL)
+	return urls.GetLink(logger, href, e.doc.BaseURL)
 }
 
 // Span returns the number of columns a col or colgroup element stands for:

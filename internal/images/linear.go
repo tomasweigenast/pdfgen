@@ -1,6 +1,7 @@
 package images
 
 import (
+	"log/slog"
 	"math"
 	"slices"
 	"strings"
@@ -36,12 +37,12 @@ func NewLinearGradient(g *props.LinearGradient, current syntax.Color) *LinearGra
 
 // Draw paints the gradient into a w×h box at the origin of s.
 func (g *LinearGradient) Draw(s *stream.Stream, w, h float64, rendering string) {
-	paint(s, w, h, g.layout(w, h))
+	paint(s, w, h, g.layout(s.Logger(), w, h))
 }
 
 // layout resolves the gradient against a width×height box whose top left
 // corner is the origin.
-func (g *LinearGradient) layout(width, height float64) gradientLayout {
+func (g *LinearGradient) layout(logger *slog.Logger, width, height float64) gradientLayout {
 	if len(g.colors) == 1 {
 		return solidLayout(g.colors[0])
 	}
@@ -72,7 +73,7 @@ func (g *LinearGradient) layout(width, height float64) gradientLayout {
 		return gradientLayout{kind: gradientNone}
 	}
 	colors := append([]syntax.Color(nil), g.colors...)
-	positions, hints := processColorStops(vectorLength, g.stops, g.hints)
+	positions, hints := processColorStops(logger, vectorLength, g.stops, g.hints)
 	if !g.repeating {
 		// PDF does not extend stops that are outside of the shading domain,
 		// so give the boundaries explicit colors.

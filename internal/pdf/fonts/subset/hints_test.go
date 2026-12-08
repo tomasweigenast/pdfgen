@@ -195,7 +195,7 @@ func TestSubroutineDepthIsBounded(t *testing.T) {
 				if !errors.Is(err, ErrCharStrings) {
 					t.Errorf("hinting=%v: error %v, want ErrCharStrings", hinting, err)
 				}
-				if d := time.Since(start); d > 2*time.Second {
+				if d := time.Since(start); d > timeLimit(2*time.Second) {
 					t.Errorf("hinting=%v: took %v", hinting, d)
 				}
 			}
@@ -217,7 +217,7 @@ func TestFlattenedSubsetSizeIsBounded(t *testing.T) {
 	if _, err := flattenCFF(f.sfnt.Tables["CFF "], glyphs, false); !errors.Is(err, ErrCharStrings) {
 		t.Errorf("2000 large glyphs: error %v, want ErrCharStrings", err)
 	}
-	if d := time.Since(start); d > 2*time.Second {
+	if d := time.Since(start); d > timeLimit(2*time.Second) {
 		t.Errorf("took %v", d)
 	}
 }
@@ -233,7 +233,7 @@ func TestFlattenedSubsetOperationsAreBounded(t *testing.T) {
 	if _, err := flattenCFF(f.sfnt.Tables["CFF "], glyphs, false); !errors.Is(err, ErrCharStrings) {
 		t.Errorf("error %v, want ErrCharStrings", err)
 	}
-	if d := time.Since(start); d > 5*time.Second {
+	if d := time.Since(start); d > timeLimit(5*time.Second) {
 		t.Errorf("took %v", d)
 	}
 	if _, err := flattenCFF(f.sfnt.Tables["CFF "], glyphs[:100], false); err != nil {

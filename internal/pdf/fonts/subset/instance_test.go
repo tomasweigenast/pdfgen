@@ -693,7 +693,7 @@ func TestCompositesThatUseThemselvesHaveNoBox(t *testing.T) {
 		if ok {
 			t.Error("a composite made of itself has a box")
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(timeLimit(10 * time.Second)):
 		t.Fatal("measuring a composite made of itself does not end")
 	}
 }

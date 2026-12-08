@@ -19,7 +19,7 @@ func metadataOf(t *testing.T, markup string) *html.Metadata {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return doc.Metadata()
+	return doc.Metadata(nil)
 }
 
 // writeXMP writes a file holding the XMP packet p, uncompressed.

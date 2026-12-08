@@ -1,6 +1,7 @@
 package images
 
 import (
+	"log/slog"
 	"math"
 	"slices"
 	"strings"
@@ -47,18 +48,18 @@ func NewRadialGradient(g *props.RadialGradient, current syntax.Color) *RadialGra
 
 // Draw paints the gradient into a w×h box at the origin of s.
 func (g *RadialGradient) Draw(s *stream.Stream, w, h float64, rendering string) {
-	paint(s, w, h, g.layout(w, h))
+	paint(s, w, h, g.layout(s.Logger(), w, h))
 }
 
 // layout resolves the gradient against a width×height box whose top left
 // corner is the origin.
-func (g *RadialGradient) layout(width, height float64) gradientLayout {
+func (g *RadialGradient) layout(logger *slog.Logger, width, height float64) gradientLayout {
 	if len(g.colors) == 1 {
 		return solidLayout(g.colors[0])
 	}
 
-	centerX := resolveOr(g.center.X, width, width/2)
-	centerY := resolveOr(g.center.Y, height, height/2)
+	centerX := resolveOr(logger, g.center.X, width, width/2)
+	centerY := resolveOr(logger, g.center.Y, height, height/2)
 	if g.center.OriginX == "right" {
 		centerX = width - centerX
 	}
@@ -66,16 +67,16 @@ func (g *RadialGradient) layout(width, height float64) gradientLayout {
 		centerY = height - centerY
 	}
 
-	sizeX, sizeY := g.resolveSize(width, height, centerX, centerY)
+	sizeX, sizeY := g.resolveSize(logger, width, height, centerX, centerY)
 	sizeX, sizeY = handleDegenerate(sizeX, sizeY)
 	if math.IsNaN(sizeX) || math.IsNaN(sizeY) || sizeX < 0 || sizeY < 0 {
-		logging.Warnf("Invalid radial gradient size %vx%v, nothing is drawn", sizeX, sizeY)
+		logging.Warnf(logger, "Invalid radial gradient size %vx%v, nothing is drawn", sizeX, sizeY)
 		return gradientLayout{kind: gradientNone}
 	}
 	scaleY := sizeY / sizeX
 
 	colors := slices.Clone(g.colors)
-	positions, hints := processColorStops(sizeX, g.stops, g.hints)
+	positions, hints := processColorStops(logger, sizeX, g.stops, g.hints)
 	if !g.repeating {
 		// PDF does not extend stops that are outside of the shading domain,
 		// so give the boundaries explicit colors.
@@ -268,17 +269,17 @@ func joinRepeated(hints []float64, n int) []float64 {
 }
 
 // resolveOr resolves l against ref, or returns def when l cannot be resolved.
-func resolveOr(l props.Length, ref, def float64) float64 {
-	if v, ok := resolveLength(l, ref); ok {
+func resolveOr(logger *slog.Logger, l props.Length, ref, def float64) float64 {
+	if v, ok := resolveLength(logger, l, ref); ok {
 		return v
 	}
 	return def
 }
 
 // resolveSize resolves the radii of the ending shape (CSS Images 3 §3.2.3).
-func (g *RadialGradient) resolveSize(width, height, centerX, centerY float64) (float64, float64) {
+func (g *RadialGradient) resolveSize(logger *slog.Logger, width, height, centerX, centerY float64) (float64, float64) {
 	if g.sizeExplicit != nil {
-		return resolveOr(g.sizeExplicit[0], width, 0), resolveOr(g.sizeExplicit[1], height, 0)
+		return resolveOr(logger, g.sizeExplicit[0], width, 0), resolveOr(logger, g.sizeExplicit[1], height, 0)
 	}
 	left := math.Abs(centerX)
 	right := math.Abs(width - centerX)

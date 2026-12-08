@@ -295,7 +295,7 @@ func removeLastWhitespace(ctx *Context, line *boxes.LineBox) {
 
 	// The spaces of a right-to-left line are on the left of the text:
 	// move the line so that the text stays against the right edge.
-	if text.Layout != nil && text.Layout.FirstLine().RTL {
+	if text.Layout != nil && text.Layout.FirstLineRTL() {
 		for _, child := range line.Children {
 			child.Translate(-spaceWidth, 0, true)
 		}

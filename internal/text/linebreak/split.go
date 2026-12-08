@@ -50,6 +50,7 @@ func createLayout(ctx *Context, text string, style *Style, maxWidth *float64, ju
 // with the justification spacing added to word-spacing.
 func (l *Layout) Reactivate(style *Style) {
 	l.Style = style
+	l.features = nil
 	l.width = -1
 	l.wrap = wrapWord
 	l.setText(l.Text, true)
@@ -92,6 +93,12 @@ func firstLineMetrics(line *Line, text string, layout *Layout, resumeIndex int, 
 // Unless a line is hyphenated, the trailing spaces of a line are left out
 // of its width when spaces collapse.
 func SplitFirstLine(ctx *Context, text string, style *Style, maxWidth *float64, justificationSpacing float64, isLineStart, minimum bool) SplitResult {
+	r := splitFirstLine(ctx, text, style, maxWidth, justificationSpacing, isLineStart, minimum)
+	r.Layout.release()
+	return r
+}
+
+func splitFirstLine(ctx *Context, text string, style *Style, maxWidth *float64, justificationSpacing float64, isLineStart, minimum bool) SplitResult {
 	textWrap := style.textWrap()
 	spaceCollapse := style.spaceCollapse()
 
@@ -119,6 +126,9 @@ func SplitFirstLine(ctx *Context, text string, style *Style, maxWidth *float64, 
 			shortText = text[:byteOffset(text, int(*maxWidth/fontSize*ratio))]
 		}
 		layout = createLayout(ctx, shortText, style, maxWidth, justificationSpacing)
+		// The text of this layout changes as the line is tried with more
+		// or fewer words, and only its last line is used.
+		layout.reuse = true
 		line, resumeIndex = layout.firstLine()
 		if resumeIndex < 0 && shortText != text {
 			shortText = text
@@ -138,6 +148,7 @@ func SplitFirstLine(ctx *Context, text string, style *Style, maxWidth *float64, 
 		}
 	} else {
 		layout = createLayout(ctx, text, style, originalMaxWidth, justificationSpacing)
+		layout.reuse = true
 		line, resumeIndex = layout.firstLine()
 	}
 

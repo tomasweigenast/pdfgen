@@ -258,6 +258,18 @@ images are interpolated unless `image-rendering` asks otherwise, PDF/A-1
 files keep their transparency, and PDF/UA-2 asks for structure that the
 HTML elements do not give, such as the numbering of lists.
 
+### Thai, Lao, Khmer and Burmese
+
+These scripts have no spaces between words, so lines can only be broken with a
+dictionary. The `pdfgen` command includes the word lists. A program that uses
+the library opts in by importing them (about 0.6 MB of data, loaded the first
+time such text is laid out); without the import the text is one unbreakable
+word:
+
+```go
+import _ "github.com/tomasweigenast/pdfgen/seadict"
+```
+
 ### Render once, write many times, combine documents
 
 `Render` lays out the pages and returns a `Document`, which can be written
@@ -365,6 +377,14 @@ logger discards them:
 
 ```go
 pdfgen.SetLogger(slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn})))
+```
+
+Renderings running at the same time can keep their warnings apart with
+`Options.Logger`. The document keeps that logger for writing, unless the
+options of the writing give another one:
+
+```go
+doc, err := html.Render(pdfgen.Options{Logger: requestLogger})
 ```
 
 ## Development

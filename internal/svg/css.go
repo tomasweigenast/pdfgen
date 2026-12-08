@@ -105,7 +105,7 @@ func parseStylesheets(root *element, url string, env Env) (*styleRules, error) {
 			normal, important := parseDeclarations(rule.Content)
 			selectors, err := selector.Compile(rule.Prelude, nil)
 			if err != nil {
-				logging.Warnf("Failed to apply CSS rule in SVG rule: %s", err)
+				logging.Warnf(env.Logger, "Failed to apply CSS rule in SVG rule: %s", err)
 				return false
 			}
 			for _, sel := range selectors {
@@ -136,13 +136,13 @@ func addFontFace(rule *syntax.AtRule, url string, env Env) {
 	}
 	content := syntax.ParseBlocksContents(rule.Content, false, false)
 	descriptors := map[string]any{}
-	for _, d := range validation.PreprocessDescriptors("font-face", url, content) {
+	for _, d := range validation.PreprocessDescriptors(env.Logger, "font-face", url, content) {
 		descriptors[d.Name] = d.Value
 	}
 	for _, key := range []string{"src", "font-family"} {
 		if _, ok := descriptors[key]; !ok {
 			line, column := rule.Pos()
-			logging.Warnf("Missing %s descriptor in '@font-face' rule at %d:%d", key, line, column)
+			logging.Warnf(env.Logger, "Missing %s descriptor in '@font-face' rule at %d:%d", key, line, column)
 			return
 		}
 	}
@@ -160,6 +160,6 @@ func addFontFace(rule *syntax.AtRule, url string, env Env) {
 		return io.ReadAll(resp.Body)
 	}
 	if err := env.FontConfig.AddFontFace(face, fetch); err != nil {
-		logging.Warnf("Font-face %s cannot be loaded", logging.Repr(face.Family))
+		logging.Warnf(env.Logger, "Font-face %s cannot be loaded", logging.Repr(face.Family))
 	}
 }

@@ -2,6 +2,7 @@ package computed
 
 import (
 	"fmt"
+	"log/slog"
 	"math"
 
 	"github.com/tomasweigenast/pdfgen/internal/css/props"
@@ -378,33 +379,33 @@ var contentTypes = map[string]bool{
 	"target-counters()": true, "target-text()": true,
 }
 
-func contentList(items []props.ContentItem) []props.ContentItem {
+func contentList(logger *slog.Logger, items []props.ContentItem) []props.ContentItem {
 	out := make([]props.ContentItem, 0, len(items))
 	for _, item := range items {
 		if contentTypes[item.Type] {
 			out = append(out, item)
 		} else {
-			logging.Warnf("Unable to compute content: %v", item)
+			logging.Warnf(logger, "Unable to compute content: %v", item)
 		}
 	}
 	return out
 }
 
-func computeBookmarkLabel(_ props.ComputeContext, _ props.PropID, v props.Value) props.Value {
+func computeBookmarkLabel(ctx props.ComputeContext, _ props.PropID, v props.Value) props.Value {
 	if list, ok := v.(props.ContentList); ok {
-		return props.ContentList(contentList(list))
+		return props.ContentList(contentList(ctx.Logger(), list))
 	}
 	return v
 }
 
-func computeStringSet(_ props.ComputeContext, _ props.PropID, v props.Value) props.Value {
+func computeStringSet(ctx props.ComputeContext, _ props.PropID, v props.Value) props.Value {
 	set, ok := v.(props.StringSet)
 	if !ok {
 		return v
 	}
 	out := make(props.StringSet, len(set))
 	for i, entry := range set {
-		out[i] = props.StringSetEntry{Name: entry.Name, Content: contentList(entry.Content)}
+		out[i] = props.StringSetEntry{Name: entry.Name, Content: contentList(ctx.Logger(), entry.Content)}
 	}
 	return out
 }
@@ -426,7 +427,7 @@ func computeContent(ctx props.ComputeContext, _ props.PropID, v props.Value) pro
 	case "none":
 		return props.Content{Keyword: "inhibit"}
 	case "":
-		return props.Content{Items: contentList(c.Items)}
+		return props.Content{Items: contentList(ctx.Logger(), c.Items)}
 	}
 	return c
 }

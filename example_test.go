@@ -289,6 +289,27 @@ func ExampleFetcher() {
 	// true memory:missing.css
 }
 
+// Give a rendering its own logger, so that renderings running at the same
+// time keep their warnings apart. The document writes with the same logger.
+func ExampleOptions_logger() {
+	var warnings bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&warnings, &slog.HandlerOptions{Level: slog.LevelWarn})).With("request", 42)
+
+	html, err := pdfgen.HTMLFromString(`<p style="color: not-a-color">Text</p>`)
+	if err != nil {
+		log.Fatal(err)
+	}
+	doc, err := html.Render(pdfgen.Options{Logger: logger})
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err := doc.WritePDF(io.Discard, pdfgen.Options{}); err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(strings.Contains(warnings.String(), `"request":42`))
+	// Output: true
+}
+
 // Receive the warnings about content that is skipped, here as JSON lines.
 func ExampleSetLogger() {
 	var warnings bytes.Buffer

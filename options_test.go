@@ -66,6 +66,9 @@ func TestOptionsCoverEveryDefaultOption(t *testing.T) {
 		}
 		mapped[field] = true
 	}
+	// Logger belongs to one rendering, while the default options are
+	// shared by every rendering of the program.
+	mapped["Logger"] = true
 	var unmapped []string
 	for i := 0; i < typ.NumField(); i++ {
 		if f := typ.Field(i); f.IsExported() && !mapped[f.Name] {

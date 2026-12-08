@@ -26,9 +26,9 @@ func TestW3CDateToPDF(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.in, func(t *testing.T) {
 			testutil.AssertNoLogs(t)
-			got, ok := w3cDateToPDF(&tt.in, "created")
+			got, ok := w3cDateToPDF(nil, &tt.in, "created")
 			if !ok || got != tt.want {
-				t.Errorf("w3cDateToPDF(%q) = %q, %v; want %q", tt.in, got, ok, tt.want)
+				t.Errorf("w3cDateToPDF(nil, %q) = %q, %v; want %q", tt.in, got, ok, tt.want)
 			}
 		})
 	}
@@ -37,13 +37,13 @@ func TestW3CDateToPDF(t *testing.T) {
 func TestW3CDateToPDFRejectsInvalidDates(t *testing.T) {
 	logs := testutil.CaptureLogs(t)
 	bad := "yesterday"
-	if got, ok := w3cDateToPDF(&bad, "created"); ok {
-		t.Errorf("w3cDateToPDF(%q) = %q, want failure", bad, got)
+	if got, ok := w3cDateToPDF(nil, &bad, "created"); ok {
+		t.Errorf("w3cDateToPDF(nil, %q) = %q, want failure", bad, got)
 	}
 	if got := logs.Warnings(); len(got) != 1 {
 		t.Errorf("logged %q, want one warning", got)
 	}
-	if _, ok := w3cDateToPDF(nil, "created"); ok {
+	if _, ok := w3cDateToPDF(nil, nil, "created"); ok {
 		t.Error("a missing date is not a date")
 	}
 }

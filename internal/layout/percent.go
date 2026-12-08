@@ -79,7 +79,7 @@ func resolveCalc(c *props.Calc, style *computed.Style, referTo units.MaybeFloat)
 		return units.Auto
 	}
 	if err != nil || resolved == nil {
-		logging.Warnf("Invalid math function: %s", c.Function.Serialize())
+		logging.Warnf(style.Logger(), "Invalid math function: %s", c.Function.Serialize())
 		return units.F(0)
 	}
 	switch t := resolved.(type) {
@@ -93,7 +93,7 @@ func resolveCalc(c *props.Calc, style *computed.Style, referTo units.MaybeFloat)
 	case *syntax.NumberToken:
 		return units.F(t.Value)
 	}
-	logging.Warnf("Invalid math function: %s", c.Function.Serialize())
+	logging.Warnf(style.Logger(), "Invalid math function: %s", c.Function.Serialize())
 	return units.F(0)
 }
 
@@ -105,7 +105,7 @@ func lengthOf(style *computed.Style, id props.PropID) props.Length {
 	case props.Pixels:
 		return props.Px(float64(v))
 	}
-	logging.Warnf("Property %s is not a length", id.Name())
+	logging.Warnf(style.Logger(), "Property %s is not a length", id.Name())
 	return props.LengthKeyword("auto")
 }
 

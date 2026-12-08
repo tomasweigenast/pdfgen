@@ -46,7 +46,7 @@ func TestImagesFromSeparateRenderingsAreEmbedded(t *testing.T) {
 	pages := append(first.RenderPages(t), second.RenderPages(t)...)
 
 	var out bytes.Buffer
-	if err := pdf.NewDocument(pages, first.HTML.Metadata()).WritePDF(&out, pdf.Options{Uncompressed: true}); err != nil {
+	if err := pdf.NewDocument(pages, first.HTML.Metadata(nil)).WritePDF(&out, pdf.Options{Uncompressed: true}); err != nil {
 		t.Fatalf("write PDF: %v", err)
 	}
 	if n := bytes.Count(out.Bytes(), dctFilter); n != 2 {

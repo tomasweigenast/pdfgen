@@ -19,7 +19,7 @@ func TestPreparedImagesEmbedTheSameData(t *testing.T) {
 			}
 			want := writeEmbedded(t, embed(t, get(), false, ratio))
 			prepared := get()
-			if err := prepared.Prepare(ratio); err != nil {
+			if err := prepared.Prepare(nil, ratio); err != nil {
 				t.Fatal(err)
 			}
 			if got := writeEmbedded(t, embed(t, prepared, false, ratio)); string(got) != string(want) {

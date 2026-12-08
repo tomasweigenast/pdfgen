@@ -49,6 +49,7 @@ type Face struct {
 
 	loader *opentype.Loader
 	axes   []Axis
+	avar   []tables.SegmentMaps
 	hb     map[int32]*harfbuzz.Font
 	// buffers holds shaping buffers, which keep the shape plans made for
 	// the face: making a plan costs far more than shaping a short run.
@@ -101,6 +102,7 @@ func newFace(raw []byte, index int, ld *opentype.Loader, gt *font.Font) *Face {
 	}
 	f.buffers = newBufferPool()
 	f.axes = readAxes(ld)
+	f.avar = readAvar(ld)
 	f.color = colorTables(ld)
 	return f
 }
@@ -165,7 +167,9 @@ func (f *Face) Instance(vars []font.Variation) *Face {
 	}
 	inst := *f
 	inst.GoText = font.NewFace(f.GoText.Font)
-	inst.GoText.SetVariations(vars)
+	if len(vars) > 0 {
+		inst.GoText.SetCoords(normalizedCoords(f.axes, f.avar, vars))
+	}
 	inst.Variations = vars
 	inst.hb = map[int32]*harfbuzz.Font{}
 	inst.buffers = newBufferPool()

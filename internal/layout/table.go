@@ -563,7 +563,7 @@ func (l *tableLayouter) groupLayout(group *boxes.TableRowGroupBox, positionY, bo
 			spanned := l.spannedWidths(cell.GridX, cell.ColSpan)
 			cell.ColSpan = len(spanned)
 			if cell.ColSpan == 0 {
-				logging.Warnf("This row has more columns than the table, ignored %d cells", len(cells)-indexCell)
+				logging.Warnf(l.ctx.logger(), "This row has more columns than the table, ignored %d cells", len(cells)-indexCell)
 				break
 			}
 			resolvePercentages(cell, containingBlockOf(table))

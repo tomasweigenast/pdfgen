@@ -361,7 +361,7 @@ func fragment(url string) string {
 // resolveURL resolves a URL found in a document against baseURL. Relative
 // URLs are kept when there is no base.
 func resolveURL(url, baseURL string) string {
-	resolved, _ := html.ParseURL(url, baseURL, true)
+	resolved, _ := html.ParseURL(nil, url, baseURL, true) // relative URLs are kept: nothing is logged
 	return resolved
 }
 

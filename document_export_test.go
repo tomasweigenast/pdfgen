@@ -25,7 +25,7 @@ func ResolvedLinks(d *Document) []ResolvedPage {
 		data[i] = &p.Data
 	}
 	var out []ResolvedPage
-	for _, r := range anchors.ResolveLinks(data) {
+	for _, r := range anchors.ResolveLinks(nil, data) {
 		var page ResolvedPage
 		for _, l := range r.Links {
 			page.Links = append(page.Links, linkOf(l))

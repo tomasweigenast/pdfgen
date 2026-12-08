@@ -1,6 +1,7 @@
 package tags
 
 import (
+	"log/slog"
 	"slices"
 	"strconv"
 	"strings"
@@ -46,7 +47,7 @@ type Page struct {
 // Every marked-content sequence and every annotation of the boxes gets an
 // entry in the parent tree: the sequences under the index of their page, the
 // annotations under the keys that follow.
-func Add(file *writer.PDF, pages []Page, pdfVersion string) {
+func Add(logger *slog.Logger, file *writer.PDF, pages []Page, pdfVersion string) {
 	parentTree := writer.NewDict()
 	root := writer.NewDict(
 		"Type", writer.Name("StructTreeRoot"),
@@ -72,7 +73,7 @@ func Add(file *writer.PDF, pages []Page, pdfVersion string) {
 		document.dict.Set("NS", namespace)
 	}
 
-	b := &builder{file: file, document: document, cells: map[*boxes.BoxFields]*writer.Dict{}}
+	b := &builder{log: logger, file: file, document: document, cells: map[*boxes.BoxFields]*writer.Dict{}}
 	pageRefs := file.PageRefs()
 	var nums writer.Array
 	for i, page := range pages {
@@ -114,7 +115,7 @@ func Add(file *writer.PDF, pages []Page, pdfVersion string) {
 	catalog.Set("ViewerPreferences", writer.NewDict("DisplayDocTitle", writer.Bool(true)))
 	catalog.Set("MarkInfo", writer.NewDict("Marked", writer.Bool(true)))
 	if _, ok := catalog.Get("Lang"); !ok {
-		logging.Errorf(`Missing required "lang" attribute at the root of the document`)
+		logging.Errorf(logger, `Missing required "lang" attribute at the root of the document`)
 		catalog.Set("Lang", writer.Text(""))
 	}
 }
@@ -139,6 +140,9 @@ type annotation struct {
 
 // builder builds the structure elements of the pages of a file.
 type builder struct {
+	// log receives the errors about the structure; nil means
+	// logging.Logger.
+	log      *slog.Logger
 	file     *writer.PDF
 	document *element
 	elements []*element
@@ -294,7 +298,7 @@ func (b *builder) buildElement(box boxes.Box, parent *element, tag string) []*el
 			if !ok {
 				src = "unknown"
 			}
-			logging.Errorf(`Image "%s" has no required alt description`, src)
+			logging.Errorf(b.log, `Image "%s" has no required alt description`, src)
 		}
 	case tag == "Table":
 		// The element of a table wraps the table and its captions.

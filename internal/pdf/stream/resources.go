@@ -4,6 +4,7 @@ import (
 	"github.com/tomasweigenast/pdfgen/internal/css/syntax"
 	"github.com/tomasweigenast/pdfgen/internal/pdf/fonts"
 	"github.com/tomasweigenast/pdfgen/internal/pdf/writer"
+	"log/slog"
 )
 
 // namedMap is a resource category: names mapped to resources, in
@@ -56,6 +57,13 @@ type Resources struct {
 	// to choose how fonts are embedded; otherwise the first font used
 	// creates a registry that subsets. It is shared with child resources.
 	Fonts *fonts.Registry
+	// NoInterpolation drops the interpolation of every image added to the
+	// streams of the resources, for the standards that forbid it.
+	NoInterpolation bool
+	// Logger receives the warnings about the fonts and images of the
+	// resources; nil means logging.Logger. It is shared with child
+	// resources.
+	Logger *slog.Logger
 }
 
 // NewResources returns empty resources that refer to colorSpace.
@@ -66,12 +74,13 @@ func NewResources(colorSpace writer.Object) *Resources {
 // child returns the resources of a form XObject or pattern: empty
 // categories, with the color spaces of r.
 func (r *Resources) child() *Resources {
-	return &Resources{ColorSpace: r.ColorSpace, Fonts: r.registry(), images: r.imageRegistry()}
+	return &Resources{ColorSpace: r.ColorSpace, Fonts: r.registry(), images: r.imageRegistry(), NoInterpolation: r.NoInterpolation, Logger: r.Logger}
 }
 
 func (r *Resources) registry() *fonts.Registry {
 	if r.Fonts == nil {
 		r.Fonts = fonts.NewRegistry(false)
+		r.Fonts.Logger = r.Logger
 	}
 	return r.Fonts
 }

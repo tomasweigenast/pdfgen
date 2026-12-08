@@ -108,7 +108,7 @@ func drawFirstLine(s *stream.Stream, tb *boxes.TextBox, textOverflow props.Keywo
 	switch {
 	case textOverflow == "ellipsis":
 		if lay.MaxWidth == nil {
-			logging.Warnf("text-overflow: ellipsis needs a width, ignored")
+			logging.Warnf(s.Logger(), "text-overflow: ellipsis needs a width, ignored")
 			line = lay.FirstLine()
 			break
 		}

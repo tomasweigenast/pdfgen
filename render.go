@@ -27,6 +27,12 @@ func (h *HTML) Render(opts Options) (*Document, error) {
 	if fontConfig == nil {
 		fontConfig = NewFontConfiguration()
 	}
+	// A font configuration is never used by two renderings at once, so it
+	// can report to the logger of the current one.
+	fontConfig.config.SetLogger(opts.Logger)
+	// Forget the logger once the rendering ends, so a reused configuration
+	// does not report to it.
+	defer fontConfig.config.SetLogger(nil)
 	env := &cascade.Environment{
 		MediaType:    h.mediaType,
 		Fetcher:      h.fetcher,
@@ -34,9 +40,11 @@ func (h *HTML) Render(opts Options) (*Document, error) {
 		CounterStyle: opts.CounterStyle.registry(),
 
 		ColorProfiles: &cascade.ColorProfiles{},
+		Logger:        opts.Logger,
 	}
 	logging.Progressf("Step 2 - Fetching and parsing CSS")
 	collector := targets.NewCollector()
+	collector.Logger = opts.Logger
 	cascadeOpts := cascade.Options{
 		Environment:         env,
 		PresentationalHints: opts.PresentationalHints,
@@ -72,13 +80,15 @@ func (h *HTML) Render(opts Options) (*Document, error) {
 		JPEGQuality:    opts.jpegQuality(),
 		DPI:            opts.DPI,
 		FontConfig:     fontConfig.config,
+		Logger:         opts.Logger,
 	})
 	builder := &boxes.Builder{
 		StyleFor:     styleFor,
 		GetImage:     getImage,
-		InlineSVG:    svg.NewInlineLoader(context.Background(), h.fetcher, getImage, fontConfig.config),
+		InlineSVG:    svg.NewInlineLoader(context.Background(), h.fetcher, getImage, fontConfig.config, opts.Logger),
 		Targets:      collector,
 		CounterStyle: env.CounterStyle,
+		Logger:       opts.Logger,
 	}
 	root, err := builder.Build(h.doc)
 	if err != nil {
@@ -90,10 +100,11 @@ func (h *HTML) Render(opts Options) (*Document, error) {
 	if err != nil {
 		return nil, fmt.Errorf("lay out document: %w", err)
 	}
-	pdfDoc := pdf.NewDocument(pages, h.doc.Metadata())
+	pdfDoc := pdf.NewDocument(pages, h.doc.Metadata(opts.Logger))
 	pdfDoc.ColorProfiles = env.ColorProfiles
 	doc := newDocument(pdfDoc)
 	doc.fetcher = h.fetcher
+	doc.logger = opts.Logger
 	return doc, nil
 }
 

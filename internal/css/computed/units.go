@@ -72,7 +72,7 @@ func (s *Style) viewportToPixels(value float64, unit string) float64 {
 	}
 	var width, height float64
 	if size == nil {
-		logging.Warnf("%s unit resolved before first page layout", unit)
+		logging.Warnf(s.Logger(), "%s unit resolved before first page layout", unit)
 		width, _ = units.AbsoluteToPixels(props.InitialPageSize.Width, props.InitialPageSize.Unit)
 		height, _ = units.AbsoluteToPixels(props.InitialPageSize.Height, props.InitialPageSize.Unit)
 	} else {

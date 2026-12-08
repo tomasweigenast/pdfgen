@@ -3,6 +3,7 @@ package layout
 import (
 	"cmp"
 	"fmt"
+	"log/slog"
 	"maps"
 	"math"
 	"slices"
@@ -395,7 +396,7 @@ func (t *gridTracks) addTrack(size props.TrackSize) {
 
 // addItem adds a names or track item of a template, and expands repeat()
 // (CSS Grid 1 §7.2.3). Auto repetitions are not supported and repeat once.
-func (t *gridTracks) addItem(item props.GridItem) {
+func (t *gridTracks) addItem(logger *slog.Logger, item props.GridItem) {
 	switch item.Kind {
 	case props.GridLineNames:
 		t.addNames(item.Names)
@@ -404,12 +405,12 @@ func (t *gridTracks) addItem(item props.GridItem) {
 	case props.GridRepeat:
 		count := item.Count
 		if item.Auto != "" {
-			logging.Warnf("\"auto-fit\" and \"auto-fill\" are unsupported in repeat()")
+			logging.Warnf(logger, "\"auto-fit\" and \"auto-fill\" are unsupported in repeat()")
 			count = 1
 		}
 		for range count {
 			for _, sub := range item.Items {
-				t.addItem(sub)
+				t.addItem(logger, sub)
 			}
 		}
 	}
@@ -450,15 +451,15 @@ func (t *gridTracks) appendTrack(size props.TrackSize) {
 
 // gridTemplateTracks builds an axis from grid-template-rows or
 // grid-template-columns (CSS Grid 1 §7.2).
-func gridTemplateTracks(template props.GridTemplate) gridTracks {
+func gridTemplateTracks(logger *slog.Logger, template props.GridTemplate) gridTracks {
 	var t gridTracks
 	if template.Subgrid {
-		logging.Warnf("Subgrids are unsupported")
+		logging.Warnf(logger, "Subgrids are unsupported")
 		t.finish()
 		return t
 	}
 	for _, item := range template.Items {
-		t.addItem(item)
+		t.addItem(logger, item)
 	}
 	t.finish()
 	return t
@@ -1003,7 +1004,7 @@ func absInt(n int) int {
 // alignTracks returns the start of each track of an axis, from start, with
 // the free space that is left after the tracks and their gaps (CSS Grid 1
 // §10.5 and §10.6).
-func alignTracks(start float64, free float64, sizes []float64, gap float64, keywords props.Keywords, baselineWarn bool) []float64 {
+func alignTracks(logger *slog.Logger, start float64, free float64, sizes []float64, gap float64, keywords props.Keywords, baselineWarn bool) []float64 {
 	n := len(sizes)
 	positions := make([]float64, 0, n)
 	pos := start
@@ -1041,7 +1042,7 @@ func alignTracks(start float64, free float64, sizes []float64, gap float64, keyw
 		}
 	default:
 		if baselineWarn && anyKeyword(keywords, "baseline") {
-			logging.Warnf("Baseline alignment is not supported for grid layout")
+			logging.Warnf(logger, "Baseline alignment is not supported for grid layout")
 		}
 		for _, size := range sizes {
 			positions = append(positions, pos)
@@ -1167,8 +1168,8 @@ func gridLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) Bloc
 	}
 	rowGap := flexGap(style.RowGap(), rowReferTo)
 
-	rows := gridTemplateTracks(style.GridTemplateRows())
-	columns := gridTemplateTracks(style.GridTemplateColumns())
+	rows := gridTemplateTracks(style.Logger(), style.GridTemplateRows())
+	columns := gridTemplateTracks(style.Logger(), style.GridTemplateColumns())
 
 	// The template areas set the minimum number of rows and columns.
 	areasColumns := 0
@@ -1438,12 +1439,12 @@ func gridLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) Bloc
 
 	// Step 3.5: align the tracks within the grid container (CSS Grid 1 §12.5).
 	colFree := max(0, b.Width.V-sumOf(colSizes))
-	columnsPositions := alignTracks(b.ContentBoxX(), colFree, colSizes, columnGap, style.JustifyContent(), false)
+	columnsPositions := alignTracks(style.Logger(), b.ContentBoxX(), colFree, colSizes, columnGap, style.JustifyContent(), false)
 	rowFree := 0.0
 	if !b.Height.Auto {
 		rowFree = max(0, b.Height.V-sumOf(rowSizes)-float64(len(rowSizes)-1)*rowGap)
 	}
-	rowsPositions := alignTracks(b.ContentBoxY(), rowFree, rowSizes, rowGap, style.AlignContent(), true)
+	rowsPositions := alignTracks(style.Logger(), b.ContentBoxY(), rowFree, rowSizes, rowGap, style.AlignContent(), true)
 
 	// Step 4: lay out the items in their containing blocks, and split them at
 	// the page bottom.
@@ -1867,7 +1868,7 @@ func (g *gridFragment) run() BlockResult {
 	newBox := g.container.CopyWithChildren(newChildren)
 	nb := newBox.Base()
 	if isInlineGrid(box) {
-		logging.Warnf("Inline grids are not supported")
+		logging.Warnf(g.ctx.logger(), "Inline grids are not supported")
 		// The baseline is the first one of the first row, or 0 without one.
 		value := 0.0
 		if baseline != nil {

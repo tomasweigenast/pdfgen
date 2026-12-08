@@ -3,6 +3,7 @@ package computed
 import (
 	"github.com/tomasweigenast/pdfgen/internal/css/props"
 	"github.com/tomasweigenast/pdfgen/internal/text/fonts"
+	"log/slog"
 )
 
 // Size is a width and a height in CSS pixels.
@@ -18,6 +19,9 @@ type Context struct {
 	// of the first page, which the pv* and v* units refer to. They are nil
 	// until the first page is laid out.
 	PageBox, PageArea *Size
+	// Logger receives the messages of the rendering; nil means
+	// logging.Logger.
+	Logger *slog.Logger
 
 	initial *Style
 }
