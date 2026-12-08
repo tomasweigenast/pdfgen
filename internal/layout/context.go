@@ -46,6 +46,10 @@ type Context struct {
 	bfcFrames       map[boxes.Box]*bfcFrame
 	brokenOutOfFlow []brokenOutOfFlow
 	err             error
+
+	// repeatedBoxes counts the boxes that pages repeat, up to
+	// maxRepeatedBoxes; repeatedBoxesLimit lowers that limit in tests.
+	repeatedBoxes, repeatedBoxesLimit int
 }
 
 type bfcFrame struct {

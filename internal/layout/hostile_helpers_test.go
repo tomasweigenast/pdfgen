@@ -19,7 +19,8 @@ import (
 // The limit is far above the time the layout needs once bounded, so that a
 // slow machine does not make the test flaky; an unbounded layout takes
 // minutes or more.
-func paginateWithin(t *testing.T, limit time.Duration, source string) ([]*boxes.PageBox, error) {
+// configure, when given, changes the context before the layout.
+func paginateWithin(t *testing.T, limit time.Duration, source string, configure ...func(*Context)) ([]*boxes.PageBox, error) {
 	t.Helper()
 	doc := csstest.Parse(t, source)
 	env := csstest.Environment()
@@ -45,8 +46,12 @@ func paginateWithin(t *testing.T, limit time.Duration, source string) ([]*boxes.
 	}
 	done := make(chan result, 1)
 	start := time.Now()
+	ctx := NewContext(builder)
+	for _, f := range configure {
+		f(ctx)
+	}
 	go func() {
-		pages, err := LayoutDocument(doc, root, NewContext(builder), 0)
+		pages, err := LayoutDocument(doc, root, ctx, 0)
 		done <- result{pages, err}
 	}()
 	timer := time.NewTimer(limit)
