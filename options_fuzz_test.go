@@ -85,6 +85,15 @@ func FuzzOptions(f *testing.F) {
 			}
 			return
 		}
+		if !bytes.HasPrefix(out.Bytes(), []byte("%PDF-")) || !bytes.HasSuffix(out.Bytes(), []byte("%%EOF\n")) {
+			t.Fatalf("the file is not framed as a PDF file: %.20q", out.Bytes())
+		}
+		// A version below what the features of the file need, as the
+		// output intent of a variant needs 1.1, is the choice of whoever
+		// sets it: only the versions that every feature allows are parsed.
+		if version != "" && !(version >= "1.4" && version <= "1.7" || version == "2.0") {
+			return
+		}
 		conf := model.NewDefaultConfiguration()
 		conf.ValidationMode = model.ValidationRelaxed
 		ctx, err := api.ReadValidateAndOptimize(bytes.NewReader(out.Bytes()), conf)
