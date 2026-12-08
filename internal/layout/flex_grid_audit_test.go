@@ -15,14 +15,15 @@ import (
 // than limit, which is how a loop that makes no progress shows up.
 func renderWithin(t *testing.T, limit time.Duration, source string) []*boxes.PageBox {
 	t.Helper()
-	type result struct{ pages []*boxes.PageBox }
-	done := make(chan result, 1)
+	var pages []*boxes.PageBox
+	done := make(chan struct{})
 	go func() {
-		done <- result{boxtest.RenderPages(t, `<style>@page{size:200px 200px}</style>`+source)}
+		defer close(done) // also when RenderPages fails the test
+		pages = boxtest.RenderPages(t, `<style>@page{size:200px 200px}</style>`+source)
 	}()
 	select {
-	case r := <-done:
-		return r.pages
+	case <-done:
+		return pages
 	case <-time.After(limit):
 		t.Fatalf("layout did not finish in %v", limit)
 		return nil
