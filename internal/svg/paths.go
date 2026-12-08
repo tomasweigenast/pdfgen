@@ -186,7 +186,7 @@ func drawPath(s *SVG, node *Node, fontSize float64) {
 					// omitted.
 					pending = append(pending, pathCommand{letter, data})
 				}
-				pending = append(pending, pathCommand{'l', formatFloat(x3) + " " + formatFloat(y3)})
+				pending = append(pending, pathCommand{'L', formatFloat(x3) + " " + formatFloat(y3)})
 				continue
 			}
 
@@ -281,11 +281,11 @@ func drawPath(s *SVG, node *Node, fontSize float64) {
 			curX, curY = x3, y3
 
 		case 'c', 'C':
+			x, y, xSet, ySet = curX, curY, true, true
 			x1, y1, data = point(s, data, fontSize)
 			x2, y2, data = point(s, data, fontSize)
 			x3, y3, data = point(s, data, fontSize)
 			if letter == 'c' {
-				x, y, xSet, ySet = curX, curY, true, true
 				x1 += x
 				x2 += x
 				x3 += x
@@ -294,7 +294,7 @@ func drawPath(s *SVG, node *Node, fontSize float64) {
 				y3 += y
 			}
 			node.Vertices = append(node.Vertices, [2]float64{
-				math.Atan2(y1-y2, x1-x2), math.Atan2(y3-y2, x3-x2)})
+				-math.Atan2(y-y1, x-x1), math.Atan2(y3-y2, x3-x2)})
 			st.CurveTo(x1, y1, x2, y2, x3, y3)
 			curX, curY = x3, y3
 

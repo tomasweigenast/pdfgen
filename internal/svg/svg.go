@@ -19,9 +19,19 @@ type tagFunc func(s *SVG, node *Node, fontSize float64)
 // renderer registers its tags from an init function.
 var tags = map[string]tagFunc{}
 
-// textTags are the tags drawn as text, which take part in the text anchor
-// and the text bounding box of their parent.
-var textTags = map[string]bool{"a": true, "text": true, "textPath": true, "tspan": true}
+// textTags are the text content elements, laid out in text chunks. An a
+// element is not one: its text is drawn by its tspan children.
+var textTags = map[string]bool{"text": true, "textPath": true, "tspan": true}
+
+// textChunk is a run of text aligned as a whole by text-anchor, started by
+// each text content element with an absolute x or y position.
+// SVG 1.1 §10.5.
+type textChunk struct {
+	stream    *stream.Stream
+	box       BoundingBox
+	anchor    string
+	direction string
+}
 
 // shapeTags are the tags filled and stroked once their path is drawn.
 var shapeTags = map[string]bool{
@@ -150,6 +160,10 @@ type SVG struct {
 	cursorPosition  [2]float64
 	cursorDPosition [2]float64
 	textPathWidth   float64
+	// textChunks are the chunks of the text element being drawn, nil
+	// outside text, and textStream the stream they are drawn on.
+	textChunks []*textChunk
+	textStream *stream.Stream
 	// text lays out the text, see textContext.
 	text *linebreak.Context
 
@@ -277,6 +291,8 @@ func (s *SVG) Draw(st *stream.Stream, concreteWidth, concreteHeight float64, bas
 // with the drawing of the document that embeds it as an image.
 func (s *SVG) draw(st *stream.Stream, concreteWidth, concreteHeight float64, baseURL string, visited *int) {
 	s.stream = st
+	// A previous drawing stopped by an error may have left text chunks.
+	s.textChunks, s.textStream = nil, nil
 	s.setSVGSize(s.tree, concreteWidth, concreteHeight)
 	s.baseURL = baseURL
 	s.visited = visited
@@ -300,12 +316,15 @@ func (s *SVG) drawNode(node *Node, fontSize float64, fillStroke bool, context *N
 
 	fontSize = size(node.Get("font-size", "1em"), fontSize, fontSize)
 
-	var originalStreams []*stream.Stream
+	var originalStream *stream.Stream
 
 	callFillStroke := fillStroke && shapeTags[node.Tag()]
 
+	// The stream may be a new text chunk when the node is drawn, the state
+	// is restored on the stream it was saved on.
+	pushed := s.stream
 	if fillStroke {
-		s.stream.PushState()
+		pushed.PushState()
 	}
 
 	if filter := s.filters.get(fragment(node.Get("filter", ""))); filter != nil && applyFilters != nil {
@@ -317,8 +336,18 @@ func (s *SVG) drawNode(node *Node, fontSize float64, fillStroke bool, context *N
 	opacity := alphaValue(node.Get("opacity", "1"))
 	grouped := fillStroke && 0 <= opacity && opacity < 1
 	if grouped {
-		originalStreams = append(originalStreams, s.stream)
+		originalStream = s.stream
 		s.stream = s.stream.AddGroup(0, 0, 0, 0) // BBox set after drawing
+	}
+
+	isText := textTags[node.Tag()]
+	firstChunk := false
+	if isText {
+		firstChunk = s.textChunks == nil
+		if firstChunk || node.Has("x") || node.Has("y") {
+			s.startTextChunk(node)
+		}
+		node.TextBoundingBox = emptyBoundingBox
 	}
 
 	var fill, stroke bool
@@ -330,22 +359,6 @@ func (s *SVG) drawNode(node *Node, fontSize float64, fillStroke bool, context *N
 		if clipPath := s.paths.get(id); clipPath != nil {
 			s.clip(node, clipPath, fontSize)
 		}
-	}
-
-	// Handle text anchor and set text bounding box.
-	textAnchorShift := false
-	var textAnchor string
-	var group *stream.Stream
-	if node.Display() && textTags[node.Tag()] {
-		textAnchor = node.Get("text-anchor", "start")
-		direction := node.Get("direction", "ltr")
-		textAnchorShift = !(textAnchor == "start" && direction == "ltr") && !(textAnchor == "end" && direction == "rtl")
-		if textAnchorShift {
-			group = s.stream.AddGroup(0, 0, 0, 0) // BBox set after drawing
-			originalStreams = append(originalStreams, s.stream)
-			s.stream = group
-		}
-		node.TextBoundingBox = emptyBoundingBox
 	}
 
 	// Save the concrete size of the root svg element.
@@ -362,55 +375,16 @@ func (s *SVG) drawNode(node *Node, fontSize float64, fillStroke bool, context *N
 
 	if node.Display() && !defTypes[node.Tag()] {
 		for _, child := range node.Children() {
-			newChunk := textAnchorShift && (child.Tag() == "text" || child.Has("x") || child.Has("y"))
-			var newStream *stream.Stream
-			if newChunk {
-				newStream = s.stream
-				s.stream = originalStreams[len(originalStreams)-1]
-			}
 			if node.Tag() == "use" {
 				context = node
 			}
 			s.drawNode(child, fontSize, fillStroke, context)
-			if newChunk {
-				s.stream = newStream
-			}
-			if textTags[node.Tag()] && textTags[child.Tag()] && child.Visible() {
-				box := child.TextBoundingBox
-				if !box.Valid() {
-					continue
-				}
-				x1, y1 := box[0], box[1]
-				node.TextBoundingBox = node.TextBoundingBox.Extend(
-					[2]float64{x1, y1}, [2]float64{x1 + box[2], y1 + box[3]})
-			}
 		}
 	}
 
 	// Restore the concrete and inner size of the root svg element.
 	if node.Tag() == "svg" {
 		s.setSVGSize(s.tree, concreteWidth, concreteHeight)
-	}
-
-	if textAnchorShift {
-		groupID := s.stream.ID()
-		s.stream = originalStreams[len(originalStreams)-1]
-		originalStreams = originalStreams[:len(originalStreams)-1]
-		s.stream.PushState()
-		if box := node.TextBoundingBox; box.Valid() {
-			x, y, width, height := box[0], box[1], box[2], box[3]
-			// Add extra space to include ink extents.
-			group.SetBBox(x-fontSize, y-fontSize, x+width+fontSize, y+height+fontSize)
-			xAlign := width
-			if textAnchor == "middle" {
-				xAlign = width / 2
-			}
-			if node.Tag() == "text" || node.Has("x") || node.Has("y") {
-				s.stream.Transform(1, 0, 0, 1, -xAlign, 0)
-			}
-		}
-		s.stream.DrawXObject(groupID)
-		s.stream.PopState()
 	}
 
 	if mask := s.masks.get(fragment(node.Get("mask", ""))); mask != nil && paintMask != nil {
@@ -425,6 +399,15 @@ func (s *SVG) drawNode(node *Node, fontSize float64, fillStroke bool, context *N
 		drawMarkers(s, node, fontSize, fillStroke)
 	}
 
+	if isText {
+		if chunk := s.currentTextChunk(); chunk != nil {
+			chunk.box = mergeBoundingBoxes(chunk.box, node.TextBoundingBox)
+		}
+		if firstChunk {
+			node.TextBoundingBox = s.drawTextChunks(fontSize)
+		}
+	}
+
 	if grouped {
 		box, ok := s.calculateBoundingBox(node, fontSize, true)
 		if !ok {
@@ -434,7 +417,7 @@ func (s *SVG) drawNode(node *Node, fontSize float64, fillStroke bool, context *N
 		s.stream.SetBBox(x, y, x+width, y+height)
 
 		groupID := s.stream.ID()
-		s.stream = originalStreams[len(originalStreams)-1]
+		s.stream = originalStream
 		fillToo := true
 		s.stream.SetAlpha(opacity, true, &fillToo)
 		s.stream.DrawXObject(groupID)
@@ -447,8 +430,80 @@ func (s *SVG) drawNode(node *Node, fontSize float64, fillStroke bool, context *N
 	}
 
 	if fillStroke {
-		s.stream.PopState()
+		pushed.PopState()
 	}
+}
+
+// startTextChunk starts a text chunk drawn in its own group, aligned once
+// the whole text element is drawn.
+func (s *SVG) startTextChunk(node *Node) {
+	if s.textChunks == nil {
+		s.textChunks = []*textChunk{}
+		s.textStream = s.stream
+	}
+	s.stream = s.textStream.AddGroup(0, 0, 0, 0) // BBox set after drawing
+	s.textChunks = append(s.textChunks, &textChunk{
+		stream:    s.stream,
+		box:       emptyBoundingBox,
+		anchor:    node.Get("text-anchor", "start"),
+		direction: node.Get("direction", "ltr"),
+	})
+}
+
+// currentTextChunk returns the text chunk drawn on the current stream, if
+// any.
+func (s *SVG) currentTextChunk() *textChunk {
+	for i := len(s.textChunks) - 1; i >= 0; i-- {
+		if s.textChunks[i].stream == s.stream {
+			return s.textChunks[i]
+		}
+	}
+	return nil
+}
+
+// drawTextChunks shifts each text chunk according to its text-anchor, draws
+// it, and returns the bounding box of the aligned chunks.
+func (s *SVG) drawTextChunks(fontSize float64) BoundingBox {
+	box := emptyBoundingBox
+	for _, chunk := range s.textChunks {
+		if !chunk.box.Valid() {
+			continue
+		}
+		x, y, width, height := chunk.box[0], chunk.box[1], chunk.box[2], chunk.box[3]
+		// Only the known values shift the chunk. SVG 2 §11.10.1.
+		shift := 0.0
+		switch {
+		case chunk.anchor == "end" && chunk.direction == "ltr",
+			chunk.anchor == "start" && chunk.direction == "rtl":
+			shift = width
+		case chunk.anchor == "middle":
+			shift = width / 2
+		}
+		s.textStream.PushState()
+		s.textStream.Transform(1, 0, 0, 1, -shift, 0)
+		// Add extra space to include ink extents.
+		x, y = x-fontSize, y-fontSize
+		width, height = width+2*fontSize, height+2*fontSize
+		chunk.stream.SetBBox(x, y, x+width, y+height)
+		s.textStream.DrawXObject(chunk.stream.ID())
+		s.textStream.PopState()
+		box = mergeBoundingBoxes(box, BoundingBox{x - shift, y, width, height})
+	}
+	s.textChunks = nil
+	s.stream = s.textStream
+	s.textStream = nil
+	return box
+}
+
+// mergeBoundingBoxes returns the bounding box including the valid boxes.
+func mergeBoundingBoxes(boxes ...BoundingBox) BoundingBox {
+	merged := emptyBoundingBox
+	for _, b := range boxes {
+		if b.Valid() {
+			merged = merged.Extend([2]float64{b[0], b[1]}, [2]float64{b[0] + b[2], b[1] + b[3]})
+		}
+	}
+	return merged
 }
 
 // drawTag calls a tag function, stopping silently at a pointError.

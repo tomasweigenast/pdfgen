@@ -15,7 +15,6 @@ import (
 )
 
 func init() {
-	tags["a"] = drawText
 	tags["text"] = drawText
 	tags["textPath"] = drawText
 	tags["tspan"] = drawText
