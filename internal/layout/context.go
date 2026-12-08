@@ -45,7 +45,10 @@ type Context struct {
 	bfcStack        []*bfcFrame
 	bfcFrames       map[boxes.Box]*bfcFrame
 	brokenOutOfFlow []brokenOutOfFlow
-	err             error
+	// leaderCopies counts the copies of leader texts made in the current
+	// pass of the layout, to bound them (see maxLeaderCopiesPerPass).
+	leaderCopies int
+	err          error
 }
 
 type bfcFrame struct {
