@@ -193,7 +193,10 @@ func (h *Hyphenator) Iterate(word string) []Split {
 	for i := len(positions) - 1; i >= 0; i-- {
 		p := positions[i]
 		if p.Alt == nil {
-			splits = append(splits, Split{string(runes[:p.Index]), string(runes[p.Index:])})
+			// Positions index the lowercased word, which is longer when it
+			// holds U+0130.
+			at := clamp(p.Index, len(runes))
+			splits = append(splits, Split{string(runes[:at]), string(runes[at:])})
 			continue
 		}
 		change := p.Alt.Change
