@@ -3,7 +3,6 @@ package html
 import (
 	"bytes"
 	"fmt"
-	"log/slog"
 
 	"golang.org/x/net/html/charset"
 	"golang.org/x/text/encoding"
@@ -42,10 +41,6 @@ var bomEncodings = []struct {
 // Standard that need a second parse, such as a declaration found after the prescan window, are
 // not followed.
 func DetectEncoding(data []byte, override, transport string) (enc encoding.Encoding, name string, bomLen int) {
-	return detectEncoding(nil, data, override, transport)
-}
-
-func detectEncoding(logger *slog.Logger, data []byte, override, transport string) (enc encoding.Encoding, name string, bomLen int) {
 	for _, b := range bomEncodings {
 		if bytes.HasPrefix(data, []byte(b.mark)) {
 			return b.enc, b.name, len(b.mark)
@@ -57,7 +52,7 @@ func detectEncoding(logger *slog.Logger, data []byte, override, transport string
 		}
 		enc, name := charset.Lookup(label)
 		if name == "replacement" {
-			warnReplacement(logger, fmt.Sprintf("charset %q", label))
+			warnReplacement(fmt.Sprintf("charset %q", label))
 			continue
 		}
 		if enc != nil {
@@ -67,7 +62,7 @@ func detectEncoding(logger *slog.Logger, data []byte, override, transport string
 	prescan := data[:min(len(data), metaPrescanLimit)]
 	enc, name, _ = charset.DetermineEncoding(prescan, "")
 	if name == "replacement" {
-		warnReplacement(logger, "the charset declared by a meta element")
+		warnReplacement("the charset declared by a meta element")
 		// The prescan stops at the first meta whose label is known. Blank
 		// out the replacement labels so that it goes on as after an
 		// unknown label, to a later meta or to the default.
@@ -102,14 +97,14 @@ func hideReplacementLabels(b []byte) []byte {
 	return out
 }
 
-func warnReplacement(logger *slog.Logger, what string) {
-	logging.Warnf(logger, "Ignored %s: it names the replacement encoding, which would discard the document text", what)
+func warnReplacement(what string) {
+	logging.Warnf(nil, "Ignored %s: it names the replacement encoding, which would discard the document text", what)
 }
 
 // decode converts an HTML byte stream to UTF-8. Bytes that are invalid in
 // the detected encoding become U+FFFD.
-func decode(logger *slog.Logger, data []byte, override, transport string) (text, name string, err error) {
-	enc, name, bomLen := detectEncoding(logger, data, override, transport)
+func decode(data []byte, override, transport string) (text, name string, err error) {
+	enc, name, bomLen := DetectEncoding(data, override, transport)
 	out, err := enc.NewDecoder().Bytes(data[bomLen:])
 	if err != nil {
 		return "", name, err

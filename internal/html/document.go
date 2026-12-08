@@ -3,7 +3,6 @@ package html
 import (
 	"fmt"
 	"io"
-	"log/slog"
 	"strings"
 
 	nethtml "golang.org/x/net/html"
@@ -43,13 +42,6 @@ type Option func(*options)
 
 type options struct {
 	transportEncoding string
-	logger            *slog.Logger
-}
-
-// WithLogger sets the logger that receives the warnings of the parse. It
-// defaults to the package logger.
-func WithLogger(logger *slog.Logger) Option {
-	return func(o *options) { o.logger = logger }
 }
 
 // WithTransportEncoding sets the charset announced by the transport, such
@@ -71,7 +63,7 @@ func Parse(r io.Reader, encoding, baseURL string, opts ...Option) (*Document, er
 	if err != nil {
 		return nil, fmt.Errorf("read HTML: %w", err)
 	}
-	text, name, err := decode(o.logger, data, encoding, o.transportEncoding)
+	text, name, err := decode(data, encoding, o.transportEncoding)
 	if err != nil {
 		return nil, fmt.Errorf("decode HTML as %s: %w", name, err)
 	}
