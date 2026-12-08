@@ -182,3 +182,71 @@ func TestManyNarrowColumnsAreLinear(t *testing.T) {
 		})
 	}
 }
+
+// Hyphenating the paragraph in each narrow column looked for the next break
+// in the whole rest of the paragraph, and tried every soft hyphen of it.
+func TestManyNarrowColumnsOfHyphenatedText(t *testing.T) {
+	if raceEnabled {
+		t.Skip("the race detector makes the layout of hundreds of columns too slow")
+	}
+	for _, test := range []struct {
+		name, paragraph, word string
+		words                 int
+	}{
+		{"auto", `lang="en" style="hyphens: auto"`, "wonderfully ", 1000},
+		{"manual", `style="hyphens: manual"`, "won­der­ful­ly ", 400},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := paginateWithin(t, 20*time.Second, `
+      <style>
+        @page { size: 200px 200px; margin: 0 }
+        body { margin: 0; font-family: testfont; font-size: 2px; line-height: 2px }
+      </style>
+      <div style="column-width: 0; column-gap: 0"><p `+test.paragraph+`>`+strings.Repeat(test.word, test.words)+`</p></div>`)
+			if err != nil {
+				t.Fatalf("layout: %v", err)
+			}
+		})
+	}
+}
+
+// A multi-column container laid out as a block, because it is nested too
+// deep, is placed beside a float as the block it becomes: its box keeps the
+// full width and its lines go around the float.
+func TestTooDeepColumnsBesideAFloat(t *testing.T) {
+	logs := testutil.CaptureLogs(t)
+	pages := paginate(t, `
+      <style>
+        @page { size: 200px 200px; margin: 0 }
+        body { margin: 0; font-family: testfont; font-size: 2px }
+        div { columns: 1 }
+      </style>`+strings.Repeat("<div>", maxColumnNesting)+`
+      <i style="display: block; float: left; width: 30px; height: 50px"></i>
+      <section style="columns: 2; column-gap: 0">x</section>
+      <article>x</article>`)
+	if len(logs.Warnings()) == 0 {
+		t.Fatal("no warning about nested multi-column layout")
+	}
+	placed := map[string][2]float64{}
+	for box := range boxes.Descendants(pages[0], true) {
+		tag := box.Base().ElementTag
+		if tag != "section" && tag != "article" {
+			continue
+		}
+		if _, ok := placed[tag]; !ok {
+			placed[tag] = [2]float64{box.Base().PositionX, boxWidth(box)}
+		}
+		if line, ok := box.(*boxes.LineBox); ok {
+			placed[tag+" line"] = [2]float64{line.PositionX, boxWidth(line)}
+		}
+	}
+	for _, key := range []string{"section", "section line"} {
+		article := strings.Replace(key, "section", "article", 1)
+		if placed[key] != placed[article] {
+			t.Errorf("%s at x, width %v, want %v as the %s", key, placed[key], placed[article], article)
+		}
+	}
+	if got := placed["section line"][0]; got != 30 {
+		t.Errorf("section line at x=%v, want 30 beside the float", got)
+	}
+}
