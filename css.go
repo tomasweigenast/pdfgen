@@ -42,7 +42,9 @@ func CSSFromFile(path string, o ...SourceOption) (*CSS, error) {
 // relative URLs in it resolve against the final URL of the response.
 func CSSFromURL(url string, o ...SourceOption) (*CSS, error) {
 	c := newSourceConfig(o)
-	src, err := urls.OpenURL(context.Background(), c.fetcherOrDefault(), url, c.baseURL)
+	fetcher := c.fetcherOrDefault()
+	defer urls.CloseIdle(fetcher)
+	src, err := urls.OpenURL(context.Background(), fetcher, url, c.baseURL)
 	if err != nil {
 		return nil, fmt.Errorf("fetch stylesheet: %w", err)
 	}
@@ -61,7 +63,9 @@ func CSSFromReader(r io.Reader, o ...SourceOption) (*CSS, error) {
 // otherwise.
 func CSSGuess(s string, o ...SourceOption) (*CSS, error) {
 	c := newSourceConfig(o)
-	src, err := urls.Guess(context.Background(), c.fetcherOrDefault(), s, c.baseURL)
+	fetcher := c.fetcherOrDefault()
+	defer urls.CloseIdle(fetcher)
+	src, err := urls.Guess(context.Background(), fetcher, s, c.baseURL)
 	if err != nil {
 		return nil, err
 	}

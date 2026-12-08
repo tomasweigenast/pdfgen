@@ -50,6 +50,7 @@ func HTMLFromFile(path string, o ...SourceOption) (*HTML, error) {
 func HTMLFromURL(url string, o ...SourceOption) (*HTML, error) {
 	c := newSourceConfig(o)
 	c.fetcher = c.fetcherOrDefault()
+	defer urls.CloseIdle(c.fetcher)
 	src, err := urls.OpenURL(context.Background(), c.fetcher, url, c.baseURL)
 	if err != nil {
 		return nil, fmt.Errorf("fetch document: %w", err)
@@ -71,6 +72,7 @@ func HTMLFromReader(r io.Reader, o ...SourceOption) (*HTML, error) {
 func HTMLGuess(s string, o ...SourceOption) (*HTML, error) {
 	c := newSourceConfig(o)
 	c.fetcher = c.fetcherOrDefault()
+	defer urls.CloseIdle(c.fetcher)
 	src, err := urls.Guess(context.Background(), c.fetcher, s, c.baseURL)
 	if err != nil {
 		return nil, err

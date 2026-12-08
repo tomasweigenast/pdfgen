@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 
 	"github.com/tomasweigenast/pdfgen/internal/boxes"
 	"github.com/tomasweigenast/pdfgen/internal/css/cascade"
@@ -14,6 +15,7 @@ import (
 	"github.com/tomasweigenast/pdfgen/internal/logging"
 	"github.com/tomasweigenast/pdfgen/internal/pdf"
 	"github.com/tomasweigenast/pdfgen/internal/svg"
+	"github.com/tomasweigenast/pdfgen/internal/urls"
 )
 
 // Render lays out the document in pages. Invalid or unsupported content,
@@ -27,6 +29,7 @@ func (h *HTML) Render(opts Options) (*Document, error) {
 	if err := opts.validateRender(); err != nil {
 		return nil, err
 	}
+	defer closeIdle(h, opts.Stylesheets)
 	fontConfig := opts.FontConfig
 	if fontConfig == nil {
 		fontConfig = NewFontConfiguration()
@@ -117,6 +120,18 @@ func (h *HTML) Render(opts Options) (*Document, error) {
 	doc.fetcher = h.fetcher
 	doc.logger = opts.Logger
 	return doc, nil
+}
+
+// closeIdle closes the connections that the fetchers of a rendering of h with
+// the stylesheets keep for later requests, with the goroutines serving them,
+// so that nothing is left open when the rendering ends.
+func closeIdle(h *HTML, stylesheets []*CSS) {
+	urls.CloseIdle(h.fetcher)
+	for _, css := range slices.Concat(h.uaStylesheets, stylesheets) {
+		if css != nil {
+			urls.CloseIdle(css.fetcher)
+		}
+	}
 }
 
 // WritePDF renders the document and writes it as a PDF file to w.

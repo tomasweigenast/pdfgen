@@ -155,10 +155,29 @@ func (f *DefaultFetcher) httpClient() *http.Client {
 			TLSHandshakeTimeout:   f.Timeout,
 			ResponseHeaderTimeout: f.Timeout,
 			ForceAttemptHTTP2:     true,
+			// A connection kept for the next request of a rendering keeps two
+			// goroutines and a socket; the renderings close them when they end
+			// (see CloseIdle), and this bounds how long a connection that
+			// nothing closes may stay open.
+			IdleConnTimeout: idleConnTimeout,
 		}
 		f.client = &http.Client{Transport: transport, CheckRedirect: f.checkRedirect}
 	})
 	return f.client
+}
+
+// idleConnTimeout is how long an unused HTTP connection stays open, the
+// value of http.DefaultTransport.
+const idleConnTimeout = 90 * time.Second
+
+// CloseIdle closes the HTTP connections that f keeps open for later requests,
+// when f is a *DefaultFetcher, so that a rendering leaves no connection, nor
+// the goroutines that serve it, behind. The requests in progress are not
+// affected, and later ones open new connections.
+func CloseIdle(f Fetcher) {
+	if d, ok := f.(*DefaultFetcher); ok && d != nil {
+		d.httpClient().CloseIdleConnections()
+	}
 }
 
 func (f *DefaultFetcher) checkRedirect(req *http.Request, via []*http.Request) error {
