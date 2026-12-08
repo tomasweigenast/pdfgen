@@ -160,7 +160,7 @@ var options = []*option{
 		help: "do not follow HTTP redirects",
 		set:  func(c *config, _ string) { c.noHTTPRedirects = true }},
 	{long: "block-private-networks", kind: kindBool, group: groupFetcher,
-		help: "do not connect to loopback, private or link-local addresses",
+		help: "do not connect to loopback, private or link-local addresses; a proxy from the environment is checked instead of the host",
 		set:  func(c *config, _ string) { c.blockPrivate = true }},
 	{long: "fail-on-http-errors", kind: kindBool, group: groupFetcher,
 		help: "stop the rendering at the first HTTP error",
