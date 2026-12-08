@@ -1,0 +1,28 @@
+package svg
+
+import (
+	"strings"
+	"testing"
+)
+
+const auditHead = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="100" height="100">`
+
+// mustDraw draws the document and fails the test on a panic that is not a
+// render error, which is what the callers recover from.
+func mustDraw(t *testing.T, doc string) (content string, err error) {
+	t.Helper()
+	c, _, err := drawForFuzz([]byte(doc))
+	return string(c), err
+}
+
+// A repeated radial gradient whose inner circle is larger than the outer one
+// has a negative repeat count; the drawing fails as a render error instead of
+// indexing outside the stops.
+func TestRadialGradientWithInnerCircleLargerThanOuter(t *testing.T) {
+	_, err := mustDraw(t, auditHead+`<radialGradient id="g" r="5" fr="12.5" spreadMethod="repeat">
+		<stop offset="0" stop-color="red"/><stop offset="1" stop-color="blue"/></radialGradient>
+		<rect width="100" height="100" fill="url(#g)"/></svg>`)
+	if err == nil || !strings.Contains(err.Error(), "repeat") {
+		t.Fatalf("err = %v, want a failure about the repeat count", err)
+	}
+}

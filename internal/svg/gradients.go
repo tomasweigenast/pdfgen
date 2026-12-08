@@ -425,6 +425,11 @@ func spreadRadialGradient(spread string, positions []float64, colors []syntax.Co
 		// No partial repeat, return.
 		return positions, colors, coords()
 	}
+	if !(partialRepeat > 0 && partialRepeat < 1) {
+		// An inner circle larger than the outer one (or a NaN) gives a
+		// negative count, which has no stops to search.
+		fail("gradient repeat count out of range")
+	}
 
 	// Iterate through positions in reverse order, from the outer circle to
 	// the original inner circle, to find positions from the inner circle
