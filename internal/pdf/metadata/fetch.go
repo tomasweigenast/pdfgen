@@ -25,6 +25,12 @@ func FetchXMP(fetcher urls.Fetcher, locations []string) ([][]byte, error) {
 	return out, nil
 }
 
+// maxXMPSize is the size above which an XMP metadata file is rejected. An XMP
+// packet is a few kilobytes, and the file is held in memory twice, as read
+// and as part of the packet, so the limit bounds what a source that never
+// ends can take.
+const maxXMPSize = 64 << 20
+
 func fetchXMP(fetcher urls.Fetcher, location string) ([]byte, error) {
 	var src *urls.Source
 	var err error
@@ -37,9 +43,12 @@ func fetchXMP(fetcher urls.Fetcher, location string) ([]byte, error) {
 		return nil, err
 	}
 	defer src.Body.Close()
-	data, err := io.ReadAll(src.Body)
+	data, err := io.ReadAll(io.LimitReader(src.Body, maxXMPSize+1))
 	if err != nil {
 		return nil, err
+	}
+	if len(data) > maxXMPSize {
+		return nil, fmt.Errorf("file is larger than %d bytes", maxXMPSize)
 	}
 	if src.ProtocolEncoding == "" {
 		return data, nil
