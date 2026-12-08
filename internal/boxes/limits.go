@@ -16,24 +16,39 @@ const (
 	// maxSpannedColumns bounds the column boxes that span attributes add to
 	// a box tree. Each one is a box of its own, so without it a few bytes of
 	// span=1000 attributes make millions of boxes; past it, a span counts
-	// as 1. The reference has no limit.
+	// as 1. The budget is kept per build of the tree and per creation of
+	// its anonymous boxes, which layout repeats for page content, so a tree
+	// gets about twice this. The reference has no limit.
 	maxSpannedColumns = 1 << 15
 	// collapsedCellRatio and collapsedGridBase bound the collapsed border
 	// grid of a table, which has an entry for each side of each slot of the
 	// grid, by the boxes of the table: its cells, rows and columns. Spans
 	// make slots without boxes, so a cell with colspan=1000 above 1000 empty
-	// rows made two million entries from a few kilobytes. A table over the
-	// bound is drawn with separated borders. The reference has no limit.
+	// rows made two million entries from a few kilobytes.
 	collapsedCellRatio = 32
 	collapsedGridBase  = 256
+	// maxCollapsedSpare is the number of grid entries beyond that bound
+	// that the tables of a box tree can use together (about 100 MB), so
+	// that ordinary tables made of wide cells keep their collapsed borders.
+	// A table that does not fit is drawn with separated borders. The
+	// reference has no limit.
+	maxCollapsedSpare = 1 << 20
 )
 
 // collapsedGridFits reports whether the collapsed border grid of a table of
 // width × height slots, made of the given number of boxes, is within the
-// bound.
-func collapsedGridFits(width, height, boxes int) bool {
+// bound, taking what is beyond it from spare.
+func collapsedGridFits(width, height, boxes int, spare *int) bool {
 	entries := (width+1)*height + width*(height+1)
-	return entries <= collapsedCellRatio*boxes+collapsedGridBase
+	excess := entries - (collapsedCellRatio*boxes + collapsedGridBase)
+	if excess <= 0 {
+		return true
+	}
+	if excess > *spare {
+		return false
+	}
+	*spare -= excess
+	return true
 }
 
 // clampSpan returns the value of a span or colspan attribute as HTML
@@ -61,6 +76,7 @@ func (s *spanBudget) take(n int, style *computed.Style) int {
 			s.warned = true
 			logging.Warnf(style.Logger(), "Too many table columns made by span attributes, the following spans are ignored")
 		}
+		s.left = 0
 		return 1
 	}
 	s.left -= n - 1

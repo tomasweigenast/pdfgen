@@ -107,6 +107,8 @@ func TestCollapsedBorderGridIsBounded(t *testing.T) {
 	// Ordinary tables, spans included, keep their collapsed borders.
 	for _, src := range []string{
 		`<table style="border-collapse: collapse"><tr><td colspan=100>a</table>`,
+		`<table style="border-collapse: collapse">` + strings.Repeat(`<tr><td colspan=50>x</td></tr>`, 100) + `</table>`,
+		`<table style="border-collapse: collapse"><tr><td colspan=1000>a</table>`,
 		`<table style="border-collapse: collapse"><tr><th colspan=40>h` +
 			strings.Repeat(`<tr>`+strings.Repeat(`<td>x`, 40), 3) + `</table>`,
 	} {

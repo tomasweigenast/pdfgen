@@ -23,7 +23,7 @@ func isInternalTableBox(b Box) bool {
 // in box and its descendants (CSS 2.1 §17.2.1). Tables are replaced by
 // their wrapper boxes.
 func anonymousTableBoxes(box Box) Box {
-	m := &tableModel{spans: newSpanBudget()}
+	m := &tableModel{spans: newSpanBudget(), collapsedSpare: maxCollapsedSpare}
 	return m.anonymousTableBoxes(box)
 }
 
@@ -31,6 +31,8 @@ func anonymousTableBoxes(box Box) Box {
 // columns that span attributes make in that tree.
 type tableModel struct {
 	spans *spanBudget
+	// collapsedSpare is what is left of maxCollapsedSpare.
+	collapsedSpare int
 }
 
 func (m *tableModel) anonymousTableBoxes(box Box) Box {
@@ -230,11 +232,11 @@ func (m *tableModel) wrapTable(box TableLike, children []Box) Box {
 				// A rowspan of zero spans the rest of the group (HTML 4.01
 				// §11.2.6).
 				if cell.RowSpan != 1 {
-					maxRowSpan := len(rowsOfGroup) - i
+					rowsLeft := len(rowsOfGroup) - i
 					if cell.RowSpan == 0 {
-						cell.RowSpan = maxRowSpan
+						cell.RowSpan = rowsLeft
 					} else {
-						cell.RowSpan = min(cell.RowSpan, maxRowSpan)
+						cell.RowSpan = min(cell.RowSpan, rowsLeft)
 					}
 					for len(busyUntil) < next {
 						busyUntil = append(busyUntil, -1)
@@ -257,7 +259,7 @@ func (m *tableModel) wrapTable(box TableLike, children []Box) Box {
 	table.Style = table.Style.Copy()
 	table.ColumnGroups = groups
 	if table.Style.BorderCollapse() == "collapse" {
-		if collapsedGridFits(gridWidth, gridHeight, cells+gridHeight+columnsOf(groups)) {
+		if collapsedGridFits(gridWidth, gridHeight, cells+gridHeight+columnsOf(groups), &m.collapsedSpare) {
 			table.CollapsedBorderGrid = CollapseTableBorders(table, gridWidth, gridHeight)
 		} else {
 			logging.Warnf(table.Style.Logger(), "Table grid of %d×%d too large for its %d cells, border-collapse ignored", gridWidth, gridHeight, cells)
