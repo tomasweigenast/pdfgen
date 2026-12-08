@@ -98,3 +98,38 @@ func TestGridRepeatCountIsCapped(t *testing.T) {
 		})
 	}
 }
+
+// nested wraps leaf in depth containers whose styles repeat from styles.
+func nested(depth int, styles []string, leaf string) string {
+	s := leaf
+	for i := 0; i < depth; i++ {
+		s = fmt.Sprintf(`<div style="%s">%s</div>`, styles[i%len(styles)], s)
+	}
+	return s
+}
+
+func TestDeeplyNestedFlexAndGridTerminate(t *testing.T) {
+	for name, styles := range map[string][]string{
+		"row":    {"display:flex"},
+		"column": {"display:flex;flex-direction:column"},
+		"grid":   {"display:grid"},
+		"mixed":  {"display:flex", "display:grid", "display:flex;flex-direction:column"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pages := renderWithin(t, 20*time.Second, nested(40, styles, "x"))
+			for _, p := range pages {
+				assertFiniteGeometry(t, p)
+			}
+		})
+	}
+}
+
+func TestWideTreeOfFlexContainersTerminates(t *testing.T) {
+	// Three branches per level and about 90 kB: without a limit the layouts
+	// of the items multiply at every level.
+	src := "x"
+	for len(src) < 90000 {
+		src = fmt.Sprintf(`<div style="display:flex;flex-direction:column">%s%s%s</div>`, src, src, src)
+	}
+	renderWithin(t, 60*time.Second, src)
+}

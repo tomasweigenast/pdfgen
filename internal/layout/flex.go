@@ -6,10 +6,12 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/tomasweigenast/pdfgen/internal/boxes"
 	"github.com/tomasweigenast/pdfgen/internal/css/computed"
 	"github.com/tomasweigenast/pdfgen/internal/css/props"
+	"github.com/tomasweigenast/pdfgen/internal/logging"
 	"github.com/tomasweigenast/pdfgen/internal/units"
 )
 
@@ -41,6 +43,47 @@ type flexLine struct {
 	lowerBaseline float64
 }
 
+// maxFlexGridLayouts is the number of flex and grid container layouts that one
+// outermost container may cause, which counts every probe of the sizes of its
+// items. Each container lays its items out several times, so nested containers
+// multiply the work: the cost of a chain of containers grows with the power of
+// its depth, and a wide tree of them has no practical end. Past the limit,
+// containers keep their box and lose their items.
+const maxFlexGridLayouts = 20000
+
+// flexGridWork holds, for each layout that is inside a flex or grid container,
+// the number of container layouts that its outermost container has made.
+var flexGridWork sync.Map // *Context -> *int
+
+// flexGridDepth returns the number of flex and grid containers that are being
+// laid out.
+func flexGridDepth(ctx *Context) int {
+	n := 0
+	for _, frame := range ctx.bfcStack {
+		if frame.SuppressFloats {
+			n++
+		}
+	}
+	return n
+}
+
+// chargeFlexGrid counts the layout of a flex or grid container against the
+// limit of its outermost container. It reports whether the container may keep
+// its items, and returns the function to defer for it to end the count.
+func chargeFlexGrid(ctx *Context) (ok bool, done func()) {
+	if flexGridDepth(ctx) == 0 {
+		flexGridWork.Store(ctx, new(int))
+		return true, func() { flexGridWork.Delete(ctx) }
+	}
+	count, found := flexGridWork.Load(ctx)
+	if !found {
+		return true, func() {}
+	}
+	n := count.(*int)
+	*n++
+	return *n <= maxFlexGridLayouts, func() {}
+}
+
 // flexLayout lays out a flex container and its items in fragments, as
 // described in CSS Flexbox 1 §9. Its items are laid out in the lines that
 // the main size of the container allows.
@@ -50,6 +93,12 @@ func flexLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) Bloc
 	if !ok {
 		ctx.fail(fmt.Errorf("flex layout of a %s box", box.Kind()))
 		return BlockResult{}
+	}
+	withinLimit, endCount := chargeFlexGrid(ctx)
+	defer endCount()
+	tooDeep := !withinLimit
+	if tooDeep {
+		logging.Warnf(box.Base().Style.Logger(), "Too many nested flex and grid containers: some have no items")
 	}
 	ctx.CreateFlexBFC(box)
 	b := box.Base()
@@ -91,6 +140,9 @@ func flexLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) Bloc
 	blockLevelWidth(parentBase, cb, direction)
 
 	children := slices.Clone(container.ParentBase().Children)
+	if tooDeep {
+		children = nil
+	}
 	slices.SortStableFunc(children, func(a, b boxes.Box) int {
 		return cmp.Compare(int(a.Base().Style.Order()), int(b.Base().Style.Order()))
 	})

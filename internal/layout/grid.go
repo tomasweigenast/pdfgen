@@ -1222,6 +1222,12 @@ func gridLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) Bloc
 		ctx.fail(gridBoxError(box))
 		return BlockResult{}
 	}
+	withinLimit, endCount := chargeFlexGrid(ctx)
+	defer endCount()
+	tooDeep := !withinLimit
+	if tooDeep {
+		logging.Warnf(box.Base().Style.Logger(), "Too many nested flex and grid containers: some have no items")
+	}
 	// A grid container establishes a grid formatting context: like flex
 	// items, grid items are each their own formatting context, and floats
 	// inside them never reach the container (CSS Grid 1 §3).
@@ -1315,6 +1321,9 @@ func gridLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) Bloc
 	}
 
 	children := slices.Clone(boxes.ChildrenOf(box))
+	if tooDeep {
+		children = nil
+	}
 	slices.SortStableFunc(children, func(a, b boxes.Box) int {
 		return cmp.Compare(int(a.Base().Style.Order()), int(b.Base().Style.Order()))
 	})
