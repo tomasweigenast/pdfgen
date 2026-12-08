@@ -72,6 +72,11 @@ type FontConfiguration struct {
 	// files holds the data of the installed font files read, which the
 	// faces of a collection share.
 	files map[string][]byte
+	// fallbacks keeps the installed faces tried for characters that the
+	// requested families lack (see fallbackCandidates).
+	fallbacks map[fallbackKey][]int
+	// generics keeps the installed family each generic family stands for.
+	generics map[string]string
 
 	// metrics and ratios keep the measures of Strut and CharacterRatio.
 	metrics map[string]Metrics
@@ -95,6 +100,8 @@ func NewFontConfiguration(opts ...Option) *FontConfiguration {
 		instances: map[string]*Face{},
 		resolved:  map[resolveKey]map[rune]*Face{},
 		files:     map[string][]byte{},
+		fallbacks: map[fallbackKey][]int{},
+		generics:  map[string]string{},
 		metrics:   map[string]Metrics{},
 		ratios:    map[string]float64{},
 		order:     configurations.Add(1),
@@ -393,35 +400,55 @@ var genericFamilies = map[string]bool{
 	"fantasy": true, "system-ui": true,
 }
 
-// systemFace returns the installed font of a family that best matches the
-// description. A named family must match exactly, while a generic family
-// stands for whatever the system maps it to.
+// systemFace returns the installed face of a family that best matches the
+// description, when it has a glyph for r. A named family must match
+// exactly, while a generic family stands for the first of its substitutes
+// that is installed, or failing that whatever the system maps it to.
 func (fc *FontConfiguration) systemFace(family string, d Description, r rune) *Face {
 	fm := fc.system()
 	if fm == nil {
 		return nil
 	}
-	fm.SetQuery(fontscan.Query{Families: []string{family}, Aspect: d.aspect()})
-	fm.SetScript(language.LookupScript(r))
-	gt := fm.ResolveFace(r)
-	if gt == nil {
+	if genericFamilies[strings.ToLower(family)] {
+		concrete := fc.genericFamily(family)
+		if concrete == "" {
+			fm.SetQuery(fontscan.Query{Families: []string{family}, Aspect: d.aspect()})
+			fm.SetScript(language.LookupScript(r))
+			if gt := fm.ResolveFace(r); gt != nil {
+				return fc.wrapSystem(fm, gt)
+			}
+			return nil
+		}
+		family = concrete
+	}
+	// The face is picked from the index rather than resolved by the font
+	// map, which loads a fallback font of its own for a character the
+	// family lacks.
+	i := fc.closestFace(font.NormalizeFamily(family), d)
+	if i < 0 || !fc.footprints[i].Runes.Contains(r) {
 		return nil
 	}
-	if name, _ := fm.FontMetadata(gt.Font); !genericFamilies[strings.ToLower(family)] && name != font.NormalizeFamily(family) {
-		return nil
-	}
-	return fc.wrapSystem(fm, gt)
+	return fc.systemAt(fc.footprints[i].Location)
 }
 
-// fallback searches the installed fonts for any face with a glyph for r,
-// starting from the families of the description.
+// fallback searches the installed fonts for any face with a glyph for r:
+// first the substitutes of the families of the description, ranked as
+// fontconfig ranks them, then the fonts fontscan finds for the script of r.
+// Only the face chosen is loaded.
 func (fc *FontConfiguration) fallback(d Description, lang string, r rune) *Face {
 	fm := fc.system()
 	if fm == nil {
 		return nil
 	}
-	fm.SetQuery(fontscan.Query{Families: d.Families, Aspect: d.aspect()})
 	script := language.LookupScript(r)
+	for _, i := range fc.fallbackCandidates(d, fallbackLanguage(lang, script)) {
+		if fp := &fc.footprints[i]; fp.Runes.Contains(r) {
+			if face := fc.systemAt(fp.Location); face != nil && face.HasGlyph(r) {
+				return face
+			}
+		}
+	}
+	fm.SetQuery(fontscan.Query{Families: d.Families, Aspect: d.aspect()})
 	fm.SetScript(script)
 	gt := fm.ResolveFace(r)
 	if gt != nil && lang != "" && script == language.Han {
@@ -449,14 +476,21 @@ func (fc *FontConfiguration) wrapSystem(fm *fontscan.FontMap, gt *font.Face) *Fa
 	return face
 }
 
-func (fc *FontConfiguration) openSystem(loc fontscan.Location, gt *font.Face) *Face {
-	data, ok := fc.files[loc.File]
-	var err error
-	if !ok {
-		if data, err = os.ReadFile(loc.File); err == nil {
-			fc.files[loc.File] = data
-		}
+// fileData returns the content of an installed font file, read once.
+func (fc *FontConfiguration) fileData(path string) ([]byte, error) {
+	if data, ok := fc.files[path]; ok {
+		return data, nil
 	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	fc.files[path] = data
+	return data, nil
+}
+
+func (fc *FontConfiguration) openSystem(loc fontscan.Location, gt *font.Face) *Face {
+	data, err := fc.fileData(loc.File)
 	if err == nil {
 		var loaders []*opentype.Loader
 		if loaders, err = opentype.NewLoaders(bytes.NewReader(data)); err == nil && int(loc.Index) < len(loaders) {

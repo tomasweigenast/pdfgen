@@ -24,6 +24,13 @@ selectors-api), distributed under the W3C 3-Clause BSD Test Suite License. The
 files concerned are under internal/css/selector/testdata/. The play text in
 play.xhtml is in the public domain.
 
+This product also includes the font family substitution table of the fontscan
+package of go-text/typesetting (https://github.com/go-text/typesetting),
+distributed under the Unlicense or the BSD 3-Clause License, which generates
+it from the default configuration files of fontconfig
+(https://www.freedesktop.org/wiki/Software/fontconfig/). The file concerned is
+internal/text/fonts/substitutions_table_gen.go.
+
 The original license follows.
 
 BSD 3-Clause License
