@@ -54,6 +54,9 @@ func (o inlineOptions) withDefaults() inlineOptions {
 func splitInlineLevel(ctx *Context, box, containing boxes.Box, o inlineOptions) InlineResult {
 	o = o.withDefaults()
 	if hasDeclarations(o.FirstLineStyle) {
+		// The text transforms of the first line can change the text of
+		// the boxes that were measured.
+		ctx.forgetIntrinsicWidths()
 		box = box.Copy()
 		base := box.Base()
 		base.Style = base.Style.Copy()

@@ -73,3 +73,17 @@ func TestInlineBlockThatDoesNotFitMovesToTheNextLine(t *testing.T) {
 		}
 	}
 }
+
+func TestDeeplyNestedInlineBlocksMeasureTheirContentOnce(t *testing.T) {
+	noLogs(t)
+	// Each inline-block shrinks to fit its content, which holds all the
+	// inline-blocks inside it: measuring that content again at each level
+	// is quadratic in the depth.
+	const depth = 300
+	text := strings.Repeat("ab ", 65)
+	paginateWithin(t, 40*time.Second, `
+		<style>
+			body { font: 10px/1 testfont }
+			span { display: inline-block }
+		</style>`+strings.Repeat("<span>"+text, depth)+strings.Repeat("</span>", depth))
+}

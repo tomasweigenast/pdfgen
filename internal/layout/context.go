@@ -48,7 +48,10 @@ type Context struct {
 	// leaderCopies counts the copies of leader texts made in the current
 	// pass of the layout, to bound them (see maxLeaderCopiesPerPass).
 	leaderCopies int
-	err          error
+	// intrinsicWidths keeps the content widths of inline-blocks measured in
+	// the current pass of the layout (see cachedIntrinsicWidth).
+	intrinsicWidths map[intrinsicKey]float64
+	err             error
 }
 
 type bfcFrame struct {
