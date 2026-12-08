@@ -9,9 +9,10 @@ import (
 // maxGridLines bounds the explicit grid lines a declaration can ask for.
 // Without it repeat(1000000000, 1px) or grid-row: 1000000000 makes layout
 // allocate one entry per track. The "Clamping Overly Large Grids" section of
-// CSS Grid 1 lets user agents clamp both, and browsers use the same order of
-// magnitude (10000 lines in Gecko).
-const maxGridLines = 10000
+// CSS Grid 1 lets user agents clamp both. Layout time also grows with the
+// tracks an item spans on both axes: with 10000 lines four items spanning
+// every row and column took 40 s, with 1000 they take about a second.
+const maxGridLines = 1000
 
 // clampGridLine clamps a line number or span to maxGridLines.
 func clampGridLine(n int) int {

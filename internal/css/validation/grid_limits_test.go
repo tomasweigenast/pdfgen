@@ -71,3 +71,10 @@ func TestValidateEmptyValue(t *testing.T) {
 		}
 	}
 }
+
+func TestGridSpanBelowLayoutBudget(t *testing.T) {
+	// Spans on both axes make layout cost grow with their product.
+	if v := getValue(t, "grid-row-end: span 10000", "").(props.GridLine); v.N > 1000 {
+		t.Errorf("span kept at %d, want at most 1000", v.N)
+	}
+}
