@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.6.0](https://github.com/tomasweigenast/pdfgen/compare/v0.5.0...v0.6.0) (2026-12-07)
+
+
+### Features
+
+* write tagged, accessible and archival PDF files with forms and attachments ([c8ea899](https://github.com/tomasweigenast/pdfgen/commit/c8ea8998dced674ebb39bc551899cdf6c7d34c46))
+
+
+### Bug Fixes
+
+* find the columns of table cells below cells spanning rows ([ca327a6](https://github.com/tomasweigenast/pdfgen/commit/ca327a602d913a87ffabcd6dc8a5d3f0f5a2ed9e))
+* write the structure namespace only in PDF 2.0 files ([896b86d](https://github.com/tomasweigenast/pdfgen/commit/896b86d9789aa49aaa4064cd7e833294653bbfa7))
+
 ## [0.5.0](https://github.com/tomasweigenast/pdfgen/compare/v0.4.0...v0.5.0) (2026-12-07)
 
 
