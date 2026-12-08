@@ -90,3 +90,29 @@ func TestFloatsBrokenOverPages(t *testing.T) {
 		}
 	}
 }
+
+// A float as wide as the page leaves no room to a block that establishes a
+// formatting context: the pages where only the float progresses are made
+// of the rest of the float and an empty continuation of the flow.
+func TestFullWidthFloatPushesTheFlowToLaterPages(t *testing.T) {
+	pages := paginate(t, `
+      <style>
+        @page { size: 100px 100px; margin: 0 }
+        body { margin: 0; font-family: testfont }
+        section { height: 60px }
+      </style>
+      <div style="float: left; width: 100px">`+strings.Repeat("<section></section>", 4)+`</div>
+      <p style="overflow: hidden; margin: 0; height: 50px"></p>`)
+	wantPages(t, pages, 5)
+	for i, want := range [][]floatFragment{
+		{{0, 0, 100, 100, 1}}, {{0, 0, 100, 100, 1}}, {{0, 0, 100, 100, 1}}, {{0, 0, 100, 60, 1}}, nil,
+	} {
+		if got := floatFragmentsOf(pages[i]); fmt.Sprint(got) != fmt.Sprint(want) {
+			t.Errorf("page %d floats = %v, want %v", i+1, got, want)
+		}
+	}
+	_, body := pageBody(t, pages[4])
+	if p := expectChildren(t, body, 1)[0]; p.Base().ElementTag != "p" || posY(p) != 0 {
+		t.Fatalf("last page holds %v at y=%v, want the paragraph at the top", p, posY(p))
+	}
+}
