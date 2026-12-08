@@ -128,3 +128,62 @@ func TestFetchHTTPEndlessBodyStreams(t *testing.T) {
 		t.Fatalf("n = %d, err = %v", n, err)
 	}
 }
+
+func TestFetchBlockPrivateNetworks(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) }))
+	defer srv.Close()
+	if _, body := fetchBody(t, NewDefaultFetcher(), srv.URL, nil); body != "ok" {
+		t.Fatalf("default fetcher: body = %q", body)
+	}
+	f := NewDefaultFetcher()
+	f.BlockPrivateNetworks = true
+	// The name resolves to loopback: the check runs on the dialled address,
+	// so names and redirects are covered as well as IP literals.
+	for _, u := range []string{srv.URL, strings.Replace(srv.URL, "127.0.0.1", "localhost", 1)} {
+		_, err := f.Fetch(context.Background(), u, nil)
+		if err == nil || !strings.Contains(err.Error(), "private network") {
+			t.Errorf("%s: err = %v; want a private network error", u, err)
+		}
+	}
+}
+
+func TestBlockedAddress(t *testing.T) {
+	for addr, want := range map[string]bool{
+		"127.0.0.1:80": true, "[::1]:80": true, "10.1.2.3:80": true, "172.16.0.1:80": true,
+		"192.168.1.1:443": true, "169.254.169.254:80": true, "[fe80::1]:80": true,
+		"[fd00::1]:80": true, "0.0.0.0:80": true, "[::]:80": true, "100.64.0.1:80": true,
+		"[::ffff:127.0.0.1]:80": true, "[::ffff:10.0.0.1]:80": true, "224.0.0.1:80": true,
+		"8.8.8.8:53": false, "93.184.216.34:443": false, "[2606:4700::1111]:443": false,
+		"100.128.0.1:80": false, "garbage": true,
+	} {
+		if got := blockedAddress(addr) != nil; got != want {
+			t.Errorf("blockedAddress(%q) blocked = %v, want %v", addr, got, want)
+		}
+	}
+}
+
+// AllowedProtocols applies to every hop of a redirect chain, not only to the
+// first URL.
+func TestFetchRedirectToDisallowedProtocol(t *testing.T) {
+	tls := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) }))
+	defer tls.Close()
+	srv := httptest.NewServer(http.RedirectHandler(tls.URL, http.StatusFound))
+	defer srv.Close()
+	f := NewDefaultFetcher()
+	f.AllowedProtocols = []string{"http"}
+	_, err := f.Fetch(context.Background(), srv.URL, nil)
+	if err == nil || !strings.Contains(err.Error(), "disallowed protocol") {
+		t.Fatalf("err = %v; want a disallowed protocol error", err)
+	}
+}
+
+func TestIsUNCPath(t *testing.T) {
+	for p, want := range map[string]bool{
+		`\\server\share\a.css`: true, `//server/share`: true, `/\server\share`: true,
+		`\\?\C:\a.css`: true, `C:\a.css`: false, `\a.css`: false, `/a.css`: false,
+	} {
+		if got := isUNCPath(p); got != want {
+			t.Errorf("isUNCPath(%q) = %v, want %v", p, got, want)
+		}
+	}
+}

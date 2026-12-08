@@ -11,6 +11,7 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -18,6 +19,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 )
 
@@ -109,6 +111,16 @@ type DefaultFetcher struct {
 	AllowRedirects bool
 	// FailOnErrors makes every error a *FatalError.
 	FailOnErrors bool
+	// BlockPrivateNetworks refuses HTTP connections to loopback, private,
+	// link-local (such as the 169.254.169.254 metadata service), shared
+	// (100.64.0.0/10), multicast and unspecified addresses, so that a
+	// document cannot make the renderer reach the machine or network it
+	// runs on. The check is made on the address being dialled, after name
+	// resolution, so that it also holds for redirects and for names that
+	// resolve differently from one lookup to the next. When a proxy is
+	// configured in the environment, the proxy is what is dialled and
+	// checked, not the final host.
+	BlockPrivateNetworks bool
 
 	once   sync.Once
 	client *http.Client
@@ -129,9 +141,15 @@ const (
 
 func (f *DefaultFetcher) httpClient() *http.Client {
 	f.once.Do(func() {
+		dialer := &net.Dialer{Timeout: f.Timeout}
+		if f.BlockPrivateNetworks {
+			dialer.Control = func(_, address string, _ syscall.RawConn) error {
+				return blockedAddress(address)
+			}
+		}
 		transport := &http.Transport{
 			Proxy:                 http.ProxyFromEnvironment,
-			DialContext:           (&net.Dialer{Timeout: f.Timeout}).DialContext,
+			DialContext:           dialer.DialContext,
 			TLSClientConfig:       f.TLSConfig,
 			TLSHandshakeTimeout:   f.Timeout,
 			ResponseHeaderTimeout: f.Timeout,
@@ -146,6 +164,9 @@ func (f *DefaultFetcher) checkRedirect(req *http.Request, via []*http.Request) e
 	if !f.AllowRedirects {
 		return http.ErrUseLastResponse
 	}
+	if !f.protocolAllowed(req.URL.Scheme) {
+		return fmt.Errorf("redirect to a URI that uses a disallowed protocol: %s", req.URL)
+	}
 	target := req.URL.String()
 	seen := map[string]int{target: 1}
 	for _, r := range via[1:] {
@@ -153,6 +174,32 @@ func (f *DefaultFetcher) checkRedirect(req *http.Request, via []*http.Request) e
 	}
 	if seen[target] >= maxRepeats || len(seen) >= maxRedirects {
 		return errors.New("redirect error: infinite loop detected")
+	}
+	return nil
+}
+
+func (f *DefaultFetcher) protocolAllowed(scheme string) bool {
+	return f.AllowedProtocols == nil || slices.ContainsFunc(f.AllowedProtocols, func(p string) bool {
+		return strings.EqualFold(p, scheme)
+	})
+}
+
+// sharedAddressSpace is the carrier-grade NAT range of RFC 6598, internal to
+// the provider network like the private ranges.
+var sharedAddressSpace = netip.MustParsePrefix("100.64.0.0/10")
+
+// blockedAddress returns an error when address, an IP and port as dialled,
+// is not a public unicast address. An IPv4 address mapped into IPv6 is
+// judged as IPv4.
+func blockedAddress(address string) error {
+	ap, err := netip.ParseAddrPort(address)
+	if err != nil {
+		return fmt.Errorf("refusing to connect to %s: not an IP address", address)
+	}
+	ip := ap.Addr().Unmap()
+	if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsUnspecified() ||
+		ip.IsMulticast() || sharedAddressSpace.Contains(ip) || ip.Is4() && ip.As4()[0] == 0 {
+		return fmt.Errorf("refusing to connect to %s: private network address", address)
 	}
 	return nil
 }
@@ -174,9 +221,7 @@ func (f *DefaultFetcher) fetch(ctx context.Context, url string, headers http.Hea
 	if scheme == "" {
 		return nil, fmt.Errorf("not an absolute URI: %s", url)
 	}
-	if f.AllowedProtocols != nil && !slices.ContainsFunc(f.AllowedProtocols, func(p string) bool {
-		return strings.EqualFold(p, scheme)
-	}) {
+	if !f.protocolAllowed(scheme) {
 		return nil, fmt.Errorf("URI uses disallowed protocol: %s", url)
 	}
 	switch scheme {
@@ -350,6 +395,11 @@ func fetchFile(url string) (*Response, error) {
 		path = path[1:]
 	}
 	path = filepath.FromSlash(path)
+	if runtime.GOOS == "windows" && isUNCPath(path) {
+		// Opening a share makes Windows authenticate to its host with the
+		// user's credentials, which a document must not be able to trigger.
+		return nil, fmt.Errorf("file URL names a network share: %s", url)
+	}
 	file, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -372,6 +422,13 @@ func fetchFile(url string) (*Response, error) {
 	header.Set("Content-Length", fmt.Sprint(info.Size()))
 	header.Set("Last-Modified", info.ModTime().UTC().Format(http.TimeFormat))
 	return &Response{URL: url, Status: http.StatusOK, Header: header, MIMEType: mimeType, Body: file}, nil
+}
+
+// isUNCPath reports whether a Windows path names a network share or a
+// device namespace (\\server\share, \\?\..., \\.\...), with either kind of
+// slash.
+func isUNCPath(path string) bool {
+	return strings.HasPrefix(strings.ReplaceAll(path, "/", `\`), `\\`)
 }
 
 // fetchData decodes a data: URL (RFC 2397). Percent escapes are decoded even
