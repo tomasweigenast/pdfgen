@@ -2,6 +2,7 @@ package pdfgen
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 
@@ -20,12 +21,18 @@ import (
 // reported through the logging output and skipped. The error is fatal: the
 // document cannot be rendered at all.
 func (h *HTML) Render(opts Options) (*Document, error) {
+	if h == nil || h.doc == nil {
+		return nil, errors.New("render: the HTML has no document: make it with one of the HTML functions")
+	}
 	if err := opts.validateRender(); err != nil {
 		return nil, err
 	}
 	fontConfig := opts.FontConfig
 	if fontConfig == nil {
 		fontConfig = NewFontConfiguration()
+	}
+	if fontConfig.config == nil {
+		return nil, errors.New("render: font configuration without fonts: make it with NewFontConfiguration")
 	}
 	// A font configuration is never used by two renderings at once, so it
 	// can report to the logger of the current one.

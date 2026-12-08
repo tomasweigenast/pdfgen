@@ -2,6 +2,7 @@ package pdfgen
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -77,12 +78,27 @@ func newDocument(doc *pdf.Document) *Document {
 //
 // A page appears as many times as it is listed. Nil pages, and pages that
 // were not obtained from the Pages of a document, are ignored.
+//
+// The copy writes with the fetcher and the logger of d, whichever document
+// the pages come from: the files that the pages link to as attachments are
+// opened with that fetcher, so a document that combines pages of documents
+// with different fetchers must not be given a more permissive one than the
+// strictest of them.
 func (d *Document) Copy(pages []*Page) *Document {
 	if pages == nil {
 		pages = d.Pages
 	}
 	kept := make([]*Page, 0, len(pages))
 	inner := make([]*pdf.Page, 0, len(pages))
+	if d == nil {
+		d = &Document{}
+	}
+	source := d.doc
+	if source == nil {
+		// A Document that did not come from a rendering has nothing to give
+		// but its pages.
+		source = &pdf.Document{}
+	}
 	for _, p := range pages {
 		if p == nil || p.page == nil {
 			continue
@@ -90,7 +106,7 @@ func (d *Document) Copy(pages []*Page) *Document {
 		kept = append(kept, p)
 		inner = append(inner, p.page)
 	}
-	return &Document{Pages: kept, Metadata: d.Metadata, doc: d.doc.Copy(inner), fetcher: d.fetcher}
+	return &Document{Pages: kept, Metadata: d.Metadata, doc: source.Copy(inner), fetcher: d.fetcher, logger: d.logger}
 }
 
 // BookmarkNode is an entry of the outline of a document.
@@ -113,6 +129,9 @@ type BookmarkNode struct {
 // then the origin is the bottom-left corner of the page, as in the PDF user
 // space.
 func (d *Document) BookmarkTree(scale float64, transformPages bool) []BookmarkNode {
+	if d == nil || d.doc == nil {
+		return nil
+	}
 	if scale == 0 {
 		scale = 1
 	}
@@ -166,6 +185,12 @@ func metadataOf(m *html.Metadata) Metadata {
 // concurrently, as long as they share no FontConfiguration with a rendering
 // running at the same time.
 func (d *Document) WritePDF(w io.Writer, opts Options) error {
+	if d == nil || d.doc == nil {
+		return errNoDocument
+	}
+	if w == nil {
+		return errors.New("write PDF: nil writer")
+	}
 	if err := opts.validateWrite(); err != nil {
 		return err
 	}
@@ -203,9 +228,16 @@ func (d *Document) WritePDF(w io.Writer, opts Options) error {
 	return nil
 }
 
+// errNoDocument is the error of writing a Document that is not the result of
+// a rendering, such as the zero value.
+var errNoDocument = errors.New("write PDF: the document has no content: get it from HTML.Render or Document.Copy")
+
 // WriteFile writes the document as a PDF file at path. A partial file is
 // removed when writing fails.
 func (d *Document) WriteFile(path string, opts Options) (err error) {
+	if d == nil || d.doc == nil {
+		return errNoDocument
+	}
 	if err := opts.validateWrite(); err != nil {
 		return err
 	}
