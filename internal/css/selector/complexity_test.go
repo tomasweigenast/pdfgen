@@ -63,3 +63,35 @@ func TestMatchingCostIsPolynomial(t *testing.T) {
 		}
 	}
 }
+
+// An+B values beyond the int range are clamped by the tokenizer; matching
+// must not overflow when subtracting B.
+func TestNthHugeValues(t *testing.T) {
+	parent := newDiv(nil)
+	for i := 0; i < 4; i++ {
+		newDiv(parent)
+	}
+	cases := []struct {
+		selector string
+		want     []bool
+	}{
+		{":nth-child(n-99999999999999999999)", []bool{true, true, true, true}},
+		{":nth-child(n - 9223372036854775808)", []bool{true, true, true, true}},
+		{":nth-child(-n+99999999999999999999)", []bool{true, true, true, true}},
+		{":nth-child(99999999999999999999)", []bool{false, false, false, false}},
+		{":nth-child(-99999999999999999999n+3)", []bool{false, false, true, false}},
+		{":nth-child(99999999999999999999n-99999999999999999999)", []bool{false, false, false, false}},
+		{":nth-last-child(n-9223372036854775807)", []bool{true, true, true, true}},
+	}
+	for _, c := range cases {
+		sels, err := CompileString(c.selector, nil)
+		if err != nil {
+			t.Fatalf("%s: %v", c.selector, err)
+		}
+		for i, want := range c.want {
+			if got := sels[0].Match(parent.children[i]); got != want {
+				t.Errorf("%s on child %d: got %v", c.selector, i+1, got)
+			}
+		}
+	}
+}

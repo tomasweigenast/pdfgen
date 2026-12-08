@@ -1,6 +1,7 @@
 package selector
 
 import (
+	"math/big"
 	"strings"
 
 	"github.com/tomasweigenast/pdfgen/internal/css/syntax"
@@ -741,18 +742,27 @@ func compileNth(f *functionalPseudoClass) (compiled, error) {
 	if !ok {
 		return never, invalid
 	}
-	// The element matches when some n >= 0 gives count = a*n + b - 1, count
-	// being the number of preceding (or following) siblings.
-	offset := b - 1
 	return predicateMemo(func(el Element, m *memo) bool {
 		n, ok := count(el, m)
-		if !ok {
-			return false
-		}
-		if a == 0 {
-			return n == offset
-		}
-		d := n - offset
-		return d%a == 0 && d/a >= 0
+		return ok && nthMatches(a, b, n+1)
 	}), nil
+}
+
+// nthMatches reports whether a*n + b = position for some integer n >= 0.
+// Out-of-range A and B saturate to the int limits when tokenized, so the
+// difference is computed without overflow.
+func nthMatches(a, b, position int) bool {
+	if b < -1<<62 || b > 1<<62 {
+		d := new(big.Int).Sub(big.NewInt(int64(position)), big.NewInt(int64(b)))
+		if a == 0 {
+			return d.Sign() == 0
+		}
+		q, r := new(big.Int).QuoRem(d, big.NewInt(int64(a)), new(big.Int))
+		return r.Sign() == 0 && q.Sign() >= 0
+	}
+	d := position - b
+	if a == 0 {
+		return d == 0
+	}
+	return d%a == 0 && d/a >= 0
 }

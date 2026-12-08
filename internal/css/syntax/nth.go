@@ -90,8 +90,13 @@ func nDashDigits(s string) (int, bool) {
 			return 0, false
 		}
 	}
-	v, err := strconv.Atoi(s[1:])
-	return v, err == nil
+	// Out-of-range values saturate, like integer tokens (makeNumeric):
+	// they are valid and no element position reaches them.
+	v, err := strconv.ParseInt(s[1:], 10, 64)
+	if err != nil {
+		v = -1 << 63
+	}
+	return int(v), true
 }
 
 func nthB(it *tokenIter, a int) (int, int, bool) {
