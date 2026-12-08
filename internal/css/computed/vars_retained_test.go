@@ -17,10 +17,6 @@ func TestVarCopiesAreBoundedPerContext(t *testing.T) {
 	for i := 0; i < props; i++ {
 		fmt.Fprintf(&css, "--b%d: var(--a0);", i)
 	}
-	var decl strings.Builder
-	for i := 0; i < props; i++ {
-		fmt.Fprintf(&decl, "--c%d: var(--b%d);", i, i)
-	}
 	var before, after runtime.MemStats
 	runtime.GC()
 	runtime.ReadMemStats(&before)

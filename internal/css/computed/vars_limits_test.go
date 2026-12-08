@@ -2,10 +2,11 @@ package computed
 
 import (
 	"fmt"
-	"github.com/tomasweigenast/pdfgen/internal/css/props"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/tomasweigenast/pdfgen/internal/css/props"
 )
 
 // exponentialVars declares levels custom properties where each repeats the
@@ -55,6 +56,33 @@ func TestDeeplyNestedVarIsResolvedInLinearTime(t *testing.T) {
 		case <-done:
 		case <-time.After(10 * time.Second):
 			t.Fatalf("depth %d: still resolving after 10s", depth)
+		}
+	}
+}
+
+// wrappedVars is exponentialVars with every level inside a block, so that
+// the top-level list of a value stays one node long.
+func wrappedVars(levels int, open, close string) string {
+	var b strings.Builder
+	b.WriteString("--v0: 1 1 1 1 1 1 1 1 1 1;")
+	for i := 1; i <= levels; i++ {
+		fmt.Fprintf(&b, "--v%d:%s%s%s;", i, open, strings.Repeat(fmt.Sprintf(" var(--v%d)", i-1), 10), close)
+	}
+	return b.String()
+}
+
+func TestWrappedVarExpansionIsBounded(t *testing.T) {
+	for _, w := range [][2]string{{"(", ")"}, {"calc(", ")"}, {"[", "]"}} {
+		start := time.Now()
+		s := family(t, wrappedVars(9, w[0], w[1])+"width: calc(var(--v9))")[0]
+		if d := time.Since(start); d > 10*time.Second {
+			t.Errorf("%s: expanding took %v", w[0], d)
+		}
+		if got := deepLen(s.Custom("--v9"), maxVarTokens+1); got > maxVarTokens {
+			t.Errorf("%s: --v9 expands to %d nodes", w[0], got)
+		}
+		if got := deepLen(s.Custom("--v2"), maxVarTokens+1); got == 0 {
+			t.Errorf("%s: a value under the limit became invalid", w[0])
 		}
 	}
 }

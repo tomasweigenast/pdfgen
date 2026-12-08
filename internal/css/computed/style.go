@@ -2,7 +2,6 @@ package computed
 
 import (
 	"cmp"
-
 	"log/slog"
 	"maps"
 	"strings"
@@ -11,7 +10,6 @@ import (
 	"github.com/tomasweigenast/pdfgen/internal/css/syntax"
 	"github.com/tomasweigenast/pdfgen/internal/css/validation"
 	"github.com/tomasweigenast/pdfgen/internal/logging"
-
 	"github.com/tomasweigenast/pdfgen/internal/text/linebreak"
 )
 
@@ -549,7 +547,7 @@ func (s *Style) Custom(name string) props.Tokens {
 		tokens, ok := s.substitute(v.Tokens)
 		delete(s.custom, name)
 		if ok && s.ctx != nil {
-			ok = s.ctx.keepVarTokens(len(tokens))
+			ok = s.ctx.keepVarTokens(deepLen(tokens, maxContextVarTokens+1))
 		}
 		if !ok {
 			logging.Warnf(s.Logger(), "Ignored custom property %s: its value is too large once var() is substituted", logging.Repr(name))

@@ -61,7 +61,7 @@ func (s *Style) resolveVar(token syntax.Node, depth int, budget *varBudget) ([]s
 		name = ident.Value
 	}
 	if value := s.Custom(name); len(value) > 0 {
-		budget.take(len(value))
+		budget.take(deepLen(value, budget.left+1))
 		return value, true
 	}
 	if len(arguments) < 2 {
@@ -107,6 +107,36 @@ var errVarTooLong = errors.New("var() substitution is too long")
 type varBudget struct {
 	left  int
 	spent bool
+}
+
+// deepLen counts the nodes of nodes, those inside blocks and functions
+// included, and stops counting once the total reaches limit. Blocks are
+// shared between the values that substitute them, so the size of a value is
+// not the size of its top-level list: ten nested levels of ten references
+// each hold 10^10 nodes in a handful of slices.
+func deepLen(nodes []syntax.Node, limit int) int {
+	n := 0
+	var walk func([]syntax.Node)
+	walk = func(list []syntax.Node) {
+		for _, node := range list {
+			if n >= limit {
+				return
+			}
+			n++
+			switch b := node.(type) {
+			case *syntax.FunctionBlock:
+				walk(b.Arguments)
+			case *syntax.ParenthesesBlock:
+				walk(b.Content)
+			case *syntax.SquareBracketsBlock:
+				walk(b.Content)
+			case *syntax.CurlyBracketsBlock:
+				walk(b.Content)
+			}
+		}
+	}
+	walk(nodes)
+	return n
 }
 
 // take uses n tokens of the budget and marks it spent when they do not fit.

@@ -27,7 +27,8 @@ import (
 // every layer name is kept, with each of its parents, in a list that is
 // searched linearly.
 const (
-	// maxImportDepth is the most @import rules that can be nested.
+	// maxImportDepth is the most stylesheets that can be nested through @import;
+	// an import that is redirected counts for both its URLs.
 	maxImportDepth = 16
 	// maxImports is the most imported stylesheets that one environment
 	// loads, counting repeated imports of the same sheet.
