@@ -117,7 +117,7 @@ func NewRaster(id string, data []byte, orientation Orientation, opts Options) (*
 	// The cost of decoding is known from the header, before the pixels
 	// are allocated.
 	if isJPEG {
-		if err := checkJPEGDecodeCost(info); err != nil {
+		if err := checkJPEGDecode(data, info); err != nil {
 			logging.Warnf(logger, "Cannot decode JPEG image %s to rewrite it, embedding it unchanged: %s", id, err)
 			r.pixmap, r.unchanged = passthrough, true
 			return r.finish()
@@ -783,7 +783,7 @@ func (r *Raster) reduced(logger *slog.Logger, pm pixmap, ratio float64) pixmap {
 	if src.jpeg != nil {
 		info, err := scanJPEG(src.jpeg)
 		if err == nil {
-			err = checkJPEGDecodeCost(info)
+			err = checkJPEGDecode(src.jpeg, info)
 		}
 		if err != nil {
 			logging.Warnf(logger, "Cannot reduce the resolution of image %s: %s", r.id, err)

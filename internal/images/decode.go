@@ -1,8 +1,10 @@
 package images
 
 import (
+	"bytes"
 	"fmt"
 	"image/color"
+	"image/jpeg"
 	"sync"
 )
 
@@ -16,8 +18,8 @@ import (
 // its format. The budget lets through 89 million pixels of 16-bit RGBA, 134
 // million of 8-bit RGB or RGBA, 153 million of JPEG and 537 million of gray.
 // Progressive JPEG also keeps 4 bytes per sample of coefficients, which
-// lowers its limit to 56 million pixels in 4:4:4 color, 82 million in 4:2:0
-// and 179 million in gray.
+// lowers its limit to 45 million pixels in CMYK, 56 million in 4:4:4 color,
+// 82 million in 4:2:0 and 179 million in gray.
 // JPEG files embedded unchanged are not decoded and have no limit.
 const maxDecodeBytes = 1 << 30
 
@@ -87,6 +89,25 @@ func jpegDecodeCost(info jpegInfo) int64 {
 func checkJPEGDecodeCost(info jpegInfo) error {
 	if cost := jpegDecodeCost(info); cost > maxDecodeBytes {
 		return decodeCostError(info.width, info.height, cost)
+	}
+	return nil
+}
+
+// checkJPEGDecode reports an error when decoding data, a JPEG whose headers
+// say info, would take more than maxDecodeBytes, or when the decoder reads
+// another frame than info, whose cost then tells nothing.
+func checkJPEGDecode(data []byte, info jpegInfo) error {
+	if err := checkJPEGDecodeCost(info); err != nil {
+		return err
+	}
+	config, err := jpeg.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		// Decoding fails the same way, before allocating the image.
+		return nil
+	}
+	if config.Width != info.width || config.Height != info.height || config.ColorModel != jpegModel(info.components) {
+		return fmt.Errorf("the decoder reads a frame of %d×%d pixels, not %d×%d",
+			config.Width, config.Height, info.width, info.height)
 	}
 	return nil
 }
