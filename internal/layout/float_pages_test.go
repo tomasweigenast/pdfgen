@@ -76,16 +76,12 @@ func TestFloatsBrokenOverPages(t *testing.T) {
       <div style="float: left; %s">%s</div>
       %s`, tt.float, strings.Repeat(`<section style="width: 35px"></section>`, tt.sections),
 					strings.Repeat(paragraph, len(tt.want)-1)))
-				check := func(pages []*boxes.PageBox) {
-					t.Helper()
-					wantPages(t, pages, len(tt.want))
-					for i, want := range tt.want {
-						if got := floatFragmentsOf(pages[i]); fmt.Sprint(got) != fmt.Sprint(want) {
-							t.Errorf("page %d floats = %v, want %v", i+1, got, want)
-						}
+				wantPages(t, pages, len(tt.want))
+				for i, want := range tt.want {
+					if got := floatFragmentsOf(pages[i]); fmt.Sprint(got) != fmt.Sprint(want) {
+						t.Errorf("page %d floats = %v, want %v", i+1, got, want)
 					}
 				}
-				check(pages)
 			})
 		}
 	}

@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/tomasweigenast/pdfgen/internal/boxes"
+	"github.com/tomasweigenast/pdfgen/internal/css/props"
 	"github.com/tomasweigenast/pdfgen/internal/logging"
 	"github.com/tomasweigenast/pdfgen/internal/units"
 )
@@ -50,26 +51,13 @@ func multiColumnBoxLayout(ctx *Context, box, containing boxes.Box, opts blockOpt
 // are laid out as blocks.
 const maxColumnNesting = 2
 
-// singleColumnLayout lays out a multi-column container as a block box that
-// is not one.
+// singleColumnLayout lays out a multi-column container as the block box it
+// would be without columns.
 func singleColumnLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) BlockResult {
-	b := box.Base()
-	if b.IsTableWrapper && !tableWrapperWidth(ctx, box, containingBlockOf(containing)) {
-		return BlockResult{}
-	}
-	blockLevelWidth(b, containingBlockOf(containing), containing.Base().Style.Direction())
-	result := blockContainerLayout(ctx, box, containing, opts)
-	if result.Box == nil {
-		return result
-	}
-	// A multi-column container establishes a formatting context, which is
-	// kept away from the floats beside it (CSS 2.1 §9.4.1).
-	nb := result.Box.Base()
-	if !nb.IsColumn && !nb.IsFlexItem {
-		x, y, _ := avoidCollisions(ctx, result.Box, containing, false)
-		result.Box.Translate(x-nb.PositionX, y-nb.PositionY, false)
-	}
-	return result
+	return blockBoxLayout(ctx, styledCopy(box, map[props.PropID]props.Value{
+		props.PropColumnWidth: props.Length{Keyword: "auto"},
+		props.PropColumnCount: props.IntOrKeyword{Keyword: "auto"},
+	}), containing, opts)
 }
 
 // maxLinearBalancingPasses is the number of passes that balancing columns
