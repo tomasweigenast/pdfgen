@@ -742,6 +742,9 @@ func remakePage(index int, ctx *Context, root boxes.Box) pageResult {
 			ctx.PageMaker[index+1] = item
 		}
 	}
+	following := &ctx.PageMaker[index+1]
+	following.reportedFootnotes = slices.Clone(ctx.ReportedFootnotes)
+	following.brokenOutOfFlow = slices.Clone(ctx.brokenOutOfFlow)
 	return result
 }
 
@@ -778,7 +781,13 @@ func makeAllPages(ctx *Context, root boxes.Box, previous []*boxes.PageBox) []*bo
 			reported = ctx.ReportedFootnotes
 			pages = append(pages, result.Page)
 		} else {
-			resume = ctx.PageMaker[i+1].ResumeAt
+			// The page is kept: what it passed on to the next page is
+			// passed on again.
+			following := ctx.PageMaker[i+1]
+			resume = following.ResumeAt
+			ctx.ReportedFootnotes = slices.Clone(following.reportedFootnotes)
+			ctx.brokenOutOfFlow = slices.Clone(following.brokenOutOfFlow)
+			reported = ctx.ReportedFootnotes
 			pages = append(pages, previous[i])
 		}
 		if stalls.add(pageEnd{resume.Clone(), len(reported)}, len(ctx.brokenOutOfFlow) > 0) {
