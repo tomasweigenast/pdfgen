@@ -1,0 +1,79 @@
+package layout
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/tomasweigenast/pdfgen/internal/boxes"
+)
+
+// A block that cannot leave the previous one (break-before: avoid) moves it
+// to the next column, so the measured "next box" is only 1px high and the
+// balancing height grows 1px per pass, from half the content up to the page
+// height. Each pass lays out the whole text again.
+func TestColumnBalancingIsBounded(t *testing.T) {
+	text := strings.Repeat("lorem ", 200)
+	pages, err := paginateWithin(t, 20*time.Second, `
+      <style>
+        @page { size: 800px 40000px; margin: 0 }
+        body { margin: 0; font-family: testfont }
+        p { margin: 0; font-size: 1px; line-height: 1px }
+      </style>
+      <div style="columns: 2; column-gap: 0">
+        <p>`+text+`</p>
+        <div style="height: 1px"></div>
+        <div style="height: 36000px; break-before: avoid"></div>
+      </div>`)
+	if err != nil {
+		t.Fatalf("layout: %v", err)
+	}
+	wantPages(t, pages, 1)
+	_, columns := columnsOf(t, pages[0])
+	if len(columns) != 2 {
+		t.Fatalf("got %d columns, want 2", len(columns))
+	}
+	// The text stays in the first column, the two blocks go together to
+	// the second one, which is as high as they are.
+	if got := len(boxes.ChildrenOf(columns[0])); got != 1 {
+		t.Fatalf("first column has %d children, want 1", got)
+	}
+	if got := len(boxes.ChildrenOf(columns[1])); got != 2 {
+		t.Fatalf("second column has %d children, want 2", got)
+	}
+}
+
+// Past the linear passes, the search finds the height that 1px steps from
+// the last failing height would find, when higher columns always fit.
+func TestBalanceSearch(t *testing.T) {
+	for _, tt := range []struct {
+		name                 string
+		low, fitsAt, maximum float64
+		want                 float64
+		overflow             bool
+	}{
+		{"next pixel", 10, 11, 1000, 11, false},
+		{"far", 10.5, 777.25, 1000, 777.5, false},
+		{"at maximum", 10, 1000, 1000, 1000, false},
+		{"never", 10, 2000, 1000, 1000, true},
+		{"huge page", 0, 3e6, 1e300, 3e6, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			search := balanceSearch{step: 1, low: tt.low}
+			height := tt.low + 1
+			for passes := 0; ; passes++ {
+				if passes > maxSearchBalancingPasses {
+					t.Fatalf("search did not end after %d passes", passes)
+				}
+				next, done, overflow := search.next(height, height >= tt.fitsAt, tt.maximum)
+				height = next
+				if done {
+					if height != tt.want || overflow != tt.overflow {
+						t.Fatalf("got %v (overflow %v), want %v (overflow %v)", height, overflow, tt.want, tt.overflow)
+					}
+					return
+				}
+			}
+		})
+	}
+}

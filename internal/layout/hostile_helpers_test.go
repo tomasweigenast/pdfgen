@@ -1,0 +1,63 @@
+package layout
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/tomasweigenast/pdfgen/internal/boxes"
+	"github.com/tomasweigenast/pdfgen/internal/css/cascade"
+	"github.com/tomasweigenast/pdfgen/internal/css/targets"
+	"github.com/tomasweigenast/pdfgen/internal/images"
+	"github.com/tomasweigenast/pdfgen/internal/svg"
+	"github.com/tomasweigenast/pdfgen/internal/testutil/csstest"
+	"github.com/tomasweigenast/pdfgen/internal/urls"
+)
+
+// paginateWithin is paginateWithError for documents built to make the
+// layout slow: it fails the test when the layout takes longer than limit.
+// The limit is far above the time the layout needs once bounded, so that a
+// slow machine does not make the test flaky; an unbounded layout takes
+// minutes or more.
+func paginateWithin(t *testing.T, limit time.Duration, source string) ([]*boxes.PageBox, error) {
+	t.Helper()
+	doc := csstest.Parse(t, source)
+	env := csstest.Environment()
+	collector := targets.NewCollector()
+	styles := csstest.StyleFor(t, doc, cascade.Options{Environment: env, Targets: collector})
+	fetcher := urls.NewDefaultFetcher()
+	getImage := images.NewGetter(context.Background(), fetcher, nil, images.Options{FontConfig: env.FontConfig})
+	builder := &boxes.Builder{
+		StyleFor:     styles,
+		Targets:      collector,
+		CounterStyle: env.CounterStyle,
+		GetImage:     getImage,
+		InlineSVG:    svg.NewInlineLoader(context.Background(), fetcher, getImage, env.FontConfig, nil),
+	}
+	root, err := builder.Build(doc)
+	if err != nil {
+		t.Fatalf("build boxes: %v", err)
+	}
+
+	type result struct {
+		pages []*boxes.PageBox
+		err   error
+	}
+	done := make(chan result, 1)
+	start := time.Now()
+	go func() {
+		pages, err := LayoutDocument(doc, root, NewContext(builder), 0)
+		done <- result{pages, err}
+	}()
+	timer := time.NewTimer(limit)
+	defer timer.Stop()
+	select {
+	case r := <-done:
+		t.Logf("layout took %v", time.Since(start).Round(time.Millisecond))
+		return r.pages, r.err
+	case <-timer.C:
+		// The layout goroutine keeps running until the test binary exits.
+		t.Fatalf("layout still running after %v", limit)
+		return nil, nil
+	}
+}

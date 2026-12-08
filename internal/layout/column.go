@@ -33,6 +33,66 @@ func multiColumnBoxLayout(ctx *Context, box, containing boxes.Box, opts blockOpt
 	return result
 }
 
+// maxLinearBalancingPasses is the number of passes that balancing columns
+// makes higher by the lost space, or by 1px, before it searches the height
+// with balanceSearch. Each pass lays out the content of the columns again,
+// and content that loses no measurable space, such as a block kept with a
+// tall one by break-before: avoid, grows the columns 1px per pass up to the
+// page height: hours for a tall page.
+const maxLinearBalancingPasses = 256
+
+// maxSearchBalancingPasses is the number of passes balanceSearch makes at
+// most. Doubling steps reach 2^40px, far beyond any page, in 40 passes; the
+// rest goes to the bisection.
+const maxSearchBalancingPasses = 64
+
+// balanceSearch looks for the lowest height at which the balanced columns
+// hold their content once the linear growth has made too many passes: the
+// step doubles until the content fits, then a bisection narrows the height
+// down to 1px above the last height that did not fit. When the content fits
+// in more columns as they get higher, that is the height the 1px growth
+// would reach.
+type balanceSearch struct {
+	low, high float64 // low does not fit, high fits when found is set
+	step      float64
+	found     bool
+	passes    int
+}
+
+// next records whether the content fits at height and returns the next
+// height to try. done tells that height is the result; overflow that the
+// content did not fit below maxHeight, which then is the height.
+func (s *balanceSearch) next(height float64, fits bool, maxHeight float64) (next float64, done, overflow bool) {
+	s.passes++
+	if fits {
+		s.high, s.found = height, true
+	} else {
+		s.low = height
+	}
+	if s.passes >= maxSearchBalancingPasses {
+		if s.found {
+			return s.high, true, false
+		}
+		return maxHeight, true, true
+	}
+	if !s.found {
+		if s.low >= maxHeight {
+			return maxHeight, true, true
+		}
+		s.step *= 2
+		return min(s.low+s.step, maxHeight), false, false
+	}
+	gap := s.high - s.low
+	if gap <= 1 {
+		return s.high, true, false
+	}
+	middle := s.low + max(1, math.Floor(gap/2))
+	if middle >= s.high {
+		return s.high, true, false
+	}
+	return middle, false, false
+}
+
 // columnGroup is a run of children of a multi-column container: either the
 // children shared between columns, or one spanning element.
 type columnGroup struct {
@@ -213,6 +273,7 @@ func columnsLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) B
 		originalPageIsEmpty := pageIsEmpty
 		pageIsEmpty = false
 		stopRendering, balancing := false, false
+		passes, search := 0, balanceSearch{step: 1}
 		if skipStack != nil {
 			skipStack = ResumeAt{0: skipStack}
 		}
@@ -310,6 +371,19 @@ func columnsLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) B
 			}
 
 			if balancing {
+				passes++
+				if passes > maxLinearBalancingPasses {
+					// Too many passes: search the height instead.
+					next, done, overflow := search.next(height, columnSkipStack == nil, maxHeight)
+					height = next
+					if overflow {
+						stopRendering = true
+					}
+					if done {
+						break
+					}
+					continue
+				}
 				if columnSkipStack == nil {
 					// The whole content is rendered.
 					break
@@ -319,6 +393,7 @@ func columnsLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) B
 				if math.IsInf(lostSpace, 1) {
 					addHeight = 1
 				}
+				search.low = height
 				height += addHeight
 				if height > maxHeight {
 					// The maximum height is reached.
