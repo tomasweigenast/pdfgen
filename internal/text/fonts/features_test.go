@@ -129,13 +129,26 @@ func TestLanguage(t *testing.T) {
 func TestFeaturesSaturateHugeValues(t *testing.T) {
 	for _, v := range []float64{5e9, 1e20, 1e300} {
 		got := Features(FeatureStyle{Settings: settings(props.FontSetting{Tag: "salt", Value: v})})
-		want := []Feature{{"kern", 1}, {"salt", math.MaxUint32}}
+		want := []Feature{{"kern", 1}, {"salt", maxFeatureValue}}
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("value %g: got %v, want %v", v, got, want)
 		}
 		hb := HBFeatures(got)
-		if hb[1].Value != math.MaxUint32 {
-			t.Errorf("value %g: HarfBuzz value %d, want %d", v, hb[1].Value, uint32(math.MaxUint32))
+		if hb[1].Value != uint32(maxFeatureValue) {
+			t.Errorf("value %g: HarfBuzz value %d, want %d", v, hb[1].Value, uint32(maxFeatureValue))
+		}
+	}
+}
+
+func TestHBFeaturesClampsValues(t *testing.T) {
+	got := HBFeatures([]Feature{{"salt", -5}, {"ss01", math.MaxInt32}, {"cv01", 7}})
+	want := []uint32{0, math.MaxInt32, 7}
+	if len(got) != len(want) {
+		t.Fatalf("HBFeatures len = %d, want %d", len(got), len(want))
+	}
+	for i, w := range want {
+		if got[i].Value != w {
+			t.Errorf("feature %d value = %d, want %d", i, got[i].Value, w)
 		}
 	}
 }

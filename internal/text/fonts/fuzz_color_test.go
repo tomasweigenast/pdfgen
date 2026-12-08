@@ -157,7 +157,7 @@ func FuzzFontSettings(f *testing.F) {
 	f.Add("slnt", -12.0, "salt", 3.0, uint8(1))
 	f.Add("ital", math.Inf(1), "ss01", 1e300, uint8(1))
 	f.Add("wght", -1e30, "kern", -1.0, uint8(0))
-	f.Add("opsz", -0.0, "c2sc", 5e9, uint8(1))
+	f.Add("opsz", math.Copysign(0, -1), "c2sc", 5e9, uint8(1))
 	fonts := []*Face{}
 	for _, name := range []string{"var-ital.ttf", "var-slnt.ttf"} {
 		face, err := NewFace(mustRead(f, name), 0)
@@ -181,7 +181,7 @@ func FuzzFontSettings(f *testing.F) {
 		}
 		feats := Features(FeatureStyle{Settings: props.FontSettings{Items: []props.FontSetting{{Tag: feature, Value: fvalue}}}})
 		for _, ft := range feats {
-			if ft.Value < 0 || ft.Value > math.MaxUint32 {
+			if ft.Value < 0 || ft.Value > maxFeatureValue {
 				t.Fatalf("feature value %d out of range for %g", ft.Value, fvalue)
 			}
 		}

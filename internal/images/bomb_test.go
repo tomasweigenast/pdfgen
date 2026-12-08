@@ -7,6 +7,7 @@ import (
 	"hash/crc32"
 	"image"
 	"image/color"
+	"math"
 	"strings"
 	"testing"
 
@@ -82,8 +83,8 @@ func TestDecodeCostLimit(t *testing.T) {
 		{23171, 23171, color.GrayModel, false},
 		{14654, 14654, color.Palette{color.Black}, true},
 		{14655, 14655, color.Palette{color.Black}, false},
-		{1 << 31, 1 << 31, color.GrayModel, false},
-		{0, 1 << 31, color.GrayModel, true},
+		{math.MaxInt32, math.MaxInt32, color.GrayModel, false},
+		{0, math.MaxInt32, color.GrayModel, true},
 	} {
 		err := checkDecodeCost(c.width, c.height, c.model)
 		if (err == nil) != c.ok {

@@ -40,7 +40,7 @@ func HBFeatures(features []Feature) []harfbuzz.Feature {
 		}
 		out = append(out, harfbuzz.Feature{
 			Tag:   opentype.MustNewTag(f.Tag),
-			Value: uint32(min(max(f.Value, 0), math.MaxUint32)),
+			Value: uint32(min(max(int64(f.Value), 0), math.MaxUint32)),
 			Start: harfbuzz.FeatureGlobalStart,
 			End:   harfbuzz.FeatureGlobalEnd,
 		})
@@ -196,12 +196,16 @@ func Features(s FeatureStyle) []Feature {
 	return set.list
 }
 
+// maxFeatureValue is the largest feature value: the OpenType maximum of
+// 2^32-1, limited to the range of int on 32-bit platforms.
+const maxFeatureValue = int(min(uint64(math.MaxUint32), uint64(math.MaxInt)))
+
 // featureValue converts a font-feature-settings value to an OpenType
 // feature value, an unsigned 32-bit integer: larger values saturate rather
 // than wrap, and the conversion does not depend on how the platform
 // converts floats beyond the range of int.
 func featureValue(v float64) int {
-	return int(min(max(v, 0), math.MaxUint32))
+	return int(min(max(v, 0), float64(maxFeatureValue)))
 }
 
 func b2i(b bool) int {
