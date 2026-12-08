@@ -163,10 +163,19 @@ func (m *metricsVariations) applyAdvances(t map[string][]byte) error {
 	if err != nil {
 		return err
 	}
+	// Each delta set is interpolated once: glyphs may share one of many
+	// regions, and the work is then that of the delta sets the table holds,
+	// not of the glyphs times their regions.
+	deltas := map[[2]int]float64{}
 	var hmtx []byte
 	for g := 0; g < n; g++ {
 		outer, inner := m.advance.lookup(g)
-		adv := min(max(advances[g]+int(otRound(m.store.delta(outer, inner))), 0), 0xFFFF)
+		delta, ok := deltas[[2]int{outer, inner}]
+		if !ok {
+			delta = m.store.delta(outer, inner)
+			deltas[[2]int{outer, inner}] = delta
+		}
+		adv := min(max(advances[g]+int(otRound(delta)), 0), 0xFFFF)
 		hmtx = binary.BigEndian.AppendUint16(hmtx, uint16(adv))
 		hmtx = binary.BigEndian.AppendUint16(hmtx, uint16(int16(lsbs[g])))
 	}
