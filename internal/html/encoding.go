@@ -2,11 +2,15 @@ package html
 
 import (
 	"bytes"
+	"fmt"
+	"log/slog"
 
 	"golang.org/x/net/html/charset"
 	"golang.org/x/text/encoding"
 	"golang.org/x/text/encoding/unicode"
 	"golang.org/x/text/encoding/unicode/utf32"
+
+	"github.com/tomasweigenast/pdfgen/internal/logging"
 )
 
 // metaPrescanLimit is the number of bytes searched for an encoding
@@ -32,10 +36,16 @@ var bomEncodings = []struct {
 // In order of precedence: a byte order mark, the override, the encoding the
 // transport announced, an encoding declared by a meta element in the first
 // 1024 bytes, and finally windows-1252. Labels that are not known encodings
-// are skipped. The tentative guesses of the HTML Living Standard that need a
+// are skipped, and so are the labels of the replacement encoding (WHATWG
+// Encoding §4.2), which would decode the whole document as one U+FFFD: the
+// text is kept and a warning goes to the default logger. The tentative guesses of the HTML Living Standard that need a
 // second parse, such as a declaration found after the prescan window, are
 // not followed.
 func DetectEncoding(data []byte, override, transport string) (enc encoding.Encoding, name string, bomLen int) {
+	return detectEncoding(nil, data, override, transport)
+}
+
+func detectEncoding(logger *slog.Logger, data []byte, override, transport string) (enc encoding.Encoding, name string, bomLen int) {
 	for _, b := range bomEncodings {
 		if bytes.HasPrefix(data, []byte(b.mark)) {
 			return b.enc, b.name, len(b.mark)
@@ -45,18 +55,31 @@ func DetectEncoding(data []byte, override, transport string) (enc encoding.Encod
 		if label == "" {
 			continue
 		}
-		if enc, name := charset.Lookup(label); enc != nil {
+		enc, name := charset.Lookup(label)
+		if name == "replacement" {
+			warnReplacement(logger, fmt.Sprintf("charset %q", label))
+			continue
+		}
+		if enc != nil {
 			return enc, name, 0
 		}
 	}
 	enc, name, _ = charset.DetermineEncoding(data[:min(len(data), metaPrescanLimit)], "")
+	if name == "replacement" {
+		warnReplacement(logger, "the charset declared by a meta element")
+		enc, name = charset.Lookup("windows-1252")
+	}
 	return enc, name, 0
+}
+
+func warnReplacement(logger *slog.Logger, what string) {
+	logging.Warnf(logger, "Ignored %s: it names the replacement encoding, which would discard the document text", what)
 }
 
 // decode converts an HTML byte stream to UTF-8. Bytes that are invalid in
 // the detected encoding become U+FFFD.
-func decode(data []byte, override, transport string) (text, name string, err error) {
-	enc, name, bomLen := DetectEncoding(data, override, transport)
+func decode(logger *slog.Logger, data []byte, override, transport string) (text, name string, err error) {
+	enc, name, bomLen := detectEncoding(logger, data, override, transport)
 	out, err := enc.NewDecoder().Bytes(data[bomLen:])
 	if err != nil {
 		return "", name, err
