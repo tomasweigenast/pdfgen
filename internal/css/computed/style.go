@@ -548,8 +548,11 @@ func (s *Style) Custom(name string) props.Tokens {
 		s.setCustom(name, nil)
 		tokens, ok := s.substitute(v.Tokens)
 		delete(s.custom, name)
+		if ok && s.ctx != nil {
+			ok = s.ctx.keepVarTokens(len(tokens))
+		}
 		if !ok {
-			logging.Warnf(s.Logger(), "Ignored custom property %s: its value is more than %d tokens once var() is substituted", logging.Repr(name), maxVarTokens)
+			logging.Warnf(s.Logger(), "Ignored custom property %s: its value is too large once var() is substituted", logging.Repr(name))
 		} else if solved, err := validation.Solve(s.Logger(), v, tokens, name, s.baseURL); err == nil {
 			result, _ = solved.(props.Tokens)
 		}

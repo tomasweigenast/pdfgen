@@ -84,6 +84,22 @@ func (s *Style) resolveVar(token syntax.Node, depth int, budget *varBudget) ([]s
 // invalid at computed-value time.
 const maxVarTokens = 1 << 16
 
+// maxContextVarTokens bounds the substituted tokens that all the custom
+// properties of a document keep. Each property that repeats a large one keeps
+// its own copy, so a stylesheet of a few thousand short declarations could
+// otherwise hold gigabytes.
+const maxContextVarTokens = 1 << 22
+
+// keepVarTokens records n more substituted tokens kept by the document, and
+// is false when that goes over maxContextVarTokens.
+func (c *Context) keepVarTokens(n int) bool {
+	if c.varTokens+n > maxContextVarTokens {
+		return false
+	}
+	c.varTokens += n
+	return true
+}
+
 var errVarTooLong = errors.New("var() substitution is too long")
 
 // varBudget counts the tokens substitution has produced for one value.
