@@ -3,12 +3,17 @@ package images
 import (
 	"bytes"
 	"context"
+	"flag"
+	"fmt"
 	"image"
 	"image/color"
 	"image/gif"
 	"image/png"
 	"runtime"
+	"runtime/metrics"
+	"sync"
 	"testing"
+	"time"
 
 	"golang.org/x/image/bmp"
 	"golang.org/x/image/tiff"
@@ -45,13 +50,16 @@ func fuzzImages() []image.Image {
 // matches what the file declares and that decoding never takes more than
 // the budget.
 func fuzzLoad(t *testing.T, data []byte) {
+	if f := flag.Lookup("test.fuzz"); f != nil && f.Value.String() != "" {
+		watchHeap.Do(func() { go watchHeapOf(1 << 30) })
+	}
 	if len(data) > 1<<20 {
 		t.Skip()
 	}
 	config, _, configErr := image.DecodeConfig(bytes.NewReader(data))
 	isJPEG := bytes.HasPrefix(data, []byte{0xff, 0xd8})
 	overBudget := configErr == nil && checkDecodeCost(config.Width, config.Height, config.ColorModel) != nil
-	if configErr == nil && !overBudget && config.Width*config.Height > 1<<20 {
+	if configErr == nil && !overBudget && config.Width*config.Height > 1<<18 || tooLargeToFuzz(data) {
 		// Valid and allowed, but too slow to fuzz.
 		t.Skip()
 	}
@@ -187,4 +195,31 @@ func FuzzLoadBMP(f *testing.F) {
 	}
 	f.Add(tinyHeaders(f)["bmp"])
 	f.Fuzz(fuzzLoad)
+}
+
+// tooLargeToFuzz reports a JPEG whose frame header declares more than
+// 262144 pixels within the decoding limit: it may be decoded to be rotated or
+// reduced, which every fuzzing worker can afford only for small images.
+func tooLargeToFuzz(data []byte) bool {
+	info, err := scanJPEG(data)
+	if err != nil || info.width*info.height <= 1<<18 {
+		return false
+	}
+	return checkDecodeCost(info.width, info.height, jpegModel(info.components)) == nil
+}
+
+var watchHeap sync.Once
+
+// watchHeapOf crashes the fuzzing worker when its heap grows past limit, so
+// that the input being run is reported instead of the whole run being
+// killed for its memory.
+func watchHeapOf(limit uint64) {
+	sample := []metrics.Sample{{Name: "/memory/classes/heap/objects:bytes"}}
+	for {
+		metrics.Read(sample)
+		if v := sample[0].Value.Uint64(); v > limit {
+			panic(fmt.Sprintf("heap of %d MiB while loading one image", v>>20))
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 }
