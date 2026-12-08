@@ -68,3 +68,37 @@ func TestRepeatedRenderingsKeepNoMemory(t *testing.T) {
 		})
 	}
 }
+
+// Writing a document again and again keeps no more memory than writing it
+// once: what writing prepares belongs to the file being written.
+func TestRepeatedWritesKeepNoMemory(t *testing.T) {
+	h, err := pdfgen.HTMLFromString(retentionSource, pdfgen.WithBaseURL(testutil.ResourceURL(t, "pattern.png")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := h.Render(pdfgen.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rendered := liveHeap()
+	write := func(opts pdfgen.Options) {
+		if err := doc.WritePDF(&bytes.Buffer{}, opts); err != nil {
+			t.Fatal(err)
+		}
+	}
+	all := []pdfgen.Options{{}, {Zoom: 2}, {FullFonts: true}, {PDFVariant: "pdf/a-3b"}, {DPI: 72, OptimizeImages: true}}
+	for _, o := range all {
+		write(o)
+	}
+	before := liveHeap()
+	const n = 20
+	for i := range n {
+		write(all[i%len(all)])
+	}
+	after := liveHeap()
+	t.Logf("live heap %d kB rendered, %d kB written once, %d kB after %d more writes", rendered>>10, before>>10, after>>10, n)
+	if after > before+n*8<<10 {
+		t.Errorf("the live heap grew by %d kB over %d writes", (after-before)>>10, n)
+	}
+	runtime.KeepAlive(doc)
+}
