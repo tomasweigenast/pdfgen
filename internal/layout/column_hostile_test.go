@@ -194,7 +194,7 @@ func TestManyNarrowColumnsOfHyphenatedText(t *testing.T) {
 		words                 int
 	}{
 		{"auto", `lang="en" style="hyphens: auto"`, "wonderfully ", 1000},
-		{"manual", `style="hyphens: manual"`, "won­der­ful­ly ", 400},
+		{"manual", `style="hyphens: manual"`, "won\u00adder\u00adful\u00adly ", 400},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			_, err := paginateWithin(t, 20*time.Second, `

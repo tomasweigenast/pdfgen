@@ -18,10 +18,10 @@ func textBeforeBreakOfAll(text, lang string) []rune {
 
 func TestTextBeforeBreak(t *testing.T) {
 	pieces := []string{
-		"a", "word", "wonderfully", " ", "  ", "-", "­", " ", "​", "1", "2.5", "$", "%", "(", ")",
-		"\"", "«", "»", ",", ".", "!", "?", "/", "́", "̈", "日本", "語", "。",
-		"、", "\U0001F600", "‍", "\U0001F1E6", "\U0001F1EB", "ไทย", "עבר",
-		"l·l", "\t", "\n", "　", "⁠",
+		"a", "word", "wonderfully", " ", "  ", "-", "\u00ad", "\u00a0", "\u200b", "1", "2.5", "$", "%", "(", ")",
+		"\"", "\u00ab", "\u00bb", ",", ".", "!", "?", "/", "\u0301", "\u0308", "\u65e5\u672c", "\u8a9e", "\u3002",
+		"\u3001", "\U0001F600", "\u200d", "\U0001F1E6", "\U0001F1EB", "\u0e44\u0e17\u0e22", "\u05e2\u05d1\u05e8",
+		"l\u00b7l", "\t", "\n", "\u3000", "\u2060",
 	}
 	rng := rand.New(rand.NewPCG(1, 2))
 	for range 3000 {
@@ -61,7 +61,7 @@ func softHyphenAttemptsOfAll(text string) []string {
 	var attempts []string
 	runes := []rune(text)
 	for i := len(runes) - 1; i >= 0; i-- {
-		if runes[i] == '­' {
+		if runes[i] == '\u00ad' {
 			attempts = append(attempts, string(runes[:i+1]))
 		}
 	}
@@ -69,12 +69,12 @@ func softHyphenAttemptsOfAll(text string) []string {
 }
 
 func TestSoftHyphenAttempts(t *testing.T) {
-	for _, text := range []string{"", "word", "­", "won­der­ful­ly", "a­ b­­c dé­jà"} {
+	for _, text := range []string{"", "word", "\u00ad", "won\u00adder\u00adful\u00adly", "a\u00ad b\u00ad\u00adc d\u00e9\u00adj\u00e0"} {
 		if got, want := softHyphenAttempts(text), softHyphenAttemptsOfAll(text); !slices.Equal(got, want) {
 			t.Errorf("softHyphenAttempts(%q) = %q, want %q", text, got, want)
 		}
 	}
-	long := strings.Repeat("won­der­ful­ly ", 100)
+	long := strings.Repeat("won\u00adder\u00adful\u00adly ", 100)
 	got, all := softHyphenAttempts(long), softHyphenAttemptsOfAll(long)
 	if want := all[len(all)-maxSoftHyphenAttempts:]; !slices.Equal(got, want) {
 		t.Fatalf("got %d attempts, want the %d shortest of %d", len(got), maxSoftHyphenAttempts, len(all))
