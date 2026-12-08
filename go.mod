@@ -2,6 +2,8 @@ module github.com/tomasweigenast/pdfgen
 
 go 1.27
 
+toolchain go1.27.4
+
 require (
 	github.com/go-text/typesetting v0.3.6-0.20261006155729-e49e2bdf1e4b
 	github.com/pdfcpu/pdfcpu v0.13.0
