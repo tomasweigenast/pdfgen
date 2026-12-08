@@ -22,6 +22,8 @@ func TestReplacementLabelsAreSkipped(t *testing.T) {
 		{"<p>caf\xe9", "", "csiso2022kr", "windows-1252"},
 		{"<p>caf\xc3\xa9", "iso-2022-cn", "utf-8", "utf-8"},
 		{"<meta charset=utf-8><p>caf\xc3\xa9", "", "iso-2022-cn-ext", "utf-8"},
+		// An escaped label is not hidden, but still never wins.
+		{"<meta charset=\"iso&#x2d;2022-kr\"><p>caf\xe9", "", "", "windows-1252"},
 		// A skipped meta lets a later one decide.
 		{"<meta charset=iso-2022-kr><meta charset=utf-8><p>caf\xc3\xa9", "", "", "utf-8"},
 		{"<meta charset=ISO-2022-KR><meta charset=iso-8859-2><p>caf\xe9", "", "", "iso-8859-2"},

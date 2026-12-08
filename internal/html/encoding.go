@@ -34,12 +34,12 @@ var bomEncodings = []struct {
 //
 // In order of precedence: a byte order mark, the override, the encoding the
 // transport announced, an encoding declared by a meta element in the first
-// 1024 bytes, and finally windows-1252. Labels that are not known encodings are skipped, and so are the
-// labels of the replacement encoding (WHATWG Encoding §4.2), which would
-// decode the whole document as one U+FFFD: the text is kept and a warning
-// goes to the default logger. The tentative guesses of the HTML Living
-// Standard that need a second parse, such as a declaration found after the prescan window, are
-// not followed.
+// 1024 bytes, and finally windows-1252. Labels that are not known encodings
+// are skipped, and so are the labels of the replacement encoding (WHATWG
+// Encoding §4.2), which would decode the whole document as one U+FFFD: the
+// text is kept and a warning goes to the default logger. The tentative
+// guesses of the HTML Living Standard that need a second parse, such as a
+// declaration found after the prescan window, are not followed.
 func DetectEncoding(data []byte, override, transport string) (enc encoding.Encoding, name string, bomLen int) {
 	for _, b := range bomEncodings {
 		if bytes.HasPrefix(data, []byte(b.mark)) {
@@ -67,13 +67,20 @@ func DetectEncoding(data []byte, override, transport string) (enc encoding.Encod
 		// out the replacement labels so that it goes on as after an
 		// unknown label, to a later meta or to the default.
 		enc, name, _ = charset.DetermineEncoding(hideReplacementLabels(prescan), "")
+		if name == "replacement" {
+			// A label hidden from the search, such as one written with
+			// character references, still names it: use the default.
+			enc, name = charset.Lookup("windows-1252")
+		}
 	}
 	return enc, name, 0
 }
 
 // replacementLabels are the labels of the replacement encoding (WHATWG
 // Encoding §4.2), longest first so that a label is never hidden only in part.
-var replacementLabels = []string{"iso-2022-cn-ext", "csiso2022kr", "iso-2022-cn", "iso-2022-kr", "replacement", "hz-gb-2312"}
+var replacementLabels = []string{
+	"iso-2022-cn-ext", "csiso2022kr", "iso-2022-cn", "iso-2022-kr", "replacement", "hz-gb-2312",
+}
 
 // hideReplacementLabels returns a copy of b where every replacement label,
 // in any ASCII case, is overwritten with the same number of "x", an
@@ -98,7 +105,8 @@ func hideReplacementLabels(b []byte) []byte {
 }
 
 func warnReplacement(what string) {
-	logging.Warnf(nil, "Ignored %s: it names the replacement encoding, which would discard the document text", what)
+	logging.Warnf(nil, "Ignored %s: it names the replacement encoding, "+
+		"which would discard the document text", what)
 }
 
 // decode converts an HTML byte stream to UTF-8. Bytes that are invalid in
