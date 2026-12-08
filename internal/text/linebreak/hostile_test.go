@@ -200,3 +200,15 @@ func TestInvalidUTF8(t *testing.T) {
 		skip += r.ResumeIndex
 	}
 }
+
+// TestLoneSpaceWithWordSpacing checks that the zero-width space laid out
+// after a lone space is not counted in its length.
+func TestLoneSpaceWithWordSpacing(t *testing.T) {
+	ctx := newTestContext(t)
+	style := testStyle()
+	style.WhiteSpace = "pre"
+	style.WordSpacing = 3
+	if r := SplitFirstLine(ctx, " ", style, width(30), 0, false, false); r.Length != 1 {
+		t.Errorf("length %d, want 1", r.Length)
+	}
+}

@@ -1,0 +1,8 @@
+go test fuzz v1
+string("a\tb\tc\n ")
+float64(30)
+float64(1.5)
+float64(3)
+byte('\x01')
+byte('B')
+int8(4)

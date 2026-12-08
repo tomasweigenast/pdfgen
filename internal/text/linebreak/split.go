@@ -117,6 +117,9 @@ func SplitFirstLine(ctx *Context, text string, style *Style, maxWidth *float64, 
 	}
 	r := splitFirstLine(ctx, valid, style, maxWidth, justificationSpacing, isLineStart, minimum)
 	r.Layout.release()
+	// A lone space is laid out with a zero-width space after it, which
+	// the length must not count.
+	r.Length = min(r.Length, len(valid))
 	if valid != text {
 		r.Length = sourceOffset(text, r.Length)
 		if r.ResumeIndex >= 0 {
