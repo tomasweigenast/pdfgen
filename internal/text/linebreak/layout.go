@@ -2,6 +2,7 @@ package linebreak
 
 import (
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -150,6 +151,23 @@ type Layout struct {
 	attrs []logAttr
 	lines []*Line
 	built bool
+
+	// source and justify are the arguments of the last setText, enough to
+	// lay the text out again once released.
+	source  string
+	justify bool
+	// released tells that the computed data was dropped, see release, and
+	// releasedRTL keeps the direction of the first line meanwhile.
+	released    bool
+	releasedRTL bool
+	// reuse lets setText and build write over the buffers of the previous
+	// text, which is only safe while no line of that text is used any
+	// more: SplitFirstLine sets it on the layouts it alone works on.
+	reuse bool
+	// features are the font features of the style, computed once.
+	features []fonts.Feature
+	// clusterBuf is a scratch buffer for clusters.
+	clusterBuf []cluster
 }
 
 // newLayout returns an empty layout. Lines do not wrap until a width is
@@ -212,19 +230,29 @@ func (l *Layout) setText(text string, justify bool) {
 
 	// A single space cannot get word-spacing, so a zero-width space is
 	// added after it. Letter-spacing only covers the text as given.
+	l.source, l.justify, l.released = text, justify, false
 	letterSpaced := utf8.RuneCountInString(text)
 	if text == " " && wordSpacing != 0 {
 		text = " \u200b"
 	}
 	l.Text = text
-	l.runes = []rune(text)
-	l.offsets = make([]int, len(l.runes)+1)
-	for i, r := range l.runes {
+	n := utf8.RuneCountInString(text)
+	if !l.reuse {
+		l.runes, l.offsets, l.spacing, l.spaced = nil, nil, nil, nil
+	}
+	l.runes = resize(l.runes, n)
+	l.offsets = resize(l.offsets, n+1)
+	i := 0
+	for _, r := range text {
+		l.runes[i] = r
+		// Invalid bytes are counted as the replacement character they
+		// decode to.
 		l.offsets[i+1] = l.offsets[i] + utf8.RuneLen(r)
+		i++
 	}
 
-	l.spacing = make([]int, len(l.runes)+1)
-	l.spaced = make([]bool, len(l.runes)+1)
+	l.spacing = resize(l.spacing, n+1)
+	l.spaced = resize(l.spaced, n+1)
 	if text != "" && (wordSpacing != 0 || l.Style.LetterSpacing != 0) {
 		if letterSpacing != 0 {
 			for i := range letterSpaced {
@@ -256,8 +284,51 @@ func (l *Layout) setText(text string, justify bool) {
 	if strings.ContainsRune(text, '\t') {
 		l.tabStop = l.tabWidth()
 	}
-	l.attrs = nil
+	if !l.reuse {
+		l.attrs = nil
+	}
+	l.attrs = l.attrs[:0]
 	l.lines, l.built = nil, false
+}
+
+// resize returns a zeroed slice of n elements, reusing the array of s when
+// it is large enough.
+func resize[T any](s []T, n int) []T {
+	if cap(s) < n {
+		return make([]T, n)
+	}
+	s = s[:n]
+	clear(s)
+	return s
+}
+
+// release drops what was computed from the text, which the next use of the
+// layout computes again from the same text, style and width. Text boxes
+// keep their layout until they are drawn, and drawing lays the text out
+// again anyway: keeping the lines of every box would hold the shaped text
+// of the whole document in memory.
+func (l *Layout) release() {
+	l.releasedRTL = l.FirstLine().RTL
+	l.runes, l.offsets, l.spacing, l.spaced = nil, nil, nil, nil
+	l.attrs, l.lines, l.built = nil, nil, false
+	l.clusterBuf, l.reuse = nil, false
+	l.released = true
+}
+
+// restore computes again what release dropped.
+func (l *Layout) restore() {
+	if l.released {
+		l.setText(l.source, l.justify)
+	}
+}
+
+// FirstLineRTL reports whether the paragraph of the first line is set from
+// right to left.
+func (l *Layout) FirstLineRTL() bool {
+	if l.released {
+		return l.releasedRTL
+	}
+	return l.FirstLine().RTL
 }
 
 // tabWidth returns the distance between tab stops in 1/1024 px.
@@ -323,14 +394,15 @@ func paragraphBoundary(text []rune, start int) (end, next int) {
 }
 
 func (l *Layout) build() {
-	if l.built {
+	if l.built && !l.released {
 		return
 	}
+	l.restore()
 	l.built = true
 	l.lines = nil
-	needAttrs := l.attrs == nil
+	needAttrs := len(l.attrs) == 0
 	if needAttrs {
-		l.attrs = make([]logAttr, len(l.runes)+1)
+		l.attrs = resize(l.attrs, len(l.runes)+1)
 	}
 	type paragraph struct {
 		start, end int
@@ -391,7 +463,11 @@ func (l *Layout) shapeItem(it *item) []Glyph {
 	if s := l.Style.shapingLanguage(); s != "" {
 		lang = language.NewLanguage(s)
 	}
-	features := l.Style.features()
+	if l.features == nil {
+		// Clipped, so that appending copies it.
+		l.features = slices.Clip(l.Style.features())
+	}
+	features := l.features
 	if it.spaced {
 		// Ligatures would glue letters that spacing must separate.
 		features = append(features, fonts.Feature{Tag: "liga"}, fonts.Feature{Tag: "clig"},
@@ -453,7 +529,8 @@ type cluster struct {
 // clusters returns the clusters of glyphs in logical order.
 func (l *Layout) clusters(it *item, glyphs []Glyph) []cluster {
 	base := l.offsets[it.start]
-	var out []cluster
+	out := l.clusterBuf[:0]
+	defer func() { l.clusterBuf = out[:0] }()
 	for i := 0; i < len(glyphs); {
 		j := i + 1
 		for j < len(glyphs) && glyphs[j].Cluster == glyphs[i].Cluster {
