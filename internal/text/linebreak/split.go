@@ -29,6 +29,12 @@ type SplitResult struct {
 // in 32-bit 1/1024 px units and are treated as unconstrained.
 const maxWrapWidth = 1 << 21
 
+// maxHyphenationScan is how many characters into the next line hyphenation
+// points are looked for. Each point is tried by laying out the text up to
+// it, which is quadratic in the number of points; a hyphenated line longer
+// than this is wider than any page.
+const maxHyphenationScan = 1024
+
 // NewLayout returns a layout of text that wraps at maxWidth px, or does not
 // wrap when maxWidth is nil. The justification spacing is added to
 // word-spacing when the layout is drawn, see Reactivate.
@@ -227,6 +233,7 @@ func splitFirstLine(ctx *Context, text string, style *Style, maxWidth *float64, 
 		if bp := nextBreakPointInText(nextText, lang); bp > 0 {
 			nextText = nextText[:bp]
 		}
+		nextText = nextText[:min(len(nextText), maxHyphenationScan)]
 		for len(nextText) > 0 {
 			start, end, ok := nextWordBoundaries(nextText, lang)
 			if !ok {
@@ -260,7 +267,7 @@ func splitFirstLine(ctx *Context, text string, style *Style, maxWidth *float64, 
 			firstLineText, secondLineText = "", firstLineText
 		}
 		runes := []rune(secondLineText)
-		for i := len(runes) - 1; i >= 0; i-- {
+		for i := min(len(runes), maxHyphenationScan) - 1; i >= 0; i-- {
 			if runes[i] == '\u00ad' {
 				attempts = append(attempts, string(runes[:i+1]))
 			}

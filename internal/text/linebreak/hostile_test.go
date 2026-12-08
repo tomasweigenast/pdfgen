@@ -119,3 +119,31 @@ func TestNonFiniteSpacing(t *testing.T) {
 		}
 	}
 }
+
+// TestHyphenationOfLongUnbreakableText hyphenates text with no break
+// opportunity but soft hyphens, or with words joined by no-break spaces:
+// trying every hyphenation point of the whole text used to be quadratic.
+func TestHyphenationOfLongUnbreakableText(t *testing.T) {
+	ctx := newTestContext(t)
+	for name, c := range map[string]struct {
+		text  string
+		width float64
+		set   func(*Style)
+	}{
+		"soft hyphens": {strings.Repeat("ab­", 4000), 30, func(*Style) {}},
+		"no-break spaces": {strings.Repeat("ab ", 8000), 100, func(s *Style) {
+			s.Lang, s.Hyphens = "en", "auto"
+		}},
+	} {
+		style := testStyle()
+		c.set(style)
+		start := time.Now()
+		r := SplitFirstLine(ctx, c.text, style, width(c.width), 0, true, false)
+		if elapsed := time.Since(start); elapsed > time.Second {
+			t.Errorf("%s: took %v", name, elapsed)
+		}
+		if r.ResumeIndex == 0 {
+			t.Errorf("%s: no progress", name)
+		}
+	}
+}
