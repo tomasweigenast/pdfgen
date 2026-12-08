@@ -1,0 +1,73 @@
+package boxes_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/tomasweigenast/pdfgen/internal/boxes"
+	"github.com/tomasweigenast/pdfgen/internal/testutil"
+	"github.com/tomasweigenast/pdfgen/internal/testutil/boxtest"
+)
+
+// runningBox builds source and returns its builder and its running element.
+func runningBox(t *testing.T, source string) (*boxes.Builder, boxes.Box) {
+	t.Helper()
+	d := boxtest.NewDocument(t, source, boxtest.Options{})
+	root := d.Build(t)
+	for b := range boxes.Descendants(root, true) {
+		if b.IsRunning() {
+			return d.Builder, b
+		}
+	}
+	t.Fatal("no running element")
+	return nil, nil
+}
+
+// pageCopy is the copy of a running element that a page shows, with the
+// anonymous boxes that layout adds to its margin box.
+func pageCopy(b *boxes.Builder, running boxes.Box) boxes.Box {
+	c := b.RunningElementCopy(running)
+	return boxes.CreateAnonymousBoxes(boxes.AnonymousFrom(boxes.KindBlock, c, []boxes.Box{c}))
+}
+
+func TestRunningTablesShareTheCollapsedGridBudget(t *testing.T) {
+	logs := testutil.CaptureLogs(t)
+	b, running := runningBox(t, `<style>.h{position:running(hdr)}</style>
+		<div class=h><table style="border-collapse:collapse"><tr><td colspan=1000>a</td></tr>`+
+		strings.Repeat(`<tr></tr>`, 500)+`</table></div><p>x`)
+	grids := 0
+	alloc := allocatedBy(func() {
+		for range 20 {
+			for d := range boxes.Descendants(pageCopy(b, running), true) {
+				if tb, ok := d.(*boxes.TableBox); ok && tb.CollapsedBorderGrid != nil {
+					grids++
+				}
+			}
+		}
+	})
+	if grids != 1 {
+		t.Errorf("%d pages kept the collapsed border grid, want 1", grids)
+	}
+	if alloc > 1<<29 {
+		t.Errorf("20 pages allocated %d MB", alloc>>20)
+	}
+	if !hasMessage(logs.Messages(), "border-collapse") {
+		t.Errorf("no warning about border-collapse: %v", logs.Messages())
+	}
+}
+
+func TestSeveralTablesShareTheCollapsedGridBudget(t *testing.T) {
+	testutil.CaptureLogs(t)
+	table := `<table style="border-collapse:collapse"><tr><td colspan=1000>a</td></tr>` +
+		strings.Repeat(`<tr></tr>`, 500) + `</table>`
+	root := boxtest.ParseAll(t, strings.Repeat(table, 3))
+	grids := 0
+	for d := range boxes.Descendants(root, true) {
+		if tb, ok := d.(*boxes.TableBox); ok && tb.CollapsedBorderGrid != nil {
+			grids++
+		}
+	}
+	if grids != 1 {
+		t.Errorf("%d tables kept the collapsed border grid, want 1", grids)
+	}
+}

@@ -23,22 +23,26 @@ func isInternalTableBox(b Box) bool {
 // in box and its descendants (CSS 2.1 §17.2.1). Tables are replaced by
 // their wrapper boxes.
 func anonymousTableBoxes(box Box) Box {
-	m := &tableModel{spans: newSpanBudget(), collapsedSpare: maxCollapsedSpare}
+	m := &tableModel{budget: box.Base().budget}
+	if m.budget == nil {
+		m.budget = newTreeBudget()
+	}
 	return m.anonymousTableBoxes(box)
 }
 
 // tableModel applies the table model to a box tree, with the budget of the
-// columns that span attributes make in that tree.
+// tree, which boxes built from elements carry.
 type tableModel struct {
-	spans *spanBudget
-	// collapsedSpare is what is left of maxCollapsedSpare.
-	collapsedSpare int
+	budget *treeBudget
 }
 
 func (m *tableModel) anonymousTableBoxes(box Box) Box {
 	p, ok := box.(Parent)
 	if !ok || box.IsRunning() {
 		return box
+	}
+	if budget := box.Base().budget; budget != nil {
+		m.budget = budget
 	}
 	old := p.ParentBase().Children
 	children := make([]Box, len(old))
@@ -60,7 +64,7 @@ func (m *tableModel) tableBoxesChildren(box Parent, children []Box) Box {
 		span := box.(*TableColumnGroupBox).Span()
 		children = slices.DeleteFunc(children, func(c Box) bool { return c.Kind() != KindTableColumn })
 		if len(children) == 0 {
-			for range m.spans.take(span, box.Base().Style) {
+			for range m.budget.spans.take(span, box.Base().Style) {
 				children = append(children, AnonymousFrom(KindTableColumn, box, nil))
 			}
 		}
@@ -259,7 +263,7 @@ func (m *tableModel) wrapTable(box TableLike, children []Box) Box {
 	table.Style = table.Style.Copy()
 	table.ColumnGroups = groups
 	if table.Style.BorderCollapse() == "collapse" {
-		if collapsedGridFits(gridWidth, gridHeight, cells+gridHeight+columnsOf(groups), &m.collapsedSpare) {
+		if collapsedGridFits(gridWidth, gridHeight, cells+gridHeight+columnsOf(groups), &m.budget.collapsedSpare) {
 			table.CollapsedBorderGrid = CollapseTableBorders(table, gridWidth, gridHeight)
 		} else {
 			logging.Warnf(table.Style.Logger(), "Table grid of %d×%d too large for its %d cells, border-collapse ignored", gridWidth, gridHeight, cells)

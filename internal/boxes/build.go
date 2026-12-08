@@ -43,8 +43,8 @@ type Builder struct {
 	// again with only a block for the root element.
 	root *html.Element
 	err  error
-	// spans is the budget of the columns made by span attributes.
-	spans *spanBudget
+	// budget bounds what span attributes and tables make in the tree.
+	budget *treeBudget
 }
 
 // Err returns the error that stopped the loading of images, if any. It is
@@ -217,6 +217,7 @@ func (b *Builder) ElementToBox(el *html.Element, state *State) []Box {
 	box := MakeBox(tag, style, el, nil)
 	box.Base().FirstLetterStyle = b.style(el, "first-letter")
 	box.Base().FirstLineStyle = b.style(el, "first-line")
+	box.Base().budget = b.treeBudget()
 
 	if state == nil {
 		state = NewState()
@@ -484,11 +485,15 @@ func (b *Builder) handleElement(el *html.Element, box Parent) []Box {
 	return []Box{box}
 }
 
-func (b *Builder) spanBudget() *spanBudget {
-	if b.spans == nil {
-		b.spans = newSpanBudget()
+func (b *Builder) treeBudget() *treeBudget {
+	if b.budget == nil {
+		b.budget = newTreeBudget()
 	}
-	return b.spans
+	return b.budget
+}
+
+func (b *Builder) spanBudget() *spanBudget {
+	return &b.treeBudget().spans
 }
 
 // incrementLast increments the innermost instance of a counter in scope.

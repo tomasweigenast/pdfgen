@@ -16,9 +16,8 @@ const (
 	// maxSpannedColumns bounds the column boxes that span attributes add to
 	// a box tree. Each one is a box of its own, so without it a few bytes of
 	// span=1000 attributes make millions of boxes; past it, a span counts
-	// as 1. The budget is kept per build of the tree and per creation of
-	// its anonymous boxes, which layout repeats for page content, so a tree
-	// gets about twice this. The reference has no limit.
+	// as 1. The budget is shared by the whole tree, including the copies of
+	// running elements that each page shows. The reference has no limit.
 	maxSpannedColumns = 1 << 15
 	// collapsedCellRatio and collapsedGridBase bound the collapsed border
 	// grid of a table, which has an entry for each side of each slot of the
@@ -51,6 +50,19 @@ func collapsedGridFits(width, height, boxes int, spare *int) bool {
 	return true
 }
 
+// treeBudget is what is left of the limits of a box tree. It is shared by
+// the build of the tree and by the anonymous boxes that layout creates for
+// each page, so that a page does not start a new one.
+type treeBudget struct {
+	spans spanBudget
+	// collapsedSpare is what is left of maxCollapsedSpare.
+	collapsedSpare int
+}
+
+func newTreeBudget() *treeBudget {
+	return &treeBudget{spans: spanBudget{left: maxSpannedColumns}, collapsedSpare: maxCollapsedSpare}
+}
+
 // clampSpan returns the value of a span or colspan attribute as HTML
 // parses it.
 func clampSpan(n int) int { return min(max(n, 1), maxSpan) }
@@ -62,23 +74,27 @@ type spanBudget struct {
 	warned bool
 }
 
-func newSpanBudget() *spanBudget { return &spanBudget{left: maxSpannedColumns} }
-
 // take returns the number of columns that a span of n makes: n while the
 // budget lasts, 1 afterwards.
 func (s *spanBudget) take(n int, style *computed.Style) int {
 	n = clampSpan(n)
-	if n == 1 {
+	if n == 1 || !s.takeCopies(n-1, style) {
 		return 1
 	}
-	if n-1 > s.left {
+	return n
+}
+
+// takeCopies reports whether the budget has room for n more columns, and
+// takes them if it has.
+func (s *spanBudget) takeCopies(n int, style *computed.Style) bool {
+	if n > s.left {
 		if !s.warned {
 			s.warned = true
 			logging.Warnf(style.Logger(), "Too many table columns made by span attributes, the following spans are ignored")
 		}
 		s.left = 0
-		return 1
+		return false
 	}
-	s.left -= n - 1
-	return n
+	s.left -= n
+	return true
 }
