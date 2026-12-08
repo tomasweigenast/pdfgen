@@ -46,25 +46,26 @@ func finiteGeometry(box boxes.Box) string {
 	return ""
 }
 
-// spansWithSpacing reports whether a table separates its columns by a
-// spacing and has a cell that spans several of them. The intrinsic width of
-// such a table counts the spacing of the columns where a cell starts, and the
-// layout places it between all the columns, so the cell reaches beyond the
-// table when the spacing is large.
-func spansWithSpacing(t *boxes.TableBox) bool {
-	if t.Style.BorderCollapse() == "collapse" || t.Style.BorderSpacing().X == 0 {
-		return false
+// spacingOverflow returns how far the cells of a table may reach beyond it.
+// The intrinsic width of a table that separates its columns by a spacing
+// counts the spacing of the columns where a cell starts, and the layout
+// places it between all the columns, so a cell that spans several columns
+// reaches beyond the table by a spacing for each of the columns it covers but
+// the first.
+func spacingOverflow(t *boxes.TableBox) float64 {
+	if t.Style.BorderCollapse() == "collapse" {
+		return 0
 	}
+	spacing := math.Abs(float64(t.Style.BorderSpacing().X))
+	overflow := 0.0
 	for _, group := range t.Children {
 		for _, row := range boxes.ChildrenOf(group) {
 			for _, cell := range cellsOf(row) {
-				if cell.ColSpan > 1 {
-					return true
-				}
+				overflow += float64(cell.ColSpan-1) * spacing
 			}
 		}
 	}
-	return false
+	return overflow
 }
 
 // cellsOf returns the cells of a row.
@@ -85,9 +86,10 @@ func cellsInsideTables(box boxes.Box) string {
 	if ph, ok := box.(*boxes.AbsolutePlaceholder); ok && ph.Box != nil {
 		box = ph.Box
 	}
-	if table, ok := box.(boxes.TableLike); ok && !spansWithSpacing(table.TableBase()) {
+	if table, ok := box.(boxes.TableLike); ok {
 		t := table.TableBase()
 		const slack = 1e-3
+		overflow := spacingOverflow(t)
 		left := t.BorderBoxX()
 		right := left + t.BorderWidth()
 		scale := math.Max(1, math.Max(math.Abs(left), math.Abs(right)))
@@ -100,7 +102,7 @@ func cellsInsideTables(box boxes.Box) string {
 					}
 					x0 := cell.BorderBoxX()
 					x1 := x0 + cell.BorderWidth()
-					if x0 < left-slack*scale || x1 > right+slack*scale {
+					if x0 < left-slack*scale || x1 > right+overflow+slack*scale {
 						return fmt.Sprintf("cell [%g, %g] outside table [%g, %g]", x0, x1, left, right)
 					}
 				}
