@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"runtime/metrics"
 	"strings"
 	"sync/atomic"
@@ -26,6 +27,9 @@ func heapPeakDuring(f func()) uint64 {
 		metrics.Read(sample)
 		return sample[0].Value.Uint64()
 	}
+	// A low GC target keeps the garbage of finished work from counting
+	// toward the peak, which otherwise depends on when collections run.
+	defer debug.SetGCPercent(debug.SetGCPercent(20))
 	// Pooled objects survive one collection.
 	runtime.GC()
 	runtime.GC()
