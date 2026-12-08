@@ -1,0 +1,77 @@
+package images
+
+import (
+	"fmt"
+	"image/color"
+)
+
+// maxDecodeBytes bounds the memory that decoding one image may take: the
+// decoded pixels plus the 8-bit samples made from them, estimated from the
+// dimensions and color model that the file declares, before anything is
+// decoded. A file of a few kilobytes can declare a billion pixels that
+// compress to nothing, so the dimensions alone tell nothing about the input
+// size. Measured peaks of the Go heap, decoding and embedding an image at
+// the limit, are 1.2 to 1.45 times the estimate (1.3 to 1.6 GB), whatever
+// its format. The budget lets through 89 million pixels of 16-bit RGBA, 134
+// million of 8-bit RGB or RGBA, 153 million of JPEG and 537 million of gray.
+// JPEG files embedded unchanged are not decoded and have no limit.
+const maxDecodeBytes = 1 << 30
+
+// decodedBytesPerPixel is the size of a pixel of the image that the Go
+// decoders return for a color model, or 8 for an unknown model.
+func decodedBytesPerPixel(model color.Model) int64 {
+	// Checked first: a palette is a slice, which cannot be compared.
+	if _, ok := model.(color.Palette); ok {
+		return 1
+	}
+	switch model {
+	case color.GrayModel, color.AlphaModel:
+		return 1
+	case color.Gray16Model, color.Alpha16Model:
+		return 2
+	case color.YCbCrModel:
+		// 4:4:4 sampling, the largest.
+		return 3
+	case color.RGBAModel, color.NRGBAModel, color.CMYKModel, color.NYCbCrAModel:
+		return 4
+	}
+	return 8
+}
+
+// samplesPerPixel is the number of 8-bit samples per pixel that extract
+// keeps for a color model: gray stays gray, anything else may become RGB
+// with an opacity plane, or is CMYK.
+func samplesPerPixel(model color.Model) int64 {
+	switch model {
+	case color.GrayModel, color.Gray16Model:
+		return 1
+	}
+	return 4
+}
+
+// checkDecodeCost reports an error when decoding a width×height image of a
+// color model would take more than maxDecodeBytes.
+func checkDecodeCost(width, height int, model color.Model) error {
+	if width <= 0 || height <= 0 {
+		return nil
+	}
+	perPixel := decodedBytesPerPixel(model) + samplesPerPixel(model)
+	pixels := int64(width) * int64(height)
+	if pixels > maxDecodeBytes/perPixel {
+		return fmt.Errorf("image of %d×%d pixels would take about %d MiB to decode, more than the limit of %d MiB",
+			width, height, pixels*perPixel>>20, maxDecodeBytes>>20)
+	}
+	return nil
+}
+
+// jpegModel is the color model of a JPEG with n components, as the Go decoder
+// returns it.
+func jpegModel(n int) color.Model {
+	switch n {
+	case 1:
+		return color.GrayModel
+	case 4:
+		return color.CMYKModel
+	}
+	return color.YCbCrModel
+}

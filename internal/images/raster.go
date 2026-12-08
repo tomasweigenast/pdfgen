@@ -109,6 +109,23 @@ func NewRaster(id string, data []byte, orientation Orientation, opts Options) (*
 		}
 	}
 
+	// The cost of decoding is known from the header, before the pixels
+	// are allocated.
+	if isJPEG {
+		if err := checkDecodeCost(passthrough.width, passthrough.height, jpegModel(passthrough.components)); err != nil {
+			logging.Warnf(logger, "Cannot decode JPEG image %s to rewrite it, embedding it unchanged: %s", id, err)
+			r.pixmap, r.unchanged = passthrough, true
+			return r.finish()
+		}
+	} else {
+		config, _, err := image.DecodeConfig(bytes.NewReader(data))
+		if err != nil {
+			return nil, err
+		}
+		if err := checkDecodeCost(config.Width, config.Height, config.ColorModel); err != nil {
+			return nil, err
+		}
+	}
 	img, format, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
 		if !isJPEG {
@@ -132,9 +149,11 @@ func NewRaster(id string, data []byte, orientation Orientation, opts Options) (*
 		}
 	}
 	pm := extract(img, format == "png")
-	pm.samples, pm.width, pm.height = orient(pm.samples, pm.width, pm.height, pm.components, angle, flip)
+	img = nil // the decoded image can be collected from here on
+	width, height := pm.width, pm.height
+	pm.samples, pm.width, pm.height = orient(pm.samples, width, height, pm.components, angle, flip)
 	if pm.alpha != nil {
-		pm.alpha, _, _ = orient(pm.alpha, img.Bounds().Dx(), img.Bounds().Dy(), 1, angle, flip)
+		pm.alpha, _, _ = orient(pm.alpha, width, height, 1, angle, flip)
 	}
 	r.pixmap = pm
 	if isJPEG && pm.components != 4 {
@@ -332,21 +351,20 @@ func extract(img image.Image, isPNG bool) pixmap {
 			hasAlpha = true
 		}
 	}
-	nrgba := toNRGBA(img)
 	pm.components = 3
 	pm.samples = make([]byte, 0, 3*n)
 	if hasAlpha {
 		pm.alpha = make([]byte, 0, n)
 	}
-	for y := 0; y < pm.height; y++ {
-		row := nrgba.Pix[y*nrgba.Stride : y*nrgba.Stride+4*pm.width]
+	// Row by row, so that no RGBA copy of the whole image is ever held.
+	nrgbaRows(img, func(_ int, row []byte) {
 		for x := 0; x < len(row); x += 4 {
 			pm.samples = append(pm.samples, row[x], row[x+1], row[x+2])
 			if hasAlpha {
 				pm.alpha = append(pm.alpha, row[x+3])
 			}
 		}
-	}
+	})
 	if isPNG && hasAlpha && isGrayscale(pm.samples) {
 		gray := make([]byte, n)
 		for i := range gray {
@@ -378,27 +396,45 @@ func toNRGBA(img image.Image) *image.NRGBA {
 		return n
 	}
 	b := img.Bounds()
+	dst := image.NewNRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
+	nrgbaRows(img, func(y int, row []byte) {
+		copy(dst.Pix[y*dst.Stride:], row)
+	})
+	return dst
+}
+
+// nrgbaRows calls yield with each row of img, y counted from the top of its
+// bounds, as 8-bit non-premultiplied RGBA. The row is only valid during the
+// call: it may be reused, or be the image's own memory.
+func nrgbaRows(img image.Image, yield func(y int, row []byte)) {
+	b := img.Bounds()
 	w, h := b.Dx(), b.Dy()
-	dst := image.NewNRGBA(image.Rect(0, 0, w, h))
+	if src, ok := img.(*image.NRGBA); ok {
+		for y := range h {
+			yield(y, src.Pix[src.PixOffset(b.Min.X, b.Min.Y+y):][:4*w])
+		}
+		return
+	}
+	out := make([]byte, 4*w)
 	// The decoded types get the pixels draw.Draw gives, which converts each
 	// one through a 16-bit color, without its per-pixel interface calls.
 	switch src := img.(type) {
 	case *image.YCbCr:
 		for y := range h {
-			out := dst.Pix[y*dst.Stride : y*dst.Stride+4*w]
 			for x := range w {
 				r, g, bl, _ := src.YCbCrAt(b.Min.X+x, b.Min.Y+y).RGBA()
 				out[4*x], out[4*x+1], out[4*x+2], out[4*x+3] = uint8(r>>8), uint8(g>>8), uint8(bl>>8), 0xff
 			}
+			yield(y, out)
 		}
 	case *image.RGBA:
 		for y := range h {
 			in := src.Pix[src.PixOffset(b.Min.X, b.Min.Y+y):][:4*w]
-			out := dst.Pix[y*dst.Stride : y*dst.Stride+4*w]
 			for i := 0; i < len(in); i += 4 {
 				c := unpremultiply(uint32(in[i])*0x101, uint32(in[i+1])*0x101, uint32(in[i+2])*0x101, uint32(in[i+3])*0x101)
 				copy(out[i:i+4], c[:])
 			}
+			yield(y, out)
 		}
 	case *image.Paletted:
 		colors := make([][4]byte, len(src.Palette))
@@ -407,15 +443,20 @@ func toNRGBA(img image.Image) *image.NRGBA {
 		}
 		for y := range h {
 			in := src.Pix[src.PixOffset(b.Min.X, b.Min.Y+y):][:w]
-			out := dst.Pix[y*dst.Stride : y*dst.Stride+4*w]
 			for x, index := range in {
 				copy(out[4*x:4*x+4], colors[index][:])
 			}
+			yield(y, out)
 		}
 	default:
-		draw.Draw(dst, dst.Bounds(), img, b.Min, draw.Src)
+		// Each pixel is converted on its own, so a row at a time gives the
+		// same result as the whole image at once.
+		row := &image.NRGBA{Pix: out, Stride: 4 * w, Rect: image.Rect(0, 0, w, 1)}
+		for y := range h {
+			draw.Draw(row, row.Rect, img, image.Pt(b.Min.X, b.Min.Y+y), draw.Src)
+			yield(y, out)
+		}
 	}
-	return dst
 }
 
 // unpremultiply returns the 8-bit non-premultiplied color of a 16-bit
@@ -448,11 +489,9 @@ func reencodeJPEG(img image.Image, angle int, flip bool, quality int) (pm pixmap
 			}
 		}
 	} else {
-		nrgba := toNRGBA(img)
-		for y := range h {
-			in := nrgba.Pix[y*nrgba.Stride : y*nrgba.Stride+4*w]
-			copy(pix[4*w*y:4*w*(y+1)], in)
-		}
+		nrgbaRows(img, func(y int, row []byte) {
+			copy(pix[4*w*y:4*w*(y+1)], row)
+		})
 	}
 	// The encoder only reads the color channels, which are the samples
 	// extract gives.
@@ -618,6 +657,10 @@ func (r *Raster) reduced(logger *slog.Logger, pm pixmap, ratio float64) pixmap {
 
 	src := pm
 	if src.jpeg != nil {
+		if err := checkDecodeCost(pm.width, pm.height, jpegModel(pm.components)); err != nil {
+			logging.Warnf(logger, "Cannot reduce the resolution of image %s: %s", r.id, err)
+			return pm
+		}
 		img, _, err := image.Decode(bytes.NewReader(src.jpeg))
 		if err != nil {
 			logging.Warnf(logger, "Cannot reduce the resolution of image %s: %s", r.id, err)
