@@ -255,6 +255,11 @@ type cascader struct {
 	// cascaded maps a sequence of matched rule blocks to its declarations.
 	cascaded map[string]computed.Cascaded
 
+	// layerIndex gives, for each sheet entry, the position of its layers in
+	// the layer order: searching the order for every match made cascading
+	// quadratic in the number of layers.
+	layerIndex []map[string]int
+
 	steps []step
 	key   []byte
 }
@@ -269,11 +274,30 @@ func (c *cascader) match(el *html.Element) {
 			block := m.Payload.(*ruleBlock)
 			layer := math.Inf(1)
 			if block.layered {
-				layer = float64(indexOf(entry.Sheet.Layers(), block.layer))
+				layer = float64(c.layerOf(i, block.layer))
 			}
 			c.steps = append(c.steps, step{m.PseudoElement, i, block, m.Specificity, layer})
 		}
 	}
+}
+
+// layerOf returns the position of a layer in the layer order of the
+// stylesheet of entry i, or -1.
+func (c *cascader) layerOf(i int, layer string) int {
+	if c.layerIndex == nil {
+		c.layerIndex = make([]map[string]int, len(c.sf.sheets))
+	}
+	if c.layerIndex[i] == nil {
+		layers := c.sf.sheets[i].Sheet.Layers()
+		c.layerIndex[i] = make(map[string]int, len(layers))
+		for position := len(layers) - 1; position >= 0; position-- {
+			c.layerIndex[i][layers[position]] = position
+		}
+	}
+	if position, ok := c.layerIndex[i][layer]; ok {
+		return position
+	}
+	return -1
 }
 
 // appendStep appends what identifies a matched rule block to the key. The
