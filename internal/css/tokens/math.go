@@ -321,6 +321,10 @@ func ResolveMath(token syntax.Node, style Style, property string, referTo *float
 	f := NewFunction(token)
 
 	var args [][]syntax.Node
+	// resolvedArgs keeps the resolved math arguments so that the arguments
+	// of a function that is not a math function are not resolved a second
+	// time below, which would be exponential in the nesting.
+	resolvedArgs := map[syntax.Node]syntax.Node{}
 	for _, part := range f.SplitCommaGroups(false) {
 		resolvedPart := make([]syntax.Node, 0, len(part))
 		for _, arg := range part {
@@ -329,6 +333,7 @@ func ResolveMath(token syntax.Node, style Style, property string, referTo *float
 				if err != nil || resolved == nil {
 					return nil, err
 				}
+				resolvedArgs[arg] = resolved
 				arg = resolved
 			}
 			resolvedPart = append(resolvedPart, arg)
@@ -653,7 +658,9 @@ func ResolveMath(token syntax.Node, style Style, property string, referTo *float
 	// Not a math function itself: resolve the ones in its arguments.
 	arguments := make([]syntax.Node, 0, len(fnToken.Arguments))
 	for _, argument := range fnToken.Arguments {
-		if _, ok := argument.(*syntax.FunctionBlock); ok {
+		if resolved, ok := resolvedArgs[argument]; ok {
+			argument = resolved
+		} else if _, ok := argument.(*syntax.FunctionBlock); ok {
 			result, err := ResolveMath(argument, style, property, referTo)
 			if err != nil || result == nil {
 				return nil, err
