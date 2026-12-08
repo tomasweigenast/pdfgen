@@ -116,6 +116,22 @@ func validNCName(s string) bool {
 	if s == "" || strings.ContainsAny(s, ":") {
 		return false
 	}
+	// ASCII names, nearly all of them, are checked without a decoder.
+	ascii := true
+	for i := 0; i < len(s) && ascii; i++ {
+		c := s[i]
+		switch {
+		case c >= 0x80:
+			ascii = false
+		case c == '_' || 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z':
+		case i > 0 && (c == '-' || c == '.' || '0' <= c && c <= '9'):
+		default:
+			return false
+		}
+	}
+	if ascii {
+		return true
+	}
 	tok, err := xml.NewDecoder(strings.NewReader("<" + s + "/>")).Token()
 	start, ok := tok.(xml.StartElement)
 	return err == nil && ok && start.Name.Space == "" && start.Name.Local == s
