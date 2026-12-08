@@ -43,6 +43,8 @@ type Builder struct {
 	// again with only a block for the root element.
 	root *html.Element
 	err  error
+	// spans is the budget of the columns made by span attributes.
+	spans *spanBudget
 }
 
 // Err returns the error that stopped the loading of images, if any. It is
@@ -444,7 +446,7 @@ func (b *Builder) handleElement(el *html.Element, box Parent) []Box {
 		}
 	case html.KindColgroup:
 		if group, ok := box.(*TableColumnGroupBox); ok && !el.HasChildElement("col") {
-			span := group.Span()
+			span := b.spanBudget().take(group.Span(), group.Style)
 			columns := make([]Box, span)
 			for i := range columns {
 				columns[i] = AnonymousFrom(KindTableColumn, group, nil)
@@ -454,7 +456,7 @@ func (b *Builder) handleElement(el *html.Element, box Parent) []Box {
 	case html.KindCol:
 		// A column with span is repeated (CSS 2.1 §17.2).
 		if col, ok := box.(*TableColumnBox); ok && col.Span() > 1 {
-			columns := make([]Box, col.Span())
+			columns := make([]Box, b.spanBudget().take(col.Span(), col.Style))
 			for i := range columns {
 				columns[i] = col.Copy()
 			}
@@ -469,6 +471,13 @@ func (b *Builder) handleElement(el *html.Element, box Parent) []Box {
 		return []Box{makeReplacedBox(el, box, img)}
 	}
 	return []Box{box}
+}
+
+func (b *Builder) spanBudget() *spanBudget {
+	if b.spans == nil {
+		b.spans = newSpanBudget()
+	}
+	return b.spans
 }
 
 // incrementLast increments the innermost instance of a counter in scope.

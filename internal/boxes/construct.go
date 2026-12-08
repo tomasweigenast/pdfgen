@@ -91,7 +91,7 @@ func NewTableCellBox(tag string, style *computed.Style, el *html.Element, childr
 		RowSpan:           1,
 	}
 	if el != nil {
-		c.ColSpan, c.RowSpan = el.ColSpan(), el.RowSpan()
+		c.ColSpan, c.RowSpan = clampSpan(el.ColSpan()), min(el.RowSpan(), maxRowSpan)
 	}
 	return c
 }

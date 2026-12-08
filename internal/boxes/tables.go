@@ -22,6 +22,17 @@ func isInternalTableBox(b Box) bool {
 // in box and its descendants (CSS 2.1 §17.2.1). Tables are replaced by
 // their wrapper boxes.
 func anonymousTableBoxes(box Box) Box {
+	m := &tableModel{spans: newSpanBudget()}
+	return m.anonymousTableBoxes(box)
+}
+
+// tableModel applies the table model to a box tree, with the budget of the
+// columns that span attributes make in that tree.
+type tableModel struct {
+	spans *spanBudget
+}
+
+func (m *tableModel) anonymousTableBoxes(box Box) Box {
 	p, ok := box.(Parent)
 	if !ok || box.IsRunning() {
 		return box
@@ -29,14 +40,14 @@ func anonymousTableBoxes(box Box) Box {
 	old := p.ParentBase().Children
 	children := make([]Box, len(old))
 	for i, child := range old {
-		children[i] = anonymousTableBoxes(child)
+		children[i] = m.anonymousTableBoxes(child)
 	}
-	return tableBoxesChildren(p, children)
+	return m.tableBoxesChildren(p, children)
 }
 
 // tableBoxesChildren applies the rules of the table model to the children
 // of box, which have already been processed, and sets them.
-func tableBoxesChildren(box Parent, children []Box) Box {
+func (m *tableModel) tableBoxesChildren(box Parent, children []Box) Box {
 	switch box.Kind() {
 	case KindTableColumn:
 		// Rule 1.1: columns have no children.
@@ -46,7 +57,7 @@ func tableBoxesChildren(box Parent, children []Box) Box {
 		span := box.(*TableColumnGroupBox).Span()
 		children = slices.DeleteFunc(children, func(c Box) bool { return c.Kind() != KindTableColumn })
 		if len(children) == 0 {
-			for range max(span, 1) {
+			for range m.spans.take(span, box.Base().Style) {
 				children = append(children, AnonymousFrom(KindTableColumn, box, nil))
 			}
 		}
@@ -76,29 +87,29 @@ func tableBoxesChildren(box Parent, children []Box) Box {
 	switch kind {
 	case KindTable, KindInlineTable:
 		// Rule 2.1
-		children = wrapImproper(box, children, KindTableRow, isTableChild)
+		children = m.wrapImproper(box, children, KindTableRow, isTableChild)
 	case KindTableRowGroup:
 		// Rule 2.2
-		children = wrapImproper(box, children, KindTableRow, isKind(KindTableRow))
+		children = m.wrapImproper(box, children, KindTableRow, isKind(KindTableRow))
 	}
 	if kind == KindTableRow {
 		// Rule 2.3
-		children = wrapImproper(box, children, KindTableCell, isKind(KindTableCell))
+		children = m.wrapImproper(box, children, KindTableCell, isKind(KindTableCell))
 	} else {
 		// Rule 3.1
-		children = wrapImproper(box, children, KindTableRow, func(c Box) bool { return c.Kind() != KindTableCell })
+		children = m.wrapImproper(box, children, KindTableRow, func(c Box) bool { return c.Kind() != KindTableCell })
 	}
 	// Rule 3.2
 	if kind == KindInline {
-		children = wrapImproper(box, children, KindInlineTable, func(c Box) bool { return !isTableChild(c) })
+		children = m.wrapImproper(box, children, KindInlineTable, func(c Box) bool { return !isTableChild(c) })
 	} else {
-		children = wrapImproper(box, children, KindTable, func(c Box) bool {
+		children = m.wrapImproper(box, children, KindTable, func(c Box) bool {
 			return !isTableChild(c) || slices.Contains(ProperParents(c), kind)
 		})
 	}
 
 	if t, ok := box.(TableLike); ok {
-		return wrapTable(t, children)
+		return m.wrapTable(t, children)
 	}
 	box.ParentBase().Children = children
 	return box
@@ -107,11 +118,11 @@ func tableBoxesChildren(box Parent, children []Box) Box {
 // wrapImproper wraps the consecutive children that fail proper in
 // anonymous boxes of the given kind, to which the rules of the table model
 // apply in turn.
-func wrapImproper(box Parent, children []Box, kind Kind, proper func(Box) bool) []Box {
+func (m *tableModel) wrapImproper(box Parent, children []Box, kind Kind, proper func(Box) bool) []Box {
 	var out, improper []Box
 	flush := func() {
 		wrapper := AnonymousFrom(kind, box, nil)
-		out = append(out, tableBoxesChildren(wrapper, improper))
+		out = append(out, m.tableBoxesChildren(wrapper, improper))
 		improper = nil
 	}
 	for _, child := range children {
@@ -133,7 +144,7 @@ func wrapImproper(box Parent, children []Box, kind Kind, proper func(Box) bool) 
 // wrapTable returns a table in its wrapper box, with its children grouped
 // and ordered, and grid positions given to its columns and cells (CSS 2.1
 // §17.4, §17.5). The grid y of a cell is the index of its row.
-func wrapTable(box TableLike, children []Box) Box {
+func (m *tableModel) wrapTable(box TableLike, children []Box) Box {
 	var columns, rows, top, bottom []Box
 	for _, child := range children {
 		switch child.Kind() {
@@ -152,7 +163,7 @@ func wrapTable(box TableLike, children []Box) Box {
 
 	var groups []*TableColumnGroupBox
 	gridX := 0
-	for _, g := range wrapImproper(box, columns, KindTableColumnGroup, isKind(KindTableColumnGroup)) {
+	for _, g := range m.wrapImproper(box, columns, KindTableColumnGroup, isKind(KindTableColumnGroup)) {
 		group := g.(*TableColumnGroupBox)
 		groups = append(groups, group)
 		group.GridX = gridX
@@ -170,7 +181,7 @@ func wrapTable(box TableLike, children []Box) Box {
 
 	var header, footer Box
 	var body []Box
-	for _, group := range wrapImproper(box, rows, KindTableRowGroup, isKind(KindTableRowGroup)) {
+	for _, group := range m.wrapImproper(box, rows, KindTableRowGroup, isKind(KindTableRowGroup)) {
 		display := group.Base().Style.Display()
 		g := group.(*TableRowGroupBox)
 		switch {

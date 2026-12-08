@@ -231,7 +231,7 @@ func spanOf(el *html.Element) int {
 	if el == nil {
 		return 1
 	}
-	return el.Span()
+	return clampSpan(el.Span())
 }
 
 // TableCellBox is a box made by display: table-cell.
