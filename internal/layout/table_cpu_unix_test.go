@@ -24,12 +24,15 @@ func cpuTime(t testing.TB) time.Duration {
 
 // Every cell that spans columns is looked at once for every column and row
 // when the percentages of the columns are worked out, so the cost grew with
-// the product of the distinct spans, the columns and the rows. This 53 kB
-// document with 500 spans, 1000 columns and 2500 rows used 4 s.
+// the product of the distinct spans, the columns and the rows. This 75 kB
+// document with 700 spans, 1000 columns and 2500 rows used more than 10 s.
 func TestTableManySpansIsNotCubic(t *testing.T) {
+	if raceEnabled || testing.Short() {
+		t.Skip("the limit is for a build without the race detector")
+	}
 	var b strings.Builder
 	b.WriteString("<table>")
-	for span := 2; span <= 500; span++ {
+	for span := 2; span <= 700; span++ {
 		fmt.Fprintf(&b, "<tr><td colspan=%d>x</td></tr>", span)
 	}
 	for range 2000 {
@@ -40,7 +43,7 @@ func TestTableManySpansIsNotCubic(t *testing.T) {
 
 	start := cpuTime(t)
 	boxtest.RenderPages(t, source)
-	if used := cpuTime(t) - start; used > 2*time.Second {
-		t.Errorf("layout used %v of processor time, want less than 2s", used)
+	if used := cpuTime(t) - start; used > 4*time.Second {
+		t.Errorf("layout used %v of processor time, want less than 4s", used)
 	}
 }
