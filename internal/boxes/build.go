@@ -236,31 +236,33 @@ func (b *Builder) ElementToBox(el *html.Element, state *State) []Box {
 		b.Targets.StoreTarget(string(anchor), state.CounterValues, box.(targets.Target))
 	}
 
-	addText := func(text string) {
-		if text == "" {
-			return
+	// Consecutive text nodes, as those split by comments or by elements
+	// without boxes, make one text box. They are collected before the box is
+	// made: appending each to the text of the box would copy it again.
+	var text strings.Builder
+	flushText := func() {
+		if text.Len() > 0 {
+			children = append(children, AnonymousText(box, text.String()))
+			text.Reset()
 		}
-		if n := len(children); n > 0 {
-			if t, ok := children[n-1].(*TextBox); ok {
-				t.Text += text
-				return
-			}
-		}
-		children = append(children, AnonymousText(box, text))
 	}
 	doc := el.Document()
 	for n := el.Node().FirstChild; n != nil; n = n.NextSibling {
 		switch n.Type {
 		case nethtml.TextNode:
-			addText(n.Data)
+			text.WriteString(n.Data)
 		case nethtml.ElementNode:
 			child := doc.Element(n)
 			if child == nil {
 				continue
 			}
-			children = append(children, b.childBoxes(child, state)...)
+			if list := b.childBoxes(child, state); len(list) > 0 {
+				flushText()
+				children = append(children, list...)
+			}
 		}
 	}
+	flushText()
 
 	children = append(children, b.beforeAfterToBox(el, "after", state)...)
 	state.popScope()

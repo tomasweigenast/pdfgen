@@ -41,25 +41,30 @@ type contentList struct {
 }
 
 // textAdder collects the text and boxes made from a content list, merging
-// consecutive texts into one text box.
+// consecutive texts into one text box. The texts are collected before the
+// box is made: appending each to the text of the box would copy it again.
 type textAdder struct {
 	parent  Box
 	boxes   []Box
+	text    strings.Builder
 	hasText bool
 }
 
 func (a *textAdder) add(text string) {
 	a.hasText = true
-	if text == "" {
-		return
+	a.text.WriteString(text)
+}
+
+func (a *textAdder) addBox(b Box) {
+	a.flush()
+	a.boxes = append(a.boxes, b)
+}
+
+func (a *textAdder) flush() {
+	if a.text.Len() > 0 {
+		a.boxes = append(a.boxes, AnonymousText(a.parent, a.text.String()))
+		a.text.Reset()
 	}
-	if n := len(a.boxes); n > 0 {
-		if t, ok := a.boxes[n-1].(*TextBox); ok {
-			t.Text += text
-			return
-		}
-	}
-	a.boxes = append(a.boxes, AnonymousText(a.parent, text))
 }
 
 // computeContentList makes the boxes of a content list (CSS Content 3 §2,
@@ -96,7 +101,7 @@ items:
 				continue
 			}
 			if img := b.image(arg(item, 1), "", c.parent.Base().Style); img != nil {
-				out.boxes = append(out.boxes, AnonymousInlineReplaced(c.parent, img))
+				out.addBox(AnonymousInlineReplaced(c.parent, img))
 			}
 		case "attr()":
 			if kind := arg(item, 1); kind == "string" {
@@ -227,7 +232,7 @@ items:
 				continue
 			}
 			for _, running := range c.pageCtx.RunningElementFor(c.page, arg(item, 0), arg(item, 1)) {
-				out.boxes = append(out.boxes, b.runningElementCopy(running, arg(item, 1), c))
+				out.addBox(b.runningElementCopy(running, arg(item, 1), c))
 			}
 		case "leader()":
 			text := arg(item, 0)
@@ -241,10 +246,11 @@ items:
 			leader.Base().Style.Set(props.PropWhiteSpace, props.Keyword("pre"))
 			textBox.Style.Set(props.PropWhiteSpace, props.Keyword("pre"))
 			leader.Base().IsLeader = true
-			out.boxes = append(out.boxes, leader)
+			out.addBox(leader)
 		}
 	}
 
+	out.flush()
 	if !out.hasText && len(out.boxes) == 0 {
 		return nil, false
 	}
