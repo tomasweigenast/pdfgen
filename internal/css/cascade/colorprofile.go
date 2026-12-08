@@ -34,6 +34,7 @@ var errInvalidProfile = errors.New("invalid ICC profile")
 type ColorProfiles struct {
 	names  []string
 	byName map[string]*ColorProfile
+	bytes  int
 }
 
 // Set declares the profile called name. A later declaration of the same name
@@ -42,10 +43,13 @@ func (c *ColorProfiles) Set(name string, p *ColorProfile) {
 	if c.byName == nil {
 		c.byName = make(map[string]*ColorProfile)
 	}
-	if _, ok := c.byName[name]; !ok {
+	if old, ok := c.byName[name]; !ok {
 		c.names = append(c.names, name)
+	} else {
+		c.bytes -= len(old.Content)
 	}
 	c.byName[name] = p
+	c.bytes += len(p.Content)
 }
 
 // Get returns the profile called name, or nil.
@@ -76,6 +80,13 @@ const (
 	// maxProfileSize is the largest ICC profile read; real profiles take a
 	// few megabytes at most.
 	maxProfileSize = 32 << 20
+	// maxProfileLoads is the most @color-profile rules that are loaded per
+	// environment, the same name declared again included.
+	maxProfileLoads = 64
+	// maxProfilesSize is the most bytes of ICC profiles a document keeps.
+	// Every rule names a profile that is fetched and kept whole, so without
+	// it a small stylesheet could hold maxProfileSize bytes per rule.
+	maxProfilesSize = 64 << 20
 	// maxProfileTags is the most tags a profile can declare, which is also
 	// what common color management libraries accept.
 	maxProfileTags = 100

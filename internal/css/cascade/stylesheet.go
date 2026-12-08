@@ -37,6 +37,12 @@ const (
 	maxLayers = 1024
 	// maxLayerDepth is the most names a layer path can have.
 	maxLayerDepth = 32
+	// maxStylesheetSize is the largest stylesheet read, in bytes. A server
+	// that never ends the response would otherwise fill the memory.
+	maxStylesheetSize = 16 << 20
+	// maxFontFileSize is the largest font file read for an @font-face rule;
+	// the largest CJK collections are about 130 MB.
+	maxFontFileSize = 256 << 20
 )
 
 // supportedPseudoElements are the pseudo-elements rules can style; rules
@@ -71,8 +77,9 @@ type Environment struct {
 	// logging.Logger.
 	Logger *slog.Logger
 
-	fatal   error
-	imports int
+	fatal        error
+	imports      int
+	profileLoads int
 }
 
 // logger returns the logger of env, which may be nil.
@@ -192,7 +199,10 @@ func loadStylesheet(url string, env *Environment, checkType bool, into *Styleshe
 		logging.Errorf(env.logger(), "Unsupported stylesheet type %s for %s", resp.MIMEType, resp.URL)
 		return s, nil
 	}
-	data, err := io.ReadAll(resp.Body)
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxStylesheetSize+1))
+	if err == nil && len(data) > maxStylesheetSize {
+		err = errors.New("stylesheet too large")
+	}
 	if err != nil {
 		return nil, &urls.FetchError{URL: url, Err: err}
 	}
@@ -532,7 +542,7 @@ func FontFaceRule(descriptors map[string]any) fonts.FontFaceRule {
 
 // fetchBytes reads a resource such as a font file with the fetcher.
 func (env *Environment) fetchBytes(url string) ([]byte, error) {
-	return env.fetchAtMost(url, -1)
+	return env.fetchAtMost(url, maxFontFileSize)
 }
 
 // fetchAtMost reads a resource and fails when it is longer than limit bytes;
@@ -604,7 +614,21 @@ func (s *Stylesheet) colorProfile(rule *syntax.AtRule) {
 			logging.Repr(prelude), line, column)
 		return
 	}
-	data, err := s.env.fetchAtMost(src.Target, maxProfileSize)
+	limit := int64(maxProfileSize)
+	if profiles := s.env.ColorProfiles; profiles != nil {
+		if old := profiles.Get(name); old != nil {
+			limit = min(limit, int64(maxProfilesSize-profiles.bytes+len(old.Content)))
+		} else {
+			limit = min(limit, int64(maxProfilesSize-profiles.bytes))
+		}
+	}
+	if s.env.profileLoads >= maxProfileLoads || limit <= 0 {
+		logging.Warnf(s.env.logger(), "Too many or too large color profiles, the whole @color-profile rule for %s was ignored at %d:%d.",
+			logging.Repr(strings.TrimSpace(prelude)), line, column)
+		return
+	}
+	s.env.profileLoads++
+	data, err := s.env.fetchAtMost(src.Target, limit)
 	var profile *ColorProfile
 	if err == nil {
 		profile, err = NewColorProfile(data, src.Target, intent, components)

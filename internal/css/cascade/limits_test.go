@@ -147,3 +147,62 @@ func TestNestedMediaIsCheap(t *testing.T) {
 	css := strings.Repeat("@media print{", depth) + "p{color:red}" + strings.Repeat("}", depth)
 	timed(t, 10*time.Second, func() { cascade.ParseStylesheet(css, "http://x/", nil) })
 }
+
+func TestColorProfilesAreBoundedPerDocument(t *testing.T) {
+	const size = 1 << 20
+	profile := make([]byte, size)
+	profile[0], profile[1], profile[2], profile[3] = 0, byte(size>>16), 0, 0
+	copy(profile[36:40], "acsp")
+	f := &mapFetcher{stop: 10000, gen: func(string) (string, bool) { return string(profile), true }}
+	var css strings.Builder
+	for i := 0; i < 400; i++ {
+		fmt.Fprintf(&css, "@color-profile --p%d{src:url(http://x/p.icc);components:a}\n", i)
+	}
+	profiles := &cascade.ColorProfiles{}
+	cascade.ParseStylesheet(css.String(), "http://x/", &cascade.Environment{Fetcher: f, ColorProfiles: profiles})
+	if profiles.Len() == 0 {
+		t.Fatal("no profile was kept: the test profile is not valid")
+	}
+	kept := 0
+	for _, name := range profiles.Names() {
+		kept += len(profiles.Get(name).Content)
+	}
+	if kept > 80<<20 {
+		t.Errorf("%d profiles keep %d MiB", profiles.Len(), kept>>20)
+	}
+	if f.count > 100 {
+		t.Errorf("%d profiles were fetched", f.count)
+	}
+}
+
+// endlessFetcher serves a resource that never ends, and counts the bytes read.
+type endlessFetcher struct {
+	read  int64
+	limit int64
+}
+
+func (f *endlessFetcher) Fetch(_ context.Context, url string, _ http.Header) (*urls.Response, error) {
+	return &urls.Response{URL: url, Status: 200, MIMEType: "text/css", Body: io.NopCloser(f)}, nil
+}
+
+func (f *endlessFetcher) Read(p []byte) (int, error) {
+	if f.read >= f.limit {
+		return 0, errors.New("read past the test limit")
+	}
+	n := min(int64(len(p)), f.limit-f.read)
+	for i := range p[:n] {
+		p[i] = 'a'
+	}
+	f.read += n
+	return int(n), nil
+}
+
+func TestStylesheetSizeIsBounded(t *testing.T) {
+	f := &endlessFetcher{limit: 1 << 30}
+	if _, err := cascade.LoadStylesheet("http://x/huge.css", &cascade.Environment{Fetcher: f}, false); err == nil {
+		t.Error("an endless stylesheet was loaded")
+	}
+	if f.read > 64<<20 {
+		t.Errorf("%d MiB of the stylesheet were read", f.read>>20)
+	}
+}
