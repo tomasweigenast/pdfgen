@@ -140,3 +140,14 @@ func TestGradientsMultiplyingStopsExhaustTheBudget(t *testing.T) {
 		t.Fatalf("err = %v, want the drawing budget to be exhausted", err)
 	}
 }
+
+// Each element with a filter runs all its primitives, and each feOffset
+// writes a transform.
+func TestFiltersMultiplyingPrimitivesExhaustTheBudget(t *testing.T) {
+	doc := auditHead + `<filter id="f">` + strings.Repeat(`<feOffset dx="1"/>`, 3000) + `</filter>` +
+		strings.Repeat(`<rect width="5" height="5" filter="url(#f)"/>`, 1500) + `</svg>`
+	_, err := mustDraw(t, doc)
+	if err == nil || !strings.Contains(err.Error(), "too much") {
+		t.Fatalf("err = %v, want the drawing budget to be exhausted", err)
+	}
+}
