@@ -1,6 +1,8 @@
 package fonts
 
 import (
+	"log/slog"
+
 	textfonts "github.com/tomasweigenast/pdfgen/internal/text/fonts"
 )
 
@@ -12,6 +14,9 @@ type Registry struct {
 	byID  map[string]*Font
 	// whole holds the IDs of the faces that form fields use.
 	whole map[string]bool
+	// Logger receives the warnings about the fonts; nil means
+	// logging.Logger.
+	Logger *slog.Logger
 }
 
 // NewRegistry returns an empty registry. With full set, fonts are embedded
@@ -27,7 +32,7 @@ func (r *Registry) Add(face *textfonts.Face) *Font {
 	if f, ok := r.byID[face.ID]; ok {
 		return f
 	}
-	f := newFont(face, r.full || r.whole[face.ID])
+	f := newFont(face, r.full || r.whole[face.ID], r.Logger)
 	f.forms = r.whole[face.ID]
 	r.byID[face.ID] = f
 	r.fonts = append(r.fonts, f)

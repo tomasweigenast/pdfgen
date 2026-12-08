@@ -27,7 +27,7 @@ func renderAcid2Document(t *testing.T, filename string) *pdf.Document {
 			@font-face { src: url(testfont.otf); font-family: testfont }
 			@page { size: 500px 800px }
 			* { font-family: testfont !important }`))
-	return pdf.NewDocument(doc.RenderPages(t), doc.HTML.Metadata())
+	return pdf.NewDocument(doc.RenderPages(t), doc.HTML.Metadata(nil))
 }
 
 func rasterizeAcid2(t *testing.T, doc *pdf.Document) (width, height int, pixels []testutil.Pixel) {

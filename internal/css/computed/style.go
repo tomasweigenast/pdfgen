@@ -2,6 +2,7 @@ package computed
 
 import (
 	"cmp"
+	"log/slog"
 	"maps"
 	"strings"
 
@@ -230,6 +231,15 @@ func (s *Style) Context() *Context { return s.ctx }
 // or the margin box of a page style, such as "@top-left", or "".
 func (s *Style) PseudoType() string { return s.pseudoType }
 
+// Logger returns the logger of the rendering the style belongs to, nil
+// for logging.Logger.
+func (s *Style) Logger() *slog.Logger {
+	if s == nil || s.ctx == nil {
+		return nil
+	}
+	return s.ctx.Logger
+}
+
 // IsRootElement reports whether s is the style of the root element.
 func (s *Style) IsRootElement() bool { return s.kind == elementStyle && s.parent == nil }
 
@@ -383,7 +393,7 @@ func (s *Style) compute(id props.PropID) props.Value {
 	}
 
 	if pending, ok := value.(*props.Pending); ok {
-		solved, err := validation.Solve(pending, s.substitute(pending.Tokens), wanted, s.baseURL)
+		solved, err := validation.Solve(s.Logger(), pending, s.substitute(pending.Tokens), wanted, s.baseURL)
 		if err != nil {
 			if id.Inherited() && parent != nil {
 				value = parent.Get(id)
@@ -527,7 +537,7 @@ func (s *Style) Custom(name string) props.Tokens {
 		s.setCustom(name, nil)
 		tokens := s.substitute(v.Tokens)
 		delete(s.custom, name)
-		if solved, err := validation.Solve(v, tokens, name, s.baseURL); err == nil {
+		if solved, err := validation.Solve(s.Logger(), v, tokens, name, s.baseURL); err == nil {
 			result, _ = solved.(props.Tokens)
 		}
 	case props.Tokens:

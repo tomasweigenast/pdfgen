@@ -251,7 +251,7 @@ func AddForms(file *writer.PDF, page *writer.Dict, pageRef, contents writer.Ref,
 					continue
 				}
 				formElement := form.Box.Base().Element
-				action, ok := html.ParseURL(formElement.Get("action"), "", true)
+				action, ok := html.ParseURL(nil, formElement.Get("action"), "", true) // relative URLs are kept: nothing is logged
 				if !ok || strings.ToLower(formElement.Get("method")) == "post" {
 					continue
 				}

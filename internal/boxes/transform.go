@@ -76,7 +76,7 @@ func opMatrix(op props.TransformOp, style *computed.Style, width, height float64
 			return matrix.New(n[0], n[1], n[2], n[3], n[4], n[5])
 		}
 	}
-	logging.Warnf("Invalid transform function: %s", op.Name)
+	logging.Warnf(style.Logger(), "Invalid transform function: %s", op.Name)
 	return matrix.Identity
 }
 
@@ -88,7 +88,7 @@ func resolveLength(l props.Length, style *computed.Style, referTo float64) float
 	case l.Calc != nil:
 		resolved, err := tk.ResolveMath(l.Calc.Function, style, "", &referTo)
 		if err != nil {
-			logging.Warnf("Invalid math function: %s", l.Calc.Function.Serialize())
+			logging.Warnf(style.Logger(), "Invalid math function: %s", l.Calc.Function.Serialize())
 			return 0
 		}
 		switch t := resolved.(type) {

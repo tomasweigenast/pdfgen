@@ -29,7 +29,7 @@ func parseBoxes(t *testing.T, source, tag string) []boxes.Box {
 		Targets:      collector,
 		CounterStyle: env.CounterStyle,
 		GetImage:     getImage,
-		InlineSVG:    svg.NewInlineLoader(context.Background(), fetcher, getImage, env.FontConfig),
+		InlineSVG:    svg.NewInlineLoader(context.Background(), fetcher, getImage, env.FontConfig, nil),
 	}
 	root, err := builder.Build(doc)
 	if err != nil {

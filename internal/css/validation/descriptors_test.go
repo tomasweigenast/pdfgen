@@ -23,7 +23,7 @@ func fontFaceDescriptors(t *testing.T, css string) ([]Descriptor, []string) {
 		t.Fatalf("got %#v, want an @font-face rule", rules[0])
 	}
 	capture := logging.StartCapture()
-	result := PreprocessDescriptors("font-face", testBaseURL, syntax.ParseBlocksContents(rule.Content, false, false))
+	result := PreprocessDescriptors(nil, "font-face", testBaseURL, syntax.ParseBlocksContents(rule.Content, false, false))
 	capture.Close()
 	return result, capture.Lines()
 }
@@ -148,7 +148,7 @@ func counterStyleDescriptors(t *testing.T, css string) map[string]any {
 	t.Helper()
 	rule := syntax.ParseStylesheet(css, false, false)[0].(*syntax.AtRule)
 	capture := logging.StartCapture()
-	result := PreprocessDescriptors("counter-style", testBaseURL, syntax.ParseBlocksContents(rule.Content, false, false))
+	result := PreprocessDescriptors(nil, "counter-style", testBaseURL, syntax.ParseBlocksContents(rule.Content, false, false))
 	capture.Close()
 	if logs := capture.Lines(); len(logs) != 0 {
 		t.Fatalf("%s: unexpected logs %q", css, logs)
@@ -194,7 +194,7 @@ func TestCounterStyleInvalidDescriptors(t *testing.T) {
 	} {
 		rule := syntax.ParseStylesheet("@counter-style test {"+decl+"}", false, false)[0].(*syntax.AtRule)
 		capture := logging.StartCapture()
-		result := PreprocessDescriptors("counter-style", testBaseURL, syntax.ParseBlocksContents(rule.Content, false, false))
+		result := PreprocessDescriptors(nil, "counter-style", testBaseURL, syntax.ParseBlocksContents(rule.Content, false, false))
 		capture.Close()
 		if len(result) != 0 || len(capture.Lines()) != 1 {
 			t.Errorf("%s: got %#v with logs %q", decl, result, capture.Lines())
@@ -204,7 +204,7 @@ func TestCounterStyleInvalidDescriptors(t *testing.T) {
 
 func TestColorProfileDescriptors(t *testing.T) {
 	rule := syntax.ParseStylesheet(`@color-profile --p { src: url(p.icc); rendering-intent: perceptual; components: a b, c }`, false, false)[0].(*syntax.AtRule)
-	got := PreprocessDescriptors("color-profile", testBaseURL, syntax.ParseBlocksContents(rule.Content, false, false))
+	got := PreprocessDescriptors(nil, "color-profile", testBaseURL, syntax.ParseBlocksContents(rule.Content, false, false))
 	want := []Descriptor{
 		{"src", external("https://example.org/foo/p.icc")},
 		{"rendering-intent", "perceptual"},

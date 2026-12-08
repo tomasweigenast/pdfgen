@@ -20,7 +20,7 @@ func writePDF(t *testing.T, source string, opts pdf.Options, boxOpts ...boxtest.
 	pages := doc.RenderPages(t)
 	opts.Uncompressed = true
 	var out bytes.Buffer
-	pdfDoc := pdf.NewDocument(pages, doc.HTML.Metadata())
+	pdfDoc := pdf.NewDocument(pages, doc.HTML.Metadata(nil))
 	pdfDoc.ColorProfiles = doc.ColorProfiles
 	if err := pdfDoc.WritePDF(&out, opts); err != nil {
 		t.Fatalf("write PDF: %v", err)

@@ -15,7 +15,7 @@ import (
 // declare builds the cascaded values of a style attribute.
 func declare(css string) Cascaded {
 	c := Cascaded{}
-	for _, d := range validation.PreprocessDeclarations("", syntax.ParseBlocksContents(css, false, false)) {
+	for _, d := range validation.PreprocessDeclarations(nil, "", syntax.ParseBlocksContents(css, false, false)) {
 		c[d.Name] = Declared{Value: d.Value, Weight: Weight{Precedence: 3, Layer: math.Inf(1)}}
 	}
 	return c

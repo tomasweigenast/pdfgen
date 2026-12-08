@@ -337,7 +337,7 @@ func TestUnknownVariantIsAnError(t *testing.T) {
 func renderDocument(t *testing.T, source string) *pdf.Document {
 	t.Helper()
 	doc := boxtest.FakeHTML(t, source)
-	pdfDoc := pdf.NewDocument(doc.RenderPages(t), doc.HTML.Metadata())
+	pdfDoc := pdf.NewDocument(doc.RenderPages(t), doc.HTML.Metadata(nil))
 	pdfDoc.ColorProfiles = doc.ColorProfiles
 	return pdfDoc
 }

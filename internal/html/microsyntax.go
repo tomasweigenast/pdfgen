@@ -1,6 +1,7 @@
 package html
 
 import (
+	"log/slog"
 	"math"
 	"strconv"
 	"strings"
@@ -22,13 +23,13 @@ func isDigit(c byte) bool { return '0' <= c && c <= '9' }
 // newlines inside the value are dropped. ok is false when the value is
 // empty, or when it is relative, there is no baseURL and allowRelative is
 // not set.
-func ParseURL(s, baseURL string, allowRelative bool) (url string, ok bool) {
+func ParseURL(logger *slog.Logger, s, baseURL string, allowRelative bool) (url string, ok bool) {
 	s = strings.Trim(s, asciiWhitespace)
 	s = strings.NewReplacer("\t", "", "\n", "", "\r", "").Replace(s)
 	if s == "" {
 		return "", false
 	}
-	return urls.JoinChecked(baseURL, s, allowRelative, s)
+	return urls.JoinChecked(logger, baseURL, s, allowRelative, s)
 }
 
 // ParseInteger parses an integer attribute value with the rules of HTML

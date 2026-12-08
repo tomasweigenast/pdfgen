@@ -1,6 +1,7 @@
 package stream
 
 import (
+	"log/slog"
 	"runtime"
 	"strconv"
 	"sync"
@@ -17,14 +18,14 @@ type Image interface {
 	// Embed adds the image, with any soft mask or color profile it needs,
 	// to pdf and returns the reference of the image XObject. dpiRatio, in
 	// (0, 1], is the largest reduction any use of the image asks for.
-	Embed(pdf *writer.PDF, interpolate bool, dpiRatio float64) (writer.Ref, error)
+	Embed(logger *slog.Logger, pdf *writer.PDF, interpolate bool, dpiRatio float64) (writer.Ref, error)
 }
 
 // Preparer is an Image that can do the costly part of Embed in advance.
 // Prepare is called for different images at the same time, and must leave
 // what Embed writes unchanged.
 type Preparer interface {
-	Prepare(dpiRatio float64) error
+	Prepare(logger *slog.Logger, dpiRatio float64) error
 }
 
 // imageUse is an image XObject that has been drawn but not written yet.
@@ -38,6 +39,9 @@ type imageUse struct {
 // each one is embedded once however many pages and patterns use it.
 type imageRegistry struct {
 	uses map[string]*imageUse
+	// log receives the warnings about the images; nil means
+	// logging.Logger.
+	log *slog.Logger
 }
 
 // pendingImage stands in an XObject dictionary for an image that
@@ -46,7 +50,7 @@ type pendingImage struct{ name string }
 
 func (r *Resources) imageRegistry() *imageRegistry {
 	if r.images == nil {
-		r.images = &imageRegistry{uses: make(map[string]*imageUse)}
+		r.images = &imageRegistry{uses: make(map[string]*imageUse), log: r.Logger}
 	}
 	return r.images
 }
@@ -102,7 +106,7 @@ func (reg *imageRegistry) prepare() {
 		go func() {
 			defer wg.Done()
 			defer func() { <-limit }()
-			_ = p.Prepare(use.dpiRatio)
+			_ = p.Prepare(reg.log, use.dpiRatio)
 		}()
 	}
 	wg.Wait()
@@ -112,11 +116,12 @@ func (e *embedder) image(p pendingImage, r *Resources) writer.Object {
 	if ref, ok := e.images[p.name]; ok {
 		return ref
 	}
-	use, ok := r.imageRegistry().uses[p.name]
+	reg := r.imageRegistry()
+	use, ok := reg.uses[p.name]
 	if !ok {
 		return writer.Null{}
 	}
-	ref, err := use.image.Embed(e.pdf, use.interpolate, use.dpiRatio)
+	ref, err := use.image.Embed(reg.log, e.pdf, use.interpolate, use.dpiRatio)
 	if err != nil {
 		e.err = err
 		return writer.Null{}

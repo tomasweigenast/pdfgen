@@ -3,6 +3,7 @@ package cascade
 import (
 	"encoding/binary"
 	"fmt"
+	"log/slog"
 	"math"
 	"slices"
 	"strings"
@@ -142,7 +143,9 @@ func ComputeAll(doc *html.Document, opts Options) (*StyleFor, error) {
 	if err := env.Err(); err != nil {
 		return nil, err
 	}
-	return NewStyleFor(doc, sheets, opts.PresentationalHints, computed.NewContext(env.FontConfig), opts.Targets), nil
+	ctx := computed.NewContext(env.FontConfig)
+	ctx.Logger = env.Logger
+	return NewStyleFor(doc, sheets, opts.PresentationalHints, ctx, opts.Targets), nil
 }
 
 // apply cascades a declaration: it replaces the current one unless that
@@ -170,7 +173,11 @@ func NewStyleFor(doc *html.Document, sheets []SheetEntry, presentationalHints bo
 
 	unlayered := math.Inf(1)
 	withAttributes := map[*html.Element]bool{}
-	for _, a := range styleAttributes(doc, presentationalHints) {
+	var logger *slog.Logger
+	if ctx != nil {
+		logger = ctx.Logger
+	}
+	for _, a := range styleAttributes(logger, doc, presentationalHints) {
 		style := sf.cascadedFor(styleKey{a.element, ""})
 		withAttributes[a.element] = true
 		for _, d := range a.declarations {

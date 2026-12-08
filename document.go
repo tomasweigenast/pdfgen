@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"fmt"
 	"io"
+	"log/slog"
 	"maps"
 	"os"
 
@@ -25,6 +26,9 @@ type Document struct {
 	// fetcher is the fetcher of the HTML source, which opens the files
 	// named by the options when writing.
 	fetcher Fetcher
+	// logger is the logger of the rendering, which writing uses unless its
+	// options give another.
+	logger *slog.Logger
 }
 
 // Metadata is the document information found in the head of an HTML
@@ -184,6 +188,10 @@ func (d *Document) WritePDF(w io.Writer, opts Options) error {
 		OutputIntent:            opts.OutputIntent,
 		FullFonts:               opts.FullFonts,
 		Hinting:                 opts.Hinting,
+		Logger:                  opts.Logger,
+	}
+	if pdfOpts.Logger == nil {
+		pdfOpts.Logger = d.logger
 	}
 	if opts.Finisher != nil {
 		pdfOpts.Finisher = func(p *writer.PDF) error { return opts.Finisher(d, p) }

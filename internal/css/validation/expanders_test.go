@@ -35,7 +35,7 @@ func assertExpansionInvalid(t *testing.T, css string, message ...string) {
 func getValueExpand(t *testing.T, css, want string) values {
 	t.Helper()
 	capture := startCapture()
-	result := PreprocessDeclarations(testBaseURL, syntax.ParseBlocksContents(css, false, false))
+	result := PreprocessDeclarations(nil, testBaseURL, syntax.ParseBlocksContents(css, false, false))
 	capture.Close()
 	logs := capture.Lines()
 	if len(logs) != 1 || !strings.Contains(logs[0], want) {

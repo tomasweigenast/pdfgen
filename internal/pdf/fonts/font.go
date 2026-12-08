@@ -4,6 +4,7 @@ import (
 	"crypto/md5"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"regexp"
 	"strings"
@@ -54,6 +55,8 @@ type Font struct {
 	coords []subset.Coord
 	static bool
 	forms  bool // the font is used by form fields
+	// log receives the warnings about the font; nil means logging.Logger.
+	log *slog.Logger
 	// fullCIDs and fullGlyphs map glyph indices to CIDs and back when a
 	// whole CID-keyed font whose CIDs are not its glyph indices is embedded.
 	fullCIDs   []uint16
@@ -76,8 +79,9 @@ type Font struct {
 
 var nameChars = regexp.MustCompile(`[^A-Za-z0-9-]`)
 
-func newFont(face *textfonts.Face, full bool) *Font {
+func newFont(face *textfonts.Face, full bool, logger *slog.Logger) *Font {
 	f := &Font{
+		log:      logger,
 		Face:     face,
 		Family:   face.Family,
 		StemV:    80,
@@ -136,7 +140,7 @@ func newFont(face *textfonts.Face, full bool) *Font {
 			f.parsed, err = subset.Parse(face.Raw, face.Index)
 		}
 		if err != nil {
-			logging.Warnf("Unable to subset %q, embedding the whole font: %v", f.Family, err)
+			logging.Warnf(f.log, "Unable to subset %q, embedding the whole font: %v", f.Family, err)
 			f.identity = true
 		}
 	}
@@ -147,7 +151,7 @@ func newFont(face *textfonts.Face, full bool) *Font {
 }
 
 func (f *Font) warnStatic(err error) {
-	logging.Warnf("Unable to instantiate %q variable font, embedding its default instance: %v", f.Family, err)
+	logging.Warnf(f.log, "Unable to instantiate %q variable font, embedding its default instance: %v", f.Family, err)
 	f.static = true
 }
 
@@ -226,7 +230,7 @@ func (f *Font) CID(gid uint16) uint16 {
 		return cid
 	}
 	if len(f.order) > maxCID {
-		logging.Warnf("Too many glyphs used from %q, expect missing characters", f.Family)
+		logging.Warnf(f.log, "Too many glyphs used from %q, expect missing characters", f.Family)
 		return 0
 	}
 	cid := uint16(len(f.order))
@@ -249,7 +253,7 @@ func (f *Font) MissingCID(r rune, width float64) uint16 {
 			// it to .notdef.
 			next := f.fullCodes() + len(f.missing)
 			if next > maxCID {
-				logging.Warnf("Too many glyphs missing from %q, expect text selection problems", f.Family)
+				logging.Warnf(f.log, "Too many glyphs missing from %q, expect text selection problems", f.Family)
 				next = maxCID
 				if next < f.fullCodes() {
 					// No code is free: .notdef itself stands in.
@@ -258,7 +262,7 @@ func (f *Font) MissingCID(r rune, width float64) uint16 {
 			}
 			cid = uint16(next)
 		case len(f.order) > maxCID:
-			logging.Warnf("Too many glyphs missing from %q, expect text selection problems", f.Family)
+			logging.Warnf(f.log, "Too many glyphs missing from %q, expect text selection problems", f.Family)
 			cid = maxCID
 		default:
 			cid = uint16(len(f.order))

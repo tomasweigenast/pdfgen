@@ -3,6 +3,7 @@ package stream_test
 import (
 	"bytes"
 	"errors"
+	"log/slog"
 	"testing"
 
 	"github.com/tomasweigenast/pdfgen/internal/matrix"
@@ -20,7 +21,7 @@ type testImage struct {
 
 func (i *testImage) ID() string { return i.id }
 
-func (i *testImage) Embed(pdf *writer.PDF, interpolate bool, dpiRatio float64) (writer.Ref, error) {
+func (i *testImage) Embed(_ *slog.Logger, pdf *writer.PDF, interpolate bool, dpiRatio float64) (writer.Ref, error) {
 	if i.fail {
 		return writer.Ref{}, errors.New("broken image")
 	}

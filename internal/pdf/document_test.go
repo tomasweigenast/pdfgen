@@ -11,7 +11,7 @@ import (
 func newDocument(t *testing.T, source string) *pdf.Document {
 	t.Helper()
 	doc := boxtest.FakeHTML(t, source)
-	return pdf.NewDocument(doc.RenderPages(t), doc.HTML.Metadata())
+	return pdf.NewDocument(doc.RenderPages(t), doc.HTML.Metadata(nil))
 }
 
 const threePages = `

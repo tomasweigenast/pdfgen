@@ -2,6 +2,7 @@ package images
 
 import (
 	"context"
+	"log/slog"
 
 	"github.com/tomasweigenast/pdfgen/internal/logging"
 	"github.com/tomasweigenast/pdfgen/internal/pdf/stream"
@@ -22,9 +23,9 @@ func DrawEmojis(s *stream.Stream, fontSize, x, y, baseline float64, rendering st
 		s.Transform(e.A, 0, 0, e.D, x+e.E, y+f)
 		if e.SVG != nil {
 			// The document stands alone: it has no URL and no fonts.
-			img, err := decodeSVG(e.SVG, "", SVGEnv{Context: context.Background()})
+			img, err := decodeSVG(e.SVG, "", SVGEnv{Context: context.Background(), Logger: s.Logger()})
 			if err != nil {
-				logging.Errorf("Failed to load the SVG glyph %s: %s", e.ID, err)
+				logging.Errorf(s.Logger(), "Failed to load the SVG glyph %s: %s", e.ID, err)
 			} else {
 				img.Draw(s, fontSize, fontSize, rendering)
 			}
@@ -55,10 +56,10 @@ func (i *emojiImage) Draw(s *stream.Stream, w, h float64, rendering string) {
 
 // Embed writes the image XObject, with its soft mask. Color glyphs are
 // stored as the font has them.
-func (i *emojiImage) Embed(pdf *writer.PDF, interpolate bool, dpiRatio float64) (writer.Ref, error) {
+func (i *emojiImage) Embed(logger *slog.Logger, pdf *writer.PDF, interpolate bool, dpiRatio float64) (writer.Ref, error) {
 	raster, err := NewRaster(i.emoji.ID, i.emoji.PNG, Orientation{}, Options{})
 	if err != nil {
 		return writer.Ref{}, err
 	}
-	return raster.Embed(pdf, interpolate, dpiRatio)
+	return raster.Embed(logger, pdf, interpolate, dpiRatio)
 }

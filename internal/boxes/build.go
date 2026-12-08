@@ -2,6 +2,7 @@ package boxes
 
 import (
 	"errors"
+	"log/slog"
 	"slices"
 	"strings"
 
@@ -31,6 +32,9 @@ type Builder struct {
 	// waits for them.
 	Targets      *targets.Collector
 	CounterStyle counters.Registry
+	// Logger receives the messages of the rendering; nil means
+	// logging.Logger.
+	Logger *slog.Logger
 	// Footnotes receives the footnotes taken out of the flow, in document
 	// order.
 	Footnotes []Box
@@ -409,7 +413,7 @@ func (b *Builder) markerToBox(el *html.Element, state *State, parentStyle *compu
 func (b *Builder) handleElement(el *html.Element, box Parent) []Box {
 	switch el.Kind() {
 	case html.KindImg:
-		info := el.Img()
+		info := el.Img(b.Logger)
 		if info.Src != "" {
 			if img := b.image(info.Src, "", box.Base().Style); img != nil {
 				return []Box{makeReplacedBox(el, box, img)}
@@ -422,10 +426,10 @@ func (b *Builder) handleElement(el *html.Element, box Parent) []Box {
 		}
 		return nil
 	case html.KindLink:
-		box.Base().Link = el.Link()
+		box.Base().Link = el.Link(b.Logger)
 	case html.KindEmbed:
 		// Embedded content has no fallback.
-		if info, ok := el.Embed(); ok {
+		if info, ok := el.Embed(b.Logger); ok {
 			if img := b.image(info.URL, info.MIMEType, box.Base().Style); img != nil {
 				return []Box{makeReplacedBox(el, box, img)}
 			}
@@ -433,7 +437,7 @@ func (b *Builder) handleElement(el *html.Element, box Parent) []Box {
 		return nil
 	case html.KindObject:
 		// The children of the element are its fallback.
-		if info, ok := el.Object(); ok {
+		if info, ok := el.Object(b.Logger); ok {
 			if img := b.image(info.URL, info.MIMEType, box.Base().Style); img != nil {
 				return []Box{makeReplacedBox(el, box, img)}
 			}
@@ -459,7 +463,7 @@ func (b *Builder) handleElement(el *html.Element, box Parent) []Box {
 	case html.KindSVG:
 		img, err := b.inlineSVG(el)
 		if err != nil {
-			logging.Errorf("Failed to load inline SVG: %s", err)
+			logging.Errorf(b.Logger, "Failed to load inline SVG: %s", err)
 			return nil
 		}
 		return []Box{makeReplacedBox(el, box, img)}

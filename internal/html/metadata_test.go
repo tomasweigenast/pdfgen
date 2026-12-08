@@ -16,7 +16,7 @@ func metadataOf(t *testing.T, markup string) *Metadata {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return doc.Metadata()
+	return doc.Metadata(nil)
 }
 
 func TestMetadataEmptyDocument(t *testing.T) {
@@ -170,7 +170,7 @@ func TestParseW3CDate(t *testing.T) {
 	}
 	logs := testutil.CaptureLogs(t)
 	for _, s := range valid {
-		if got := parseW3CDate("dcterms.created", s); got == nil || *got != s {
+		if got := parseW3CDate(nil, "dcterms.created", s); got == nil || *got != s {
 			t.Errorf("%q rejected or altered: %v", s, got)
 		}
 	}
@@ -178,7 +178,7 @@ func TestParseW3CDate(t *testing.T) {
 		t.Errorf("valid dates logged: %q", logs.Lines())
 	}
 	for _, s := range invalid {
-		if got := parseW3CDate("dcterms.created", s); got != nil {
+		if got := parseW3CDate(nil, "dcterms.created", s); got != nil {
 			t.Errorf("%q accepted", s)
 		}
 	}

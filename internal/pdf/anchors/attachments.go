@@ -5,6 +5,7 @@ import (
 	"crypto/md5"
 	"fmt"
 	"io"
+	"log/slog"
 	"mime"
 	"net/url"
 	"path"
@@ -45,6 +46,10 @@ type Attachment struct {
 // It also counts the bytes of every file embedded with it, linked or not, to
 // keep the memory held by a document bounded.
 type LinkedFiles struct {
+	// Logger receives the errors about the files of the writing; nil means
+	// logging.Logger.
+	Logger *slog.Logger
+
 	specs map[string]*embedded
 	used  int
 }
@@ -235,12 +240,12 @@ var maxTotalAttachmentSize = 1 << 30
 // logging the reason, when the file cannot be read.
 func embedFile(file *writer.PDF, files *LinkedFiles, a Attachment, compress bool) (ref writer.Ref, name string, ok bool) {
 	if a.Open == nil {
-		logging.Errorf("Failed to load attachment: no source")
+		logging.Errorf(files.Logger, "Failed to load attachment: no source")
 		return writer.Ref{}, "", false
 	}
 	src, err := a.Open()
 	if err != nil {
-		logging.Errorf("Failed to load attachment: %v", err)
+		logging.Errorf(files.Logger, "Failed to load attachment: %v", err)
 		return writer.Ref{}, "", false
 	}
 	limit := min(maxAttachmentSize, maxTotalAttachmentSize-files.used)
@@ -253,7 +258,7 @@ func embedFile(file *writer.PDF, files *LinkedFiles, a Attachment, compress bool
 		files.used += len(data)
 	}
 	if err != nil {
-		logging.Errorf("Failed to load attachment: %v", err)
+		logging.Errorf(files.Logger, "Failed to load attachment: %v", err)
 		return writer.Ref{}, "", false
 	}
 	sum := md5.Sum(data)

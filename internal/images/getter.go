@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sync"
@@ -90,7 +91,7 @@ func NewGetter(ctx context.Context, fetcher urls.Fetcher, cache *Cache, opts Opt
 		if img, ok := cache.get(svgKey); ok {
 			return img, nil
 		}
-		env := SVGEnv{Context: ctx, Fetcher: fetcher, GetImage: getter, FontConfig: opts.FontConfig}
+		env := SVGEnv{Context: ctx, Fetcher: fetcher, GetImage: getter, FontConfig: opts.FontConfig, Logger: opts.Logger}
 		img, err := load(env, cache.store, url, forcedMIME, orientation, opts)
 		if err != nil {
 			// A failing store or fetch stops the rendering and is not
@@ -99,7 +100,7 @@ func NewGetter(ctx context.Context, fetcher urls.Fetcher, cache *Cache, opts Opt
 			if urls.IsFatal(err) || errors.As(err, &se) {
 				return nil, err
 			}
-			logging.Errorf("Failed to load image at %s: %s", logging.Repr(url), err)
+			logging.Errorf(opts.Logger, "Failed to load image at %s: %s", logging.Repr(url), err)
 			img = nil
 		}
 		if _, raster := img.(*Raster); img != nil && !raster {
@@ -174,6 +175,9 @@ type SVGEnv struct {
 	GetImage Getter
 	// FontConfig may be nil, the SVG text then using the system fonts.
 	FontConfig *fonts.FontConfiguration
+	// Logger receives the messages of the rendering; nil means
+	// logging.Logger.
+	Logger *slog.Logger
 }
 
 // SVGDecoder makes an image from an SVG document found at url.

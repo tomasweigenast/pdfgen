@@ -1,6 +1,7 @@
 package images
 
 import (
+	"log/slog"
 	"math"
 	"testing"
 
@@ -24,7 +25,7 @@ func gradientFor(t testing.TB, css string) Image {
 }
 
 type layouter interface {
-	layout(width, height float64) gradientLayout
+	layout(logger *slog.Logger, width, height float64) gradientLayout
 }
 
 // gradientLayoutFor lays out the gradient of css in a 400×300 box.
@@ -34,7 +35,7 @@ func gradientLayoutFor(t testing.TB, css string) gradientLayout {
 	if !ok {
 		t.Fatalf("%s: gradient has no layout", css)
 	}
-	return l.layout(400, 300)
+	return l.layout(nil, 400, 300)
 }
 
 var (

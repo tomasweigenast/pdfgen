@@ -47,7 +47,7 @@ func (s *stages) cascade(b *testing.B) {
 	s.builder = &boxes.Builder{
 		StyleFor:  styleFor,
 		GetImage:  getImage,
-		InlineSVG: svg.NewInlineLoader(context.Background(), s.h.fetcher, getImage, s.fonts.config),
+		InlineSVG: svg.NewInlineLoader(context.Background(), s.h.fetcher, getImage, s.fonts.config, nil),
 		Targets:   collector,
 	}
 }
@@ -125,7 +125,7 @@ func BenchmarkStages(b *testing.B) {
 			s.cascade(b)
 			s.build(b)
 			s.layout(b)
-			doc := pdf.NewDocument(s.pages, s.h.doc.Metadata())
+			doc := pdf.NewDocument(s.pages, s.h.doc.Metadata(nil))
 			b.ReportAllocs()
 			for b.Loop() {
 				if err := doc.WritePDF(discard{}, pdf.Options{}); err != nil {

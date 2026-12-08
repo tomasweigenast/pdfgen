@@ -71,7 +71,7 @@ func applyPDFA(file *writer.PDF, ctx Context, part int, conformance string) {
 
 	// PDF/A-4f is the level for files that embed other files.
 	if part == 4 && conformance == "F" && len(fileSpecifications(file)) == 0 {
-		logging.Warnf("PDF/A-4f requires embedded files (ISO 19005-4 §6.9), and the document has none: add one with Options.Attachments or <link rel=attachment>")
+		logging.Warnf(ctx.Logger, "PDF/A-4f requires embedded files (ISO 19005-4 §6.9), and the document has none: add one with Options.Attachments or <link rel=attachment>")
 	}
 
 	// PDF/A-3 associates every embedded file with the document.

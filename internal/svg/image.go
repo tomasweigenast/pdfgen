@@ -2,6 +2,7 @@ package svg
 
 import (
 	"context"
+	"log/slog"
 
 	"github.com/tomasweigenast/pdfgen/internal/html"
 	"github.com/tomasweigenast/pdfgen/internal/images"
@@ -35,8 +36,8 @@ func NewImage(data []byte, url string, env Env) (*Image, error) {
 
 // NewInlineLoader returns the function that makes the image of an svg
 // element of an HTML document, for boxes.Builder.InlineSVG.
-func NewInlineLoader(ctx context.Context, fetcher urls.Fetcher, getImage images.Getter, fontConfig *fonts.FontConfiguration) func(el *html.Element) (images.Image, error) {
-	env := Env{Context: ctx, Fetcher: fetcher, GetImage: getImage, FontConfig: fontConfig}
+func NewInlineLoader(ctx context.Context, fetcher urls.Fetcher, getImage images.Getter, fontConfig *fonts.FontConfiguration, logger *slog.Logger) func(el *html.Element) (images.Image, error) {
+	env := Env{Context: ctx, Fetcher: fetcher, GetImage: getImage, FontConfig: fontConfig, Logger: logger}
 	return func(el *html.Element) (images.Image, error) {
 		baseURL := ""
 		if doc := el.Document(); doc != nil {
@@ -56,8 +57,8 @@ func (i *Image) IntrinsicSize(_, fontSize float64) (w, h, ratio units.MaybeFloat
 	auto := units.MaybeFloat{Auto: true}
 	defer func() {
 		if r := recover(); r != nil {
-			logging.Errorf("Failed to compute the size of SVG image %s", i.baseURL)
-			logging.Debugf("Error while computing the size of SVG image: %v", r)
+			logging.Errorf(i.svg.env.Logger, "Failed to compute the size of SVG image %s", i.baseURL)
+			logging.Debugf(i.svg.env.Logger, "Error while computing the size of SVG image: %v", r)
 			w, h, ratio = auto, auto, auto
 		}
 	}()
@@ -105,8 +106,8 @@ func (i *Image) Draw(s *stream.Stream, w, h float64, _ string) {
 func (i *Image) draw(s *stream.Stream, w, h float64, visited *int) {
 	defer func() {
 		if r := recover(); r != nil {
-			logging.Errorf("Failed to render SVG image %s", i.baseURL)
-			logging.Debugf("Error while rendering SVG image: %v", r)
+			logging.Errorf(s.Logger(), "Failed to render SVG image %s", i.baseURL)
+			logging.Debugf(s.Logger(), "Error while rendering SVG image: %v", r)
 		}
 	}()
 	i.svg.draw(s, w, h, i.baseURL, visited)

@@ -150,7 +150,7 @@ func TestEmbeddedFilesAreCompressedWhenTheFileIs(t *testing.T) {
 	data := strings.Repeat("compressible ", 200)
 	doc := boxtest.FakeHTML(t, `<title>Test</title>`)
 	var out bytes.Buffer
-	err := pdf.NewDocument(doc.RenderPages(t), doc.HTML.Metadata()).WritePDF(&out, pdf.Options{
+	err := pdf.NewDocument(doc.RenderPages(t), doc.HTML.Metadata(nil)).WritePDF(&out, pdf.Options{
 		Attachments: []pdf.Attachment{bytesAttachment(data, "a.txt", "")},
 	})
 	if err != nil {

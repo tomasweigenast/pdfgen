@@ -1,6 +1,7 @@
 package validation
 
 import (
+	"log/slog"
 	"math"
 	"strings"
 
@@ -104,7 +105,7 @@ func registerDescriptor(rule string, fn descriptorValidator, names ...string) {
 // PreprocessDescriptors validates the descriptors of an at-rule, which is
 // "font-face", "counter-style" or "color-profile". Unsupported and invalid
 // descriptors are ignored with a warning.
-func PreprocessDescriptors(rule, baseURL string, declarations []syntax.Node) []Descriptor {
+func PreprocessDescriptors(logger *slog.Logger, rule, baseURL string, declarations []syntax.Node) []Descriptor {
 	var out []Descriptor
 	for _, node := range declarations {
 		d, ok := node.(*syntax.Declaration)
@@ -118,7 +119,7 @@ func PreprocessDescriptors(rule, baseURL string, declarations []syntax.Node) []D
 		value, err := validateDescriptor(rule, d.Name, tokens, baseURL)
 		if err != nil {
 			line, column := d.Pos()
-			logging.Warnf("Ignored `%s:%s` at %d:%d, %s.", d.Name, syntax.Serialize(d.Value), line, column, err.Error())
+			logging.Warnf(logger, "Ignored `%s:%s` at %d:%d, %s.", d.Name, syntax.Serialize(d.Value), line, column, err.Error())
 			continue
 		}
 		out = append(out, Descriptor{Name: d.Name, Value: value})

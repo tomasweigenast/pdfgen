@@ -6,6 +6,7 @@ import (
 	"crypto/md5"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -57,6 +58,10 @@ type FontConfiguration struct {
 	// LockAll.
 	use   sync.Mutex
 	order uint64
+
+	// log receives the messages of the rendering or writing using the
+	// configuration; nil means logging.Logger.
+	log atomic.Pointer[slog.Logger]
 
 	systemOnce sync.Once
 	fontMap    *fontscan.FontMap
@@ -143,10 +148,10 @@ func LockAll(fcs []*FontConfiguration) (unlock func()) {
 	}
 }
 
-type debugLogger struct{}
+type debugLogger struct{ l *slog.Logger }
 
-func (debugLogger) Printf(format string, args ...any) {
-	logging.Logger.Debug(fmt.Sprintf(format, args...))
+func (d debugLogger) Printf(format string, args ...any) {
+	logging.Debugf(d.l, format, args...)
 }
 
 // system indexes the installed fonts once. It returns nil when there are
@@ -163,20 +168,29 @@ func (fc *FontConfiguration) system() *fontscan.FontMap {
 				dir = filepath.Join(base, "pdfgen")
 			}
 		}
-		fm := fontscan.NewFontMap(debugLogger{})
+		fm := fontscan.NewFontMap(debugLogger{fc.logger()})
 		if err := fm.UseSystemFonts(dir); err != nil {
-			logging.Warnf("No system fonts available: %v", err)
+			logging.Warnf(fc.logger(), "No system fonts available: %v", err)
 			return
 		}
-		fp, err := fontscan.SystemFonts(debugLogger{}, dir)
+		fp, err := fontscan.SystemFonts(debugLogger{fc.logger()}, dir)
 		if err != nil {
-			logging.Warnf("No system fonts available: %v", err)
+			logging.Warnf(fc.logger(), "No system fonts available: %v", err)
 			return
 		}
 		fc.fontMap, fc.footprints = fm, fp
 	})
 	return fc.fontMap
 }
+
+// SetLogger sends the messages of the configuration to l, or to
+// logging.Logger when l is nil. Each rendering and writing sets the logger
+// of its options before using the configuration, which they never share
+// with another one running at the same time.
+func (fc *FontConfiguration) SetLogger(l *slog.Logger) { fc.log.Store(l) }
+
+// logger returns the logger set with SetLogger.
+func (fc *FontConfiguration) logger() *slog.Logger { return fc.log.Load() }
 
 // AddFontFace registers the font of an @font-face rule. The sources are tried
 // in order and the first one that loads is used. It returns an error wrapping
@@ -192,12 +206,12 @@ func (fc *FontConfiguration) AddFontFace(rule FontFaceRule, fetch Fetcher) error
 		}
 		data, err := fc.load(src, fetch)
 		if err != nil {
-			logging.Logger.Debug("Failed to load font", "source", src.Value, "error", err)
+			logging.Or(fc.logger()).Debug("Failed to load font", "source", src.Value, "error", err)
 			continue
 		}
 		face, err := NewFace(data, 0)
 		if err != nil {
-			logging.Logger.Debug("Failed to load font", "source", src.Value, "error", err)
+			logging.Or(fc.logger()).Debug("Failed to load font", "source", src.Value, "error", err)
 			continue
 		}
 		fc.register(face, rule)
@@ -499,6 +513,6 @@ func (fc *FontConfiguration) openSystem(loc fontscan.Location, gt *font.Face) *F
 			return face
 		}
 	}
-	logging.Warnf("Cannot read font file %q: %v", loc.File, err)
+	logging.Warnf(fc.logger(), "Cannot read font file %q: %v", loc.File, err)
 	return &Face{ID: loc.File, GoText: gt, Family: gt.Describe().Family}
 }

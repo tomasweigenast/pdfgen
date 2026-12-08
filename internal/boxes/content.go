@@ -106,14 +106,14 @@ items:
 				}
 				out.add(value)
 			} else {
-				logging.Warnf("Only strings are allowed for content attr() functions, not %s", kind)
+				logging.Warnf(b.Logger, "Only strings are allowed for content attr() functions, not %s", kind)
 			}
 		case "content()":
 			out.add(ExtractText(c.parent, arg(item, 0)))
 		case "string()":
 			if !inPageContext {
 				// string() is only valid in page margins.
-				logging.Warnf(`"string(%s)" is only allowed in page margins`, strings.Join(item.Args, " "))
+				logging.Warnf(b.Logger, `"string(%s)" is only allowed in page margins`, strings.Join(item.Args, " "))
 				continue
 			}
 			out.add(strings.Join(c.pageCtx.StringSetFor(c.page, arg(item, 0), arg(item, 1)), ""))
@@ -223,7 +223,7 @@ items:
 			}
 		case "element()":
 			if !inPageContext {
-				logging.Warnf(`"element(%s)" is only allowed in page margins`, strings.Join(item.Args, " "))
+				logging.Warnf(b.Logger, `"element(%s)" is only allowed in page margins`, strings.Join(item.Args, " "))
 				continue
 			}
 			for _, running := range c.pageCtx.RunningElementFor(c.page, arg(item, 0), arg(item, 1)) {

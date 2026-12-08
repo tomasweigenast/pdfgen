@@ -56,7 +56,7 @@ func (s *Stream) ShowRun(run *linebreak.Run, text string, shift *float64) {
 		switch {
 		case g.Missing() && run.Ellipsis == "":
 			r, _ := utf8.DecodeRuneInString(text[min(run.Start+g.Cluster, len(text)):])
-			logging.Warnf(".notdef glyph rendered for Unicode string unsupported by fonts: \"%s\" (U+%04X)", string(r), r)
+			logging.Warnf(s.opts.Logger, ".notdef glyph rendered for Unicode string unsupported by fonts: \"%s\" (U+%04X)", string(r), r)
 			cid = font.MissingCID(r, math.RoundToEven(toTJ(advance)))
 		default:
 			cid = font.CID(uint16(g.ID))

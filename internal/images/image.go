@@ -2,6 +2,7 @@ package images
 
 import (
 	"fmt"
+	"log/slog"
 
 	"github.com/tomasweigenast/pdfgen/internal/pdf/stream"
 	"github.com/tomasweigenast/pdfgen/internal/text/fonts"
@@ -53,4 +54,7 @@ type Options struct {
 	// FontConfig holds the fonts of the document, used by the text of SVG
 	// images and extended by their @font-face rules.
 	FontConfig *fonts.FontConfiguration
+	// Logger receives the messages of the rendering; nil means
+	// logging.Logger.
+	Logger *slog.Logger
 }

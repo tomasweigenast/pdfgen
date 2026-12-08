@@ -6,6 +6,7 @@ import (
 	"image"
 	"image/draw"
 	"image/jpeg"
+	"log/slog"
 	"math"
 	"os"
 
@@ -62,11 +63,17 @@ type Raster struct {
 	hasAlpha  bool
 }
 
+// Raster does the decoding and scaling of its images before they are embedded.
+var _ stream.Preparer = (*Raster)(nil)
+
 // NewRaster decodes an image file. id names the image's XObject, so it must
 // be unique per distinct image. A JPEG file is kept as it is unless the
 // orientation (including the presence of Exif data when it comes from the
 // image) or the options ask for a change; anything else is decoded.
 func NewRaster(id string, data []byte, orientation Orientation, opts Options) (*Raster, error) {
+	// A cached raster outlives the rendering: it keeps no logger.
+	logger := opts.Logger
+	opts.Logger = nil
 	r := &Raster{id: id, opts: opts}
 
 	isJPEG := bytes.HasPrefix(data, []byte{0xff, 0xd8})
@@ -113,7 +120,7 @@ func NewRaster(id string, data []byte, orientation Orientation, opts Options) (*
 		}
 		// The decoder covers fewer JPEG variants than the PDF does, so the
 		// file is still embedded as it is.
-		logging.Warnf("Cannot decode JPEG image %s to rewrite it, embedding it unchanged: %s", id, err)
+		logging.Warnf(logger, "Cannot decode JPEG image %s to rewrite it, embedding it unchanged: %s", id, err)
 		r.pixmap, r.unchanged = passthrough, true
 		return r.finish()
 	}
@@ -237,7 +244,7 @@ func (r *Raster) alphaStream(pm pixmap, dpiRatio float64) ([]byte, error) {
 // when the image keeps it in a store. Different images can be prepared at
 // the same time, so that the images of a document are compressed in
 // parallel and then embedded in order. Embed reports the errors again.
-func (r *Raster) Prepare(dpiRatio float64) error {
+func (r *Raster) Prepare(logger *slog.Logger, dpiRatio float64) error {
 	if r.store == nil || r.isJPEG {
 		return nil
 	}
@@ -246,7 +253,7 @@ func (r *Raster) Prepare(dpiRatio float64) error {
 		return err
 	}
 	if dpiRatio < 1 {
-		pm = r.reduced(pm, dpiRatio)
+		pm = r.reduced(logger, pm, dpiRatio)
 	}
 	if _, err := r.samplesStream(pm, dpiRatio); err != nil {
 		return err
@@ -520,13 +527,13 @@ func (r *Raster) Draw(s *stream.Stream, w, h float64, rendering string) {
 }
 
 // Embed writes the image XObject, with its soft mask.
-func (r *Raster) Embed(pdf *writer.PDF, interpolate bool, dpiRatio float64) (writer.Ref, error) {
+func (r *Raster) Embed(logger *slog.Logger, pdf *writer.PDF, interpolate bool, dpiRatio float64) (writer.Ref, error) {
 	pm, err := r.load()
 	if err != nil {
 		return writer.Ref{}, err
 	}
 	if dpiRatio < 1 {
-		pm = r.reduced(pm, dpiRatio)
+		pm = r.reduced(logger, pm, dpiRatio)
 	}
 
 	ref := pdf.Reserve()
@@ -606,7 +613,7 @@ func colorSpace(n int) writer.Name {
 
 // reduced returns pm, the image's pixmap, scaled by ratio, or pm itself when
 // it cannot be scaled.
-func (r *Raster) reduced(pm pixmap, ratio float64) pixmap {
+func (r *Raster) reduced(logger *slog.Logger, pm pixmap, ratio float64) pixmap {
 	width := max(1, int(math.Round(float64(pm.width)*ratio)))
 	height := max(1, int(math.Round(float64(pm.height)*ratio)))
 	if width >= pm.width && height >= pm.height {
@@ -617,7 +624,7 @@ func (r *Raster) reduced(pm pixmap, ratio float64) pixmap {
 	if src.jpeg != nil {
 		img, _, err := image.Decode(bytes.NewReader(src.jpeg))
 		if err != nil {
-			logging.Warnf("Cannot reduce the resolution of image %s: %s", r.id, err)
+			logging.Warnf(logger, "Cannot reduce the resolution of image %s: %s", r.id, err)
 			return pm
 		}
 		src = extract(img, false)
@@ -631,7 +638,7 @@ func (r *Raster) reduced(pm pixmap, ratio float64) pixmap {
 	if pm.jpeg != nil && out.components != 4 {
 		encoded, err := encodeJPEG(out, defaultJPEGQuality)
 		if err != nil {
-			logging.Warnf("Cannot reduce the resolution of image %s: %s", r.id, err)
+			logging.Warnf(logger, "Cannot reduce the resolution of image %s: %s", r.id, err)
 			return pm
 		}
 		out.jpeg, out.samples = encoded, nil

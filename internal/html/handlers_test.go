@@ -70,7 +70,7 @@ func TestImg(t *testing.T) {
 	}
 	for _, tt := range tests {
 		doc := parseWithBase(t, tt.markup)
-		if got := find(t, doc, "img").Img(); got != tt.want {
+		if got := find(t, doc, "img").Img(nil); got != tt.want {
 			t.Errorf("%s: %+v, want %+v", tt.markup, got, tt.want)
 		}
 	}
@@ -82,7 +82,7 @@ func TestImgRelativeWithoutBase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := find(t, doc, "img").Img(); got != (ImgInfo{"", "x"}) {
+	if got := find(t, doc, "img").Img(nil); got != (ImgInfo{"", "x"}) {
 		t.Errorf("got %+v", got)
 	}
 	if len(logs.Lines()) != 1 {
@@ -105,16 +105,16 @@ func TestEmbedAndObject(t *testing.T) {
 			objects = append(objects, e)
 		}
 	}
-	if info, ok := embeds[0].Embed(); !ok || info != (ResourceInfo{"http://example.org/dir/a.svg", "image/svg+xml"}) {
+	if info, ok := embeds[0].Embed(nil); !ok || info != (ResourceInfo{"http://example.org/dir/a.svg", "image/svg+xml"}) {
 		t.Errorf("embed: %+v, %v", info, ok)
 	}
-	if _, ok := embeds[1].Embed(); ok {
+	if _, ok := embeds[1].Embed(nil); ok {
 		t.Error("embed without src has a resource")
 	}
-	if info, ok := objects[0].Object(); !ok || info != (ResourceInfo{"http://example.org/dir/b.png", ""}) {
+	if info, ok := objects[0].Object(nil); !ok || info != (ResourceInfo{"http://example.org/dir/b.png", ""}) {
 		t.Errorf("object: %+v, %v", info, ok)
 	}
-	if _, ok := objects[1].Object(); ok {
+	if _, ok := objects[1].Object(nil); ok {
 		t.Error("object with a blank data attribute has a resource")
 	}
 }
@@ -139,7 +139,7 @@ func TestLink(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got := find(t, doc, "a").Link()
+			got := find(t, doc, "a").Link(nil)
 			if (got == nil) != (tt.want == nil) || got != nil && *got != *tt.want {
 				t.Errorf("got %v, want %v", got, tt.want)
 			}

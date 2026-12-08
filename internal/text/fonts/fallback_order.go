@@ -283,18 +283,18 @@ func (fc *FontConfiguration) systemAt(loc fontscan.Location) *Face {
 	}
 	data, err := fc.fileData(loc.File)
 	if err != nil {
-		logging.Logger.Debug("Failed to load font", "source", loc.File, "error", err)
+		logging.Or(fc.logger()).Debug("Failed to load font", "source", loc.File, "error", err)
 		return nil
 	}
 	loaders, err := opentype.NewLoaders(bytes.NewReader(data))
 	if err != nil || int(loc.Index) >= len(loaders) {
-		logging.Logger.Debug("Failed to load font", "source", loc.File, "index", loc.Index, "error", err)
+		logging.Or(fc.logger()).Debug("Failed to load font", "source", loc.File, "index", loc.Index, "error", err)
 		return nil
 	}
 	ld := loaders[loc.Index]
 	ft, err := font.NewFont(ld)
 	if err != nil {
-		logging.Logger.Debug("Failed to load font", "source", loc.File, "index", loc.Index, "error", err)
+		logging.Or(fc.logger()).Debug("Failed to load font", "source", loc.File, "index", loc.Index, "error", err)
 		return nil
 	}
 	face := newFace(data, int(loc.Index), ld, ft)

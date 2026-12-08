@@ -13,7 +13,7 @@ func TestResolveLinksKeepsTheFirstAnchorOfAName(t *testing.T) {
 		{Anchors: map[string][4]float64{"a": {1, 2, 3, 4}, "b": {5, 6, 7, 8}}},
 		{Anchors: map[string][4]float64{"a": {9, 9, 9, 9}, "c": {0, 1, 2, 3}}},
 	}
-	got := anchors.ResolveLinks(pages)
+	got := anchors.ResolveLinks(nil, pages)
 	want := [][]anchors.Destination{
 		{{Name: "a", X: 1, Y: 2}, {Name: "b", X: 5, Y: 6}},
 		{{Name: "c", X: 0, Y: 1}},
@@ -40,7 +40,7 @@ func TestResolveLinksDropsLinksToMissingAnchors(t *testing.T) {
 			{Kind: urls.LinkExternal, Target: "missing"},
 		},
 	}}
-	got := anchors.ResolveLinks(pages)[0].Links
+	got := anchors.ResolveLinks(nil, pages)[0].Links
 	if len(got) != 2 || got[0].Target != "a" || got[1].Kind != urls.LinkExternal {
 		t.Errorf("links = %+v", got)
 	}

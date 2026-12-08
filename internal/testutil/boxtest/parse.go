@@ -90,7 +90,7 @@ func NewDocument(t testing.TB, source string, opts Options) *Document {
 		Builder: &boxes.Builder{
 			StyleFor:     styleFor,
 			GetImage:     getImage,
-			InlineSVG:    svg.NewInlineLoader(context.Background(), fetcher, getImage, env.FontConfig),
+			InlineSVG:    svg.NewInlineLoader(context.Background(), fetcher, getImage, env.FontConfig, nil),
 			Targets:      collector,
 			CounterStyle: env.CounterStyle,
 		},

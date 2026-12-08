@@ -50,7 +50,7 @@ func (f *Font) bitmapDictionary(pdf *writer.PDF, full bool, o BuildOptions) *wri
 	}
 
 	if f.usesCodesAbove(maxBitmapCode) {
-		logging.Warnf("Too many glyphs used from %q, glyphs beyond the 256th are shown as .notdef", f.Family)
+		logging.Warnf(f.log, "Too many glyphs used from %q, glyphs beyond the 256th are shown as .notdef", f.Family)
 	}
 
 	var differences writer.Array
@@ -72,9 +72,9 @@ func (f *Font) bitmapDictionary(pdf *writer.PDF, full bool, o BuildOptions) *wri
 		advances[i] = writer.Int(0)
 	}
 	charProcs := writer.NewDict()
-	strike, err := readBitmapStrike(f.Face.Raw, f.Face.Index, f.Family)
+	strike, err := readBitmapStrike(f.log, f.Face.Raw, f.Face.Index, f.Family)
 	if err != nil {
-		logging.Warnf("Unable to read the bitmaps of %q: %v", f.Family, err)
+		logging.Warnf(f.log, "Unable to read the bitmaps of %q: %v", f.Family, err)
 		strike = &bitmapStrike{}
 	}
 	for _, gid := range strike.order {

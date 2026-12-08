@@ -3,6 +3,7 @@ package fonts
 import (
 	"bytes"
 	"encoding/binary"
+	"log/slog"
 	"math/bits"
 
 	"github.com/go-text/typesetting/font/opentype"
@@ -55,6 +56,9 @@ type bitmapStrike struct {
 	// order lists the glyph indices in the order the strike declares them.
 	order  []uint16
 	glyphs map[uint16]*bitmapGlyph
+	// log receives the warnings about the strike; nil means
+	// logging.Logger.
+	log *slog.Logger
 
 	// spent is the number of pixels visited by composite glyphs so far.
 	spent int
@@ -130,7 +134,7 @@ func u32(b []byte, off int) (int, bool) {
 // readBitmapStrike reads the glyphs of the first strike of the bitmap tables
 // of the font. family names the font in warnings. Glyphs whose metrics
 // cannot be found are warned about and left out, as are glyphs with no data.
-func readBitmapStrike(raw []byte, index int, family string) (*bitmapStrike, error) {
+func readBitmapStrike(logger *slog.Logger, raw []byte, index int, family string) (*bitmapStrike, error) {
 	ld, err := tableLoader(raw, index)
 	if err != nil {
 		return nil, err
@@ -143,24 +147,24 @@ func readBitmapStrike(raw []byte, index int, family string) (*bitmapStrike, erro
 	if err != nil {
 		return nil, err
 	}
-	return parseBitmapStrike(eblc, ebdt, family)
+	return parseBitmapStrike(logger, eblc, ebdt, family)
 }
 
 // parseBitmapStrike reads the first strike of the EBLC and EBDT tables.
-func parseBitmapStrike(eblc, ebdt []byte, family string) (*bitmapStrike, error) {
+func parseBitmapStrike(logger *slog.Logger, eblc, ebdt []byte, family string) (*bitmapStrike, error) {
 	locs, ranges, err := readLocations(eblc)
 	if err != nil {
 		return nil, err
 	}
 
-	strike := &bitmapStrike{glyphs: map[uint16]*bitmapGlyph{}}
+	strike := &bitmapStrike{glyphs: map[uint16]*bitmapGlyph{}, log: logger}
 	var unknown, unsupported int
 	defer func() {
 		if n := unknown - maxBitmapWarnings; n > 0 {
-			logging.Warnf("Unknown bitmap metrics in %q for %d more glyphs", family, n)
+			logging.Warnf(logger, "Unknown bitmap metrics in %q for %d more glyphs", family, n)
 		}
 		if n := unsupported - maxBitmapWarnings; n > 0 {
-			logging.Warnf("Unsupported bitmap glyph format in %q for %d more glyphs", family, n)
+			logging.Warnf(logger, "Unsupported bitmap glyph format in %q for %d more glyphs", family, n)
 		}
 	}()
 	for _, loc := range locs {
@@ -172,13 +176,13 @@ func parseBitmapStrike(eblc, ebdt []byte, family string) (*bitmapStrike, error) 
 		data := ebdt[loc.start:min(loc.end, int64(len(ebdt)))]
 		if !g.setMetrics(data, int(loc.gid), ranges) {
 			if unknown++; unknown <= maxBitmapWarnings {
-				logging.Warnf("Unknown bitmap metrics in %q for glyph: %d", family, loc.gid)
+				logging.Warnf(logger, "Unknown bitmap metrics in %q for glyph: %d", family, loc.gid)
 			}
 			continue
 		}
 		if !decodable(g.format) {
 			if unsupported++; unsupported <= maxBitmapWarnings {
-				logging.Warnf("Unsupported bitmap glyph format in %q: %d", family, g.format)
+				logging.Warnf(logger, "Unsupported bitmap glyph format in %q: %d", family, g.format)
 			}
 		}
 		// A glyph that several subtables give keeps its place and takes
@@ -459,7 +463,7 @@ func (s *bitmapStrike) compose(g *bitmapGlyph, family string) []byte {
 		if !ok {
 			if !warned[c.gid] {
 				warned[c.gid] = true
-				logging.Warnf("Unknown subglyph in %q: %d", family, c.gid)
+				logging.Warnf(s.log, "Unknown subglyph in %q: %d", family, c.gid)
 			}
 			continue
 		}
@@ -471,7 +475,7 @@ func (s *bitmapStrike) compose(g *bitmapGlyph, family string) []byte {
 		if pixels == nil {
 			if !warned[c.gid] {
 				warned[c.gid] = true
-				logging.Warnf("Unsupported subglyph in subglyph in %q: %d", family, c.gid)
+				logging.Warnf(s.log, "Unsupported subglyph in subglyph in %q: %d", family, c.gid)
 			}
 			continue
 		}
@@ -482,7 +486,7 @@ func (s *bitmapStrike) compose(g *bitmapGlyph, family string) []byte {
 			}
 			if s.spent+sub.stride*8 > composeBudget {
 				if s.spent < composeBudget {
-					logging.Warnf("Too many components in composite glyphs of %q, the rest are not drawn", family)
+					logging.Warnf(s.log, "Too many components in composite glyphs of %q, the rest are not drawn", family)
 				}
 				s.spent = composeBudget
 				return out

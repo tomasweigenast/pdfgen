@@ -11,8 +11,10 @@ import (
 // messages, at the levels that the handler of l accepts. A nil l discards
 // them all. By default warnings and errors go to the standard error.
 //
-// The logger is shared by every rendering of the program: set it once,
-// before rendering. Messages are not tied to the rendering that wrote them.
+// The logger is shared by every rendering of the program that has no
+// Options.Logger: set it once, before rendering. Its messages are not tied
+// to the rendering that wrote them; give each rendering its own
+// Options.Logger to keep them apart.
 func SetLogger(l *slog.Logger) {
 	var h slog.Handler
 	if l != nil {

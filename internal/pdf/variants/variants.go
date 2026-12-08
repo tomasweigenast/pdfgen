@@ -1,6 +1,7 @@
 package variants
 
 import (
+	"log/slog"
 	"time"
 
 	"github.com/tomasweigenast/pdfgen/internal/html"
@@ -38,6 +39,9 @@ type Properties struct {
 
 // Context is what a variant knows of the document besides the file.
 type Context struct {
+	// Logger receives the warnings of the writing; nil means
+	// logging.Logger.
+	Logger *slog.Logger
 	// Metadata is the metadata of the HTML source; it may be nil.
 	Metadata *html.Metadata
 	// XMP holds the XML fragments to add to the XMP metadata packet.

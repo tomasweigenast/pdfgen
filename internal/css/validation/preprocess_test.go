@@ -12,7 +12,7 @@ import (
 
 func preprocess1(t *testing.T, css string) []Declaration {
 	t.Helper()
-	return PreprocessDeclarations(testBaseURL, syntax.ParseBlocksContents(css, false, false))
+	return PreprocessDeclarations(nil, testBaseURL, syntax.ParseBlocksContents(css, false, false))
 }
 
 func TestImportantAndUnknownProperties(t *testing.T) {
@@ -60,7 +60,7 @@ func TestSolvePendingValuesWarnsOnce(t *testing.T) {
 
 	capture := logging.StartCapture()
 	for _, d := range got[:2] {
-		if _, err := Solve(pending, tokens, d.Name, testBaseURL); err == nil {
+		if _, err := Solve(nil, pending, tokens, d.Name, testBaseURL); err == nil {
 			t.Errorf("%s: want an error", d.Name)
 		}
 	}
@@ -70,7 +70,7 @@ func TestSolvePendingValuesWarnsOnce(t *testing.T) {
 	}
 
 	tokens = tk.RemoveWhitespace(syntax.ParseComponentValueList("1px 2px", true))
-	v, err := Solve(pending, tokens, "margin-left", testBaseURL)
+	v, err := Solve(nil, pending, tokens, "margin-left", testBaseURL)
 	if err != nil || v != px(2) {
 		t.Errorf("Solve = %#v, %v", v, err)
 	}
@@ -78,7 +78,7 @@ func TestSolvePendingValuesWarnsOnce(t *testing.T) {
 
 func TestSolvePendingProperty(t *testing.T) {
 	pending := preprocess1(t, "width: var(--a)")[0].Value.(*props.Pending)
-	v, err := Solve(pending, tk.RemoveWhitespace(syntax.ParseComponentValueList("3px", true)), "width", testBaseURL)
+	v, err := Solve(nil, pending, tk.RemoveWhitespace(syntax.ParseComponentValueList("3px", true)), "width", testBaseURL)
 	if err != nil || v != px(3) {
 		t.Errorf("Solve = %#v, %v", v, err)
 	}
@@ -95,7 +95,7 @@ func TestParseErrorsAreLogged(t *testing.T) {
 
 func TestRuleDeclarationsCarryTheirSelectors(t *testing.T) {
 	rule := syntax.ParseStylesheet("a, b > c { color: red; & d { color: blue } e { width: 1px } }", false, false)[0].(*syntax.QualifiedRule)
-	got, err := PreprocessRuleDeclarations(testBaseURL, syntax.ParseBlocksContents(rule.Content, false, false), rule.Prelude)
+	got, err := PreprocessRuleDeclarations(nil, testBaseURL, syntax.ParseBlocksContents(rule.Content, false, false), rule.Prelude)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +113,7 @@ func TestRuleDeclarationsCarryTheirSelectors(t *testing.T) {
 }
 
 func TestInvalidRulePreludeIsAnError(t *testing.T) {
-	_, err := PreprocessRuleDeclarations(testBaseURL, nil, syntax.ParseComponentValueList("a >", false))
+	_, err := PreprocessRuleDeclarations(nil, testBaseURL, nil, syntax.ParseComponentValueList("a >", false))
 	if err == nil || err.Error() != "'a >'" {
 		t.Errorf("err = %v", err)
 	}

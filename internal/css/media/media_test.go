@@ -26,13 +26,13 @@ func TestParseMediaTypes(t *testing.T) {
 	}
 	for _, tt := range tests {
 		c := logging.StartCapture()
-		got, ok := Parse(syntax.ParseComponentValueList(tt.css, false))
+		got, ok := Parse(nil, syntax.ParseComponentValueList(tt.css, false))
 		c.Close()
 		if ok != tt.ok || !slices.Equal(got, tt.want) {
-			t.Errorf("Parse(%q) = %q, %v; want %q, %v", tt.css, got, ok, tt.want, tt.ok)
+			t.Errorf("Parse(nil, %q) = %q, %v; want %q, %v", tt.css, got, ok, tt.want, tt.ok)
 		}
 		if warned := len(c.Lines()) > 0; warned == tt.ok {
-			t.Errorf("Parse(%q) logged %q", tt.css, c.Lines())
+			t.Errorf("Parse(nil, %q) logged %q", tt.css, c.Lines())
 		}
 	}
 }
@@ -40,7 +40,7 @@ func TestParseMediaTypes(t *testing.T) {
 func TestInvalidMediaTypeWarning(t *testing.T) {
 	c := logging.StartCapture()
 	defer c.Close()
-	Parse(syntax.ParseComponentValueList("screen and (color)", false))
+	Parse(nil, syntax.ParseComponentValueList("screen and (color)", false))
 	want := []string{"WARNING: Expected a media type, got 'screen/**/and/**/(color)'"}
 	if got := c.Lines(); !slices.Equal(got, want) {
 		t.Errorf("logs = %q, want %q", got, want)

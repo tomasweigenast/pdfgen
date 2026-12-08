@@ -367,6 +367,14 @@ logger discards them:
 pdfgen.SetLogger(slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn})))
 ```
 
+Renderings running at the same time can keep their warnings apart with
+`Options.Logger`. The document keeps that logger for writing, unless the
+options of the writing give another one:
+
+```go
+doc, err := html.Render(pdfgen.Options{Logger: requestLogger})
+```
+
 ## Development
 
 ```sh

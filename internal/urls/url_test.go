@@ -204,10 +204,10 @@ func TestGetLink(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := GetLink(tt.url, tt.base)
+			got := GetLink(nil, tt.url, tt.base)
 			switch {
 			case tt.want == nil && got != nil, tt.want != nil && got == nil, got != nil && *got != *tt.want:
-				t.Errorf("GetLink(%q, %q) = %v, want %v", tt.url, tt.base, got, tt.want)
+				t.Errorf("GetLink(nil, %q, %q) = %v, want %v", tt.url, tt.base, got, tt.want)
 			}
 		})
 	}
@@ -222,29 +222,29 @@ func TestGetLinkMalformed(t *testing.T) {
 	}
 	for _, tt := range tests {
 		logs := testutil.CaptureLogs(t)
-		link := GetLink(tt.url, tt.base)
+		link := GetLink(nil, tt.url, tt.base)
 		lines := logs.Lines()
 		if len(lines) != 1 || !strings.Contains(lines[0], tt.malformed) || strings.Contains(tt.malformed, "base") != strings.Contains(lines[0], "base") {
-			t.Errorf("GetLink(%q, %q) logged %q, want one %q warning", tt.url, tt.base, lines, tt.malformed)
+			t.Errorf("GetLink(nil, %q, %q) logged %q, want one %q warning", tt.url, tt.base, lines, tt.malformed)
 		}
 		if link == nil || link.Kind != LinkExternal || link.Target != IRIToURI(tt.url) {
-			t.Errorf("GetLink(%q, %q) = %v, want the URL kept as an external link", tt.url, tt.base, link)
+			t.Errorf("GetLink(nil, %q, %q) = %v, want the URL kept as an external link", tt.url, tt.base, link)
 		}
 	}
 }
 
 func TestJoinCheckedWithoutBase(t *testing.T) {
 	logs := testutil.CaptureLogs(t)
-	if uri, ok := JoinChecked("", "img.png", false, "img.png"); ok || uri != "" {
+	if uri, ok := JoinChecked(nil, "", "img.png", false, "img.png"); ok || uri != "" {
 		t.Errorf("got %q, %v", uri, ok)
 	}
 	if lines := logs.Lines(); len(lines) != 1 || !strings.Contains(lines[0], "without a base URI") {
 		t.Errorf("logs: %q", lines)
 	}
-	if uri, ok := JoinChecked("", "img.png", true, ""); !ok || uri != "img.png" {
+	if uri, ok := JoinChecked(nil, "", "img.png", true, ""); !ok || uri != "img.png" {
 		t.Errorf("allowRelative: got %q, %v", uri, ok)
 	}
-	if uri, ok := JoinChecked("http://h/a/", "é.png", false, ""); !ok || uri != "http://h/a/%C3%A9.png" {
+	if uri, ok := JoinChecked(nil, "http://h/a/", "é.png", false, ""); !ok || uri != "http://h/a/%C3%A9.png" {
 		t.Errorf("with base: got %q, %v", uri, ok)
 	}
 }

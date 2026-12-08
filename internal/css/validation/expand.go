@@ -2,6 +2,7 @@ package validation
 
 import (
 	"fmt"
+	"log/slog"
 	"strings"
 
 	"github.com/tomasweigenast/pdfgen/internal/css/props"
@@ -112,7 +113,7 @@ func generic(expanded []string, fn partsFunc) expander {
 // the tokens have had their var() references substituted. The first invalid
 // value is reported with a warning; later ones for the same declaration are
 // not.
-func Solve(p *props.Pending, tokens []syntax.Node, longhand, baseURL string) (value props.Value, err error) {
+func Solve(logger *slog.Logger, p *props.Pending, tokens []syntax.Node, longhand, baseURL string) (value props.Value, err error) {
 	defer func() {
 		if err == nil {
 			return
@@ -128,7 +129,7 @@ func Solve(p *props.Pending, tokens []syntax.Node, longhand, baseURL string) (va
 		for i, t := range tokens {
 			parts[i] = t.Serialize()
 		}
-		warnf("Ignored `%s: %s` at %d:%d, %s.", p.Name, strings.Join(parts, " "), line, column, err.Error())
+		warnf(logger, "Ignored `%s: %s` at %d:%d, %s.", p.Name, strings.Join(parts, " "), line, column, err.Error())
 		p.Reported = true
 	}()
 	if len(tokens) == 0 {

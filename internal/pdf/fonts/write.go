@@ -79,7 +79,7 @@ func (f *Font) fontFile(o BuildOptions) ([]byte, error) {
 	if errors.Is(err, subset.ErrCharStrings) {
 		// The glyphs are already numbered for the subset: the whole font
 		// cannot replace it, but a subset of the charstrings as they are can.
-		logging.Warnf("Unable to optimize %q, keeping its glyph programs as they are: %v", f.Family, err)
+		logging.Warnf(f.log, "Unable to optimize %q, keeping its glyph programs as they are: %v", f.Family, err)
 		opts.KeepCharStrings = true
 		data, err = f.parsed.Subset(f.order, opts)
 	}
