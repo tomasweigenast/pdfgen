@@ -115,6 +115,9 @@ func (g *RadialGradient) layout(logger *slog.Logger, width, height float64) grad
 
 	points := []float64{centerX, centerY / scaleY, first, centerX, centerY / scaleY, last}
 	if g.repeating {
+		if !(float64(len(positions))*radialPeriods(width, height, scaleY, points) <= maxRepeatedStops) {
+			return solidLayout(gradientAverageColor(colors, positions))
+		}
 		points, positions, colors, hints = repeatRadial(width, height, scaleY, points, positions, colors, hints)
 	}
 	return gradientLayout{
@@ -146,6 +149,27 @@ func clipToPositive(colors []syntax.Color, positions []float64) ([]syntax.Color,
 	return colors, positions
 }
 
+// farthestCorner returns the distance from the center in points to the
+// farthest corner of the box, in the coordinates scaled by scaleY.
+func farthestCorner(width, height, scaleY float64, points []float64) float64 {
+	return math.Max(
+		math.Max(
+			math.Hypot(width-points[0], height/scaleY-points[1]),
+			math.Hypot(width-points[0], -points[1]*scaleY)),
+		math.Max(
+			math.Hypot(-points[0], height/scaleY-points[1]),
+			math.Hypot(-points[0], -points[1]*scaleY)))
+}
+
+// radialPeriods returns how many times repeatRadial repeats the stops: from
+// the center to the farthest corner, plus the partial periods at both ends.
+// It is NaN or infinite when the circles are.
+func radialPeriods(width, height, scaleY float64, points []float64) float64 {
+	gradientLength := points[5] - points[2]
+	after := math.Max(0, math.Ceil((farthestCorner(width, height, scaleY, points)-points[5])/gradientLength))
+	return 2 + after + points[2]/gradientLength
+}
+
 // repeatRadial unrolls a repeating gradient from the center to the farthest
 // corner of the box. points holds the starting and ending circles, whose
 // radii are the first and last stop.
@@ -156,13 +180,7 @@ func repeatRadial(width, height, scaleY float64, points, positions []float64, co
 	gradientLength := points[5] - points[2]
 
 	// The farthest corner tells how many times the stops repeat outside.
-	maxDistance := math.Max(
-		math.Max(
-			math.Hypot(width-points[0], height/scaleY-points[1]),
-			math.Hypot(width-points[0], -points[1]*scaleY)),
-		math.Max(
-			math.Hypot(-points[0], height/scaleY-points[1]),
-			math.Hypot(-points[0], -points[1]*scaleY)))
+	maxDistance := farthestCorner(width, height, scaleY, points)
 	repeatAfter := int(math.Ceil((maxDistance - points[5]) / gradientLength))
 	if repeatAfter > 0 {
 		repeat := 1 + repeatAfter

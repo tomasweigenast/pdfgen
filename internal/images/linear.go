@@ -11,9 +11,14 @@ import (
 	"github.com/tomasweigenast/pdfgen/internal/pdf/stream"
 )
 
-// maxRepeats bounds how many times a repeating linear gradient is unrolled.
-// Gradients that would need more are painted with their average color.
-const maxRepeats = 1 << 14
+// maxRepeatedStops bounds the number of stops of a repeating gradient once
+// it is unrolled over its box: 16384 periods of two stops. Gradients that
+// would need more are painted with their average color, as CSS Images 3
+// §3.6 asks when the period is too small for the output to render
+// faithfully; each stop becomes a PDF function, so a period of a few
+// thousandths of a pixel, or one of thousands of stops, would otherwise make
+// tens of millions of them.
+const maxRepeatedStops = 1 << 15
 
 // LinearGradient is a linear-gradient() or repeating-linear-gradient() image
 // (CSS Images 3 §3.1).
@@ -92,7 +97,7 @@ func (g *LinearGradient) layout(logger *slog.Logger, width, height float64) grad
 
 	if g.repeating {
 		// CSS Images 3 §3.6: an empty range paints the average color.
-		if first == last || vectorLength/(last-first) > maxRepeats {
+		if first == last || !(float64(len(positions))*vectorLength/(last-first) <= maxRepeatedStops) {
 			return solidLayout(gradientAverageColor(colors, positions))
 		}
 		colors, positions, hints, first, last = repeatLinear(colors, positions, hints, first, last, vectorLength)
