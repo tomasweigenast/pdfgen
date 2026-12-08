@@ -1,9 +1,9 @@
 package html
 
 import (
+	"encoding/xml"
 	"fmt"
 	"strings"
-	"unicode"
 
 	nethtml "golang.org/x/net/html"
 )
@@ -25,6 +25,13 @@ func writeXML(b *strings.Builder, n *nethtml.Node, parentNS string) {
 		escapeXML(b, n.Data, false)
 		return
 	case nethtml.ElementNode:
+		// The tokenizer ends a tag name only at whitespace, "/" or ">", so
+		// names such as x"y reach the tree. Written out they would make
+		// the whole fragment unparseable; an element with such a name is
+		// unknown to SVG anyway, so it is left out with its subtree.
+		if !validXMLName(n.Data) {
+			return
+		}
 	default:
 		return
 	}
@@ -89,17 +96,43 @@ func escapeXML(b *strings.Builder, s string, attr bool) {
 	}
 }
 
-// validXMLName reports whether s can be written as an attribute name. The
-// HTML parser accepts names that XML does not, and one of them would make
-// the whole fragment unparseable.
+// validXMLName reports whether s can be written as an element or attribute
+// name. The HTML parser accepts names that XML does not, and one of them
+// would make the whole fragment unparseable. A name is an NCName, or two
+// NCNames joined by a colon (Namespaces in XML 1.0 §4, QName).
 func validXMLName(s string) bool {
-	for i, r := range s {
+	prefix, local, found := strings.Cut(s, ":")
+	if !found {
+		return validNCName(s)
+	}
+	return validNCName(prefix) && validNCName(local)
+}
+
+// validNCName reports whether s is a non-empty XML name without colons. The
+// character classes are those of encoding/xml, which the SVG parser uses: it
+// follows XML 1.0 Appendix B, where combining marks may not start a name and
+// some letters of later Unicode versions are not name characters.
+func validNCName(s string) bool {
+	if s == "" || strings.ContainsAny(s, ":") {
+		return false
+	}
+	// ASCII names, nearly all of them, are checked without a decoder.
+	ascii := true
+	for i := 0; i < len(s) && ascii; i++ {
+		c := s[i]
 		switch {
-		case r == '_' || r == ':' || unicode.IsLetter(r):
-		case i > 0 && (r == '-' || r == '.' || unicode.IsDigit(r)):
+		case c >= 0x80:
+			ascii = false
+		case c == '_' || 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z':
+		case i > 0 && (c == '-' || c == '.' || '0' <= c && c <= '9'):
 		default:
 			return false
 		}
 	}
-	return s != ""
+	if ascii {
+		return true
+	}
+	tok, err := xml.NewDecoder(strings.NewReader("<" + s + "/>")).Token()
+	start, ok := tok.(xml.StartElement)
+	return err == nil && ok && start.Name.Space == "" && start.Name.Local == s
 }
