@@ -223,9 +223,10 @@ func (l *Layout) setText(text string, justify bool) {
 	if justify {
 		wordSpacing += l.JustificationSpacing
 	}
+	wordSpacing = clampSpacing(wordSpacing)
 	letterSpacing := 0
 	if l.Style.LetterSpacing != 0 {
-		letterSpacing = int(l.Style.LetterSpacing * fonts.UnitsPerPx)
+		letterSpacing = int(clampSpacing(l.Style.LetterSpacing) * fonts.UnitsPerPx)
 	}
 	wordBreaking := l.Style.overflowWrapBreaksWords()
 
@@ -290,6 +291,19 @@ func (l *Layout) setText(text string, justify bool) {
 	}
 	l.attrs = l.attrs[:0]
 	l.lines, l.built = nil, false
+}
+
+// maxSpacing bounds letter-spacing and word-spacing, in px. Glyph
+// advances are 32-bit in 1/1024 px: a larger spacing would overflow them,
+// and is wider than any page anyway.
+const maxSpacing = 1 << 16
+
+// clampSpacing returns a spacing within ±maxSpacing, and 0 for NaN.
+func clampSpacing(v float64) float64 {
+	if math.IsNaN(v) {
+		return 0
+	}
+	return max(-maxSpacing, min(v, maxSpacing))
 }
 
 // resize returns a zeroed slice of n elements, reusing the array of s when

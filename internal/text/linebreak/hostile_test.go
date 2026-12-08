@@ -95,3 +95,27 @@ func TestVeryLongWordWidth(t *testing.T) {
 		t.Errorf("width %v, want %v", r.Width, want)
 	}
 }
+
+// TestNonFiniteSpacing gives letter-spacing and word-spacing values that are
+// not finite or too large for glyph advances: line sizes must stay finite
+// and the line must still break where it fits.
+func TestNonFiniteSpacing(t *testing.T) {
+	ctx := newTestContext(t)
+	for _, v := range []float64{math.NaN(), math.Inf(1), math.Inf(-1), 1e300, -1e300, 3e6} {
+		for _, letter := range []bool{true, false} {
+			style := testStyle()
+			if letter {
+				style.LetterSpacing = v
+			} else {
+				style.WordSpacing = v
+			}
+			r := SplitFirstLine(ctx, "hello world foo", style, width(100), 0, true, false)
+			if math.IsNaN(r.Width) || math.IsInf(r.Width, 0) || math.Abs(r.Width) > 1e7 {
+				t.Errorf("spacing %v (letter %v): width %v", v, letter, r.Width)
+			}
+			if r.ResumeIndex == 0 {
+				t.Errorf("spacing %v (letter %v): no progress", v, letter)
+			}
+		}
+	}
+}

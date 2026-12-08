@@ -8,7 +8,7 @@ import "github.com/tomasweigenast/pdfgen/internal/text/fonts"
 func LineSize(line *Line, style *Style) (width, height float64) {
 	// Long lines are wider than 32-bit units can hold.
 	_, h := line.extents()
-	width = float64(line.Width())/fonts.UnitsPerPx + style.LetterSpacing
+	width = float64(line.Width())/fonts.UnitsPerPx + clampSpacing(style.LetterSpacing)
 	return width, float64(h) / fonts.UnitsPerPx
 }
 
