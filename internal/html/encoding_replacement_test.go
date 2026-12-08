@@ -22,6 +22,9 @@ func TestReplacementLabelsAreSkipped(t *testing.T) {
 		{"<p>caf\xe9", "", "csiso2022kr", "windows-1252"},
 		{"<p>caf\xc3\xa9", "iso-2022-cn", "utf-8", "utf-8"},
 		{"<meta charset=utf-8><p>caf\xc3\xa9", "", "iso-2022-cn-ext", "utf-8"},
+		// A skipped meta lets a later one decide.
+		{"<meta charset=iso-2022-kr><meta charset=utf-8><p>caf\xc3\xa9", "", "", "utf-8"},
+		{"<meta charset=ISO-2022-KR><meta charset=iso-8859-2><p>caf\xe9", "", "", "iso-8859-2"},
 	} {
 		logs := testutil.CaptureLogs(t)
 		doc, err := Parse(bytes.NewReader([]byte(tt.data)), tt.override, "", WithTransportEncoding(tt.transport))
@@ -38,5 +41,18 @@ func TestReplacementLabelsAreSkipped(t *testing.T) {
 			t.Errorf("%q: warnings %q", tt.data, w)
 		}
 		logs.Close()
+	}
+}
+
+// A meta naming the replacement encoding is detected as if its label were
+// unknown.
+func TestReplacementMetaActsAsUnknownLabel(t *testing.T) {
+	for _, rest := range []string{"<p>caf\xc3\xa9", "<p>caf\xe9", "<meta charset=koi8-r><p>\xc1", "<meta http-equiv=content-type content='text/html; charset=utf-8'>\xc3\xa9"} {
+		testutil.CaptureLogs(t)
+		_, got, _ := DetectEncoding([]byte("<meta charset=Iso-2022-Kr>"+rest), "", "")
+		_, want, _ := DetectEncoding([]byte("<meta charset=bogus-2022>"+rest), "", "")
+		if got != want {
+			t.Errorf("%q: %s, want %s", rest, got, want)
+		}
 	}
 }

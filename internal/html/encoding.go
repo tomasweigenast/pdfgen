@@ -35,11 +35,11 @@ var bomEncodings = []struct {
 //
 // In order of precedence: a byte order mark, the override, the encoding the
 // transport announced, an encoding declared by a meta element in the first
-// 1024 bytes, and finally windows-1252. Labels that are not known encodings
-// are skipped, and so are the labels of the replacement encoding (WHATWG
-// Encoding §4.2), which would decode the whole document as one U+FFFD: the
-// text is kept and a warning goes to the default logger. The tentative guesses of the HTML Living Standard that need a
-// second parse, such as a declaration found after the prescan window, are
+// 1024 bytes, and finally windows-1252. Labels that are not known encodings are skipped, and so are the
+// labels of the replacement encoding (WHATWG Encoding §4.2), which would
+// decode the whole document as one U+FFFD: the text is kept and a warning
+// goes to the default logger. The tentative guesses of the HTML Living
+// Standard that need a second parse, such as a declaration found after the prescan window, are
 // not followed.
 func DetectEncoding(data []byte, override, transport string) (enc encoding.Encoding, name string, bomLen int) {
 	return detectEncoding(nil, data, override, transport)
@@ -64,12 +64,42 @@ func detectEncoding(logger *slog.Logger, data []byte, override, transport string
 			return enc, name, 0
 		}
 	}
-	enc, name, _ = charset.DetermineEncoding(data[:min(len(data), metaPrescanLimit)], "")
+	prescan := data[:min(len(data), metaPrescanLimit)]
+	enc, name, _ = charset.DetermineEncoding(prescan, "")
 	if name == "replacement" {
 		warnReplacement(logger, "the charset declared by a meta element")
-		enc, name = charset.Lookup("windows-1252")
+		// The prescan stops at the first meta whose label is known. Blank
+		// out the replacement labels so that it goes on as after an
+		// unknown label, to a later meta or to the default.
+		enc, name, _ = charset.DetermineEncoding(hideReplacementLabels(prescan), "")
 	}
 	return enc, name, 0
+}
+
+// replacementLabels are the labels of the replacement encoding (WHATWG
+// Encoding §4.2), longest first so that a label is never hidden only in part.
+var replacementLabels = []string{"iso-2022-cn-ext", "csiso2022kr", "iso-2022-cn", "iso-2022-kr", "replacement", "hz-gb-2312"}
+
+// hideReplacementLabels returns a copy of b where every replacement label,
+// in any ASCII case, is overwritten with the same number of "x", an
+// unknown label.
+func hideReplacementLabels(b []byte) []byte {
+	out := bytes.Clone(b)
+	// Only ASCII is lowered, which keeps the offsets of both slices equal.
+	lower := []byte(asciiLower(string(out)))
+	for _, label := range replacementLabels {
+		for i := 0; ; {
+			j := bytes.Index(lower[i:], []byte(label))
+			if j < 0 {
+				break
+			}
+			for k := i + j; k < i+j+len(label); k++ {
+				out[k], lower[k] = 'x', 'x'
+			}
+			i += j + len(label)
+		}
+	}
+	return out
 }
 
 func warnReplacement(logger *slog.Logger, what string) {
