@@ -2,6 +2,7 @@ package stream
 
 import (
 	"math"
+	"slices"
 	"strconv"
 	"unicode/utf8"
 
@@ -136,7 +137,15 @@ func clusterText(run *linebreak.Run, i int, text string) string {
 	}
 	lo := min(run.Start+cluster, len(text))
 	hi := min(run.Start+end, len(text))
-	return text[lo:hi]
+	if !rtl {
+		return text[lo:hi]
+	}
+	// Text extraction reverses the text of right-to-left runs, so the
+	// characters of a ligature are mapped in visual order to come back in
+	// logical order.
+	r := []rune(text[lo:hi])
+	slices.Reverse(r)
+	return string(r)
 }
 
 // Emoji is a glyph drawn from an image of its font instead of its outline.
