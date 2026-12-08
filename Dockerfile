@@ -65,6 +65,8 @@ COPY LICENSE NOTICE /usr/share/doc/pdfgen/
 
 COPY internal/text/hyphen/dictionaries/ /usr/share/doc/third-party/hyphenation/
 
+COPY seadict/LICENSE /usr/share/doc/third-party/seadict/LICENSE
+
 # Font discovery writes a cache; the non-root user can write under /tmp.
 ENV XDG_CACHE_HOME=/tmp/pdfgen-cache
 

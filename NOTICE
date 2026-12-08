@@ -31,6 +31,13 @@ it from the default configuration files of fontconfig
 (https://www.freedesktop.org/wiki/Software/fontconfig/). The file concerned is
 internal/text/fonts/substitutions_table_gen.go.
 
+This product also includes word lists derived from the word break
+dictionaries of the ICU project (https://github.com/unicode-org/icu),
+distributed under the Unicode License v3 and, for the Lao and Burmese lists,
+the license of their authors. The files concerned are under seadict/data/,
+and the license texts are in seadict/LICENSE, which release archives and
+container images ship under third-party/seadict.
+
 The original license follows.
 
 BSD 3-Clause License

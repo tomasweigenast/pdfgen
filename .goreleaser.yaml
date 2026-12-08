@@ -31,6 +31,10 @@ archives:
         info: {mtime: '{{ .CommitDate }}'}
       - src: NOTICE
         info: {mtime: '{{ .CommitDate }}'}
+      - src: seadict/LICENSE*
+        dst: third-party/seadict
+        strip_parent: true
+        info: {mtime: '{{ .CommitDate }}'}
       - src: internal/text/hyphen/dictionaries/*
         dst: third-party/hyphenation
         strip_parent: true
