@@ -310,7 +310,22 @@ func (s *SVG) drawNode(node *Node, fontSize float64, fillStroke bool, context *N
 		return
 	}
 	s.depth++
-	defer func() { s.depth-- }()
+	// The stream may be a new text chunk when the node is drawn, the state
+	// is restored on the stream it was saved on. When the drawing stops
+	// half way, the state is restored all the same and the node's stream
+	// is current again, so that what is drawn after the document is not
+	// drawn with the transforms and clipping paths of its unfinished nodes.
+	pushed := s.stream
+	saved, done := false, false
+	defer func() {
+		s.depth--
+		if !done {
+			s.stream = pushed
+		}
+		if saved {
+			pushed.PopState()
+		}
+	}()
 	if s.depth > maxDrawDepth {
 		fail("nodes nested too deeply")
 	}
@@ -322,11 +337,9 @@ func (s *SVG) drawNode(node *Node, fontSize float64, fillStroke bool, context *N
 
 	callFillStroke := fillStroke && shapeTags[node.Tag()]
 
-	// The stream may be a new text chunk when the node is drawn, the state
-	// is restored on the stream it was saved on.
-	pushed := s.stream
 	if fillStroke {
 		pushed.PushState()
+		saved = true
 	}
 
 	if filter := s.filters.get(fragment(node.Get("filter", ""))); filter != nil && applyFilters != nil {
@@ -430,10 +443,7 @@ func (s *SVG) drawNode(node *Node, fontSize float64, fillStroke bool, context *N
 		s.cursorDPosition = [2]float64{}
 		s.textPathWidth = 0
 	}
-
-	if fillStroke {
-		pushed.PopState()
-	}
+	done = true
 }
 
 // startTextChunk starts a text chunk drawn in its own group, aligned once
@@ -528,10 +538,7 @@ func (s *SVG) clip(node, clipPath *Node, fontSize float64) {
 		width, height := s.point(node.Get("width", ""), node.Get("height", ""), fontSize)
 		s.stream.Transform(width, 0, 0, height, x, y)
 	}
-	originalTag := clipPath.FullTag()
-	clipPath.SetTag("g")
-	s.drawNode(clipPath, fontSize, false, nil)
-	clipPath.SetTag(originalTag)
+	drawAsGroup(clipPath, func() { s.drawNode(clipPath, fontSize, false, nil) })
 	// At least set the clipping area to an empty path, so that it's totally
 	// clipped when the clipping path is empty.
 	s.stream.Rectangle(0, 0, 0, 0)
@@ -542,6 +549,16 @@ func (s *SVG) clip(node, clipPath *Node, fontSize float64) {
 		inverse, _ := newCTM.Invert()
 		s.stream.Transform(oldCTM.Mul(inverse).Values())
 	}
+}
+
+// drawAsGroup calls f with the element of node changed into a g element,
+// and gives the element its tag back afterwards, even when f fails: the
+// element is shared by the drawings of the document.
+func drawAsGroup(node *Node, f func()) {
+	tag := node.FullTag()
+	defer node.SetTag(tag)
+	node.SetTag("g")
+	f()
 }
 
 // fillStroke paints the current path, or sets the text rendering mode.

@@ -95,10 +95,9 @@ func drawUse(s *SVG, node *Node, fontSize float64) {
 			tree.Attrib["width"] = width
 			tree.Attrib["height"] = height
 		} else {
-			tree.SetTag("g")
 			box := emptyBoundingBox
 			if boundingBox != nil {
-				box = boundingBox(s, tree, fontSize, true)
+				drawAsGroup(tree, func() { box = boundingBox(s, tree, fontSize, true) })
 			}
 			if box.Valid() {
 				tree.Attrib["width"] = formatFloat(box[0] + box[2])
