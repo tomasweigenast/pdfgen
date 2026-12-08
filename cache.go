@@ -10,7 +10,13 @@ import (
 // Cache keeps the images that renderings load, so that the renderings
 // sharing it fetch and decode each image only once. Images are kept by URL,
 // orientation and image options (OptimizeImages, JPEGQuality and DPI): a
-// rendering asking for other image options loads its own copy.
+// rendering asking for other image options loads its own copy. They are kept
+// whatever fetcher loaded them, so a cache is only shared by renderings
+// whose fetchers may read the same resources.
+//
+// A cache keeps its images until it is no longer referenced: its memory
+// grows with the number of different images that the renderings sharing it
+// load.
 //
 // A Cache can be shared by several renderings, including renderings running
 // at the same time in different goroutines. Create one with NewCache, which
