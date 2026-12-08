@@ -295,6 +295,12 @@ func (s *SVG) Draw(st *stream.Stream, concreteWidth, concreteHeight float64, bas
 // with the drawing of the document that embeds it as an image, and starting
 // at the nesting depth of the image element that draws it.
 func (s *SVG) draw(st *stream.Stream, concreteWidth, concreteHeight float64, baseURL string, visited *int, depth int) {
+	// The drawing state is given back once the document is drawn: a
+	// document kept in a cache shared by renderings would otherwise keep
+	// the stream it was drawn on, and a document drawing itself as an
+	// image would change the state of the drawing that is going on.
+	saved := *s
+	defer func() { *s = saved }()
 	s.stream = st
 	// A previous drawing stopped by an error may have left text chunks.
 	s.textChunks, s.textStream = nil, nil
