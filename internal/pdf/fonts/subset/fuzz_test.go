@@ -35,11 +35,28 @@ func FuzzParseAndSubset(f *testing.F) {
 		for g := 1; g < font.NumGlyphs() && g < 8; g++ {
 			glyphs = append(glyphs, uint16(g))
 		}
-		font.Subset(glyphs, Options{})
-		font.Subset(glyphs, Options{Hinting: true, KeepNotdef: true})
-		font.Subset(glyphs, Options{KeepCharStrings: true, KeepNotdef: true})
-		font.Subset(glyphs, Options{Blank: true})
-		FullBlank(data, 0)
+		_, srcErr := gtfont.ParseTTF(bytes.NewReader(data))
+		sourceParses := srcErr == nil
+		for _, opts := range []Options{{}, {Hinting: true, KeepNotdef: true}, {KeepCharStrings: true, KeepNotdef: true}, {Blank: true}} {
+			out, err := font.Subset(glyphs, opts)
+			if err != nil {
+				continue
+			}
+			// The subset is what the PDF embeds: it parses whenever the
+			// source does, and glyph i of it is glyphs[i]; composites may
+			// add more.
+			if _, err := gtfont.ParseTTF(bytes.NewReader(out)); err != nil && sourceParses {
+				t.Fatalf("%+v: the subset does not parse: %v", opts, err)
+			}
+			if n, err := GlyphCount(out, 0); err != nil || n < len(glyphs) {
+				t.Fatalf("%+v: %d glyphs (%v), want at least %d", opts, n, err, len(glyphs))
+			}
+		}
+		if out, err := FullBlank(data, 0); err == nil && sourceParses {
+			if _, err := gtfont.ParseTTF(bytes.NewReader(out)); err != nil {
+				t.Fatalf("the blank font does not parse: %v", err)
+			}
+		}
 		CIDs(data, 0)
 	})
 }
@@ -92,7 +109,13 @@ func FuzzInstance(f *testing.F) {
 			t.Skip()
 		}
 		coords := []Coord{{"wght", wght}, {"wdth", wdth}}
-		FullInstance(data, 0, coords)
+		if full, err := FullInstance(data, 0, coords); err == nil {
+			if _, err := gtfont.ParseTTF(bytes.NewReader(full)); err != nil {
+				if _, srcErr := gtfont.ParseTTF(bytes.NewReader(data)); srcErr == nil {
+					t.Fatalf("the instance does not parse: %v", err)
+				}
+			}
+		}
 		font, err := ParseInstance(data, 0, coords)
 		if err != nil {
 			return
