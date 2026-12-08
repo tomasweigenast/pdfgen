@@ -53,14 +53,15 @@ func TestLeadersShareABudgetPerPass(t *testing.T) {
 
 func TestLeaderBehindWideContentSkipsAhead(t *testing.T) {
 	noLogs(t)
-	// The line is 3.3e11 px wide, but the leader only has the 100 px that
-	// the inline block leaves: filling it must not walk the whole line.
+	// The line is 1e9 px wide (just under the largest computed length), but
+	// the leader only has the 100 px that the inline block leaves: filling
+	// it must not walk the whole line.
 	pages := paginate(t, `
 		<style>
 			@page { size: 1000px }
-			p { width: calc(333px * 1e9); font: 10px/1 testfont; margin: 0 }
+			p { width: 1000000000px; font: 10px/1 testfont; margin: 0 }
 			span::before { content: leader('.') }
-			b { display: inline-block; width: calc(333px * 1e9 - 100px) }
+			b { display: inline-block; width: calc(1000000000px - 100px) }
 		</style>
 		<p><span></span><b></b></p>`)
 	if got := leaderCopies(pages); got < 9 || got > 10 {

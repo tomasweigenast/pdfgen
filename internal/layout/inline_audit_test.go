@@ -8,9 +8,9 @@ import (
 	"github.com/tomasweigenast/pdfgen/internal/boxes"
 )
 
-// paginateWithin lays out a document and fails the test when that takes
+// paginateInlineWithin lays out a document and fails the test when that takes
 // longer than limit, which is far more than the layout needs.
-func paginateWithin(t *testing.T, limit time.Duration, source string) []*boxes.PageBox {
+func paginateInlineWithin(t *testing.T, limit time.Duration, source string) []*boxes.PageBox {
 	t.Helper()
 	done := make(chan []*boxes.PageBox, 1)
 	go func() { done <- paginate(t, source) }()
@@ -28,7 +28,7 @@ func TestNestedInlineBlocksThatWrapAreLaidOutOnce(t *testing.T) {
 	// From some depth on, each inline-block is too wide to follow the text
 	// of its parent and moves to the next line.
 	const depth = 32
-	pages := paginateWithin(t, 30*time.Second, `
+	pages := paginateInlineWithin(t, 30*time.Second, `
 		<style>
 			@page { size: 200px 2000px }
 			body { font: 10px/1 testfont; margin: 0 }
@@ -42,7 +42,7 @@ func TestNestedInlineBlocksThatWrapAreLaidOutOnce(t *testing.T) {
 func TestNestedInlineBlocksAtTheEndOfPaddedInlineBoxes(t *testing.T) {
 	noLogs(t)
 	const depth = 32
-	paginateWithin(t, 30*time.Second, `
+	paginateInlineWithin(t, 30*time.Second, `
 		<style>
 			body { font: 10px/1 testfont }
 			span { display: inline-block }
@@ -81,7 +81,7 @@ func TestDeeplyNestedInlineBlocksMeasureTheirContentOnce(t *testing.T) {
 	// is quadratic in the depth.
 	const depth = 300
 	text := strings.Repeat("ab ", 65)
-	paginateWithin(t, 40*time.Second, `
+	paginateInlineWithin(t, 40*time.Second, `
 		<style>
 			body { font: 10px/1 testfont }
 			span { display: inline-block }
