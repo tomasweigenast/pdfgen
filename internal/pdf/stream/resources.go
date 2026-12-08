@@ -56,6 +56,9 @@ type Resources struct {
 	// to choose how fonts are embedded; otherwise the first font used
 	// creates a registry that subsets. It is shared with child resources.
 	Fonts *fonts.Registry
+	// NoInterpolation drops the interpolation of every image added to the
+	// streams of the resources, for the standards that forbid it.
+	NoInterpolation bool
 }
 
 // NewResources returns empty resources that refer to colorSpace.
@@ -66,7 +69,7 @@ func NewResources(colorSpace writer.Object) *Resources {
 // child returns the resources of a form XObject or pattern: empty
 // categories, with the color spaces of r.
 func (r *Resources) child() *Resources {
-	return &Resources{ColorSpace: r.ColorSpace, Fonts: r.registry(), images: r.imageRegistry()}
+	return &Resources{ColorSpace: r.ColorSpace, Fonts: r.registry(), images: r.imageRegistry(), NoInterpolation: r.NoInterpolation}
 }
 
 func (r *Resources) registry() *fonts.Registry {

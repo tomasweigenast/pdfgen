@@ -54,8 +54,10 @@ func (r *Resources) imageRegistry() *imageRegistry {
 // AddImage registers img as an XObject and returns its resource name. The
 // name is derived from the image ID and interpolation, so repeated calls and
 // other streams of the same resources reuse one object. dpiRatio is the
-// reduction this use allows; the largest one wins.
+// reduction this use allows; the largest one wins. Resources with
+// NoInterpolation never interpolate.
 func (s *Stream) AddImage(img Image, interpolate bool, dpiRatio float64) string {
+	interpolate = interpolate && !s.res.NoInterpolation
 	flag := 0
 	if interpolate {
 		flag = 1

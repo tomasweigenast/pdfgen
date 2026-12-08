@@ -85,7 +85,17 @@ func TestEveryPDFVariantIsWritten(t *testing.T) {
 		"pdf/x-5g", "debug",
 	} {
 		t.Run(variant, func(t *testing.T) {
-			testutil.AssertNoLogs(t)
+			if variant == "pdf/a-4f" {
+				// The file has no attachment, which the variant warns about.
+				logs := testutil.CaptureLogs(t)
+				t.Cleanup(func() {
+					if n := len(logs.Warnings()); n != 2 {
+						t.Errorf("%d warnings, want 2 (one per write)", n)
+					}
+				})
+			} else {
+				testutil.AssertNoLogs(t)
+			}
 			for _, uncompressed := range []bool{false, true} {
 				var out bytes.Buffer
 				if err := h.WritePDF(&out, pdfgen.Options{PDFVariant: variant, UncompressedPDF: uncompressed}); err != nil {

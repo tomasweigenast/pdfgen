@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/tomasweigenast/pdfgen/internal/matrix"
 	"github.com/tomasweigenast/pdfgen/internal/pdf/stream"
 	"github.com/tomasweigenast/pdfgen/internal/pdf/writer"
 )
@@ -50,6 +51,39 @@ func TestAddImageNamesDependOnIDAndInterpolation(t *testing.T) {
 	for _, tt := range tests {
 		if got := s.AddImage(img, tt.interpolate, 1); got != tt.want {
 			t.Errorf("AddImage(interpolate=%v) = %q, want %q", tt.interpolate, got, tt.want)
+		}
+	}
+}
+
+func TestAddImageWithoutInterpolationIgnoresTheFlag(t *testing.T) {
+	res := stream.NewResources(nil)
+	res.NoInterpolation = true
+	s := stream.New(res, stream.Options{})
+	img := &testImage{id: "abc"}
+	if got := s.AddImage(img, true, 1); got != "iabc0" {
+		t.Errorf("AddImage(interpolate=true) = %q, want iabc0", got)
+	}
+	pdf := writer.New()
+	if err := res.Embed(pdf, pdf.Reserve()); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := pdf.Write(&out, writer.WriteOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(out.Bytes(), []byte("/Interpolate true")) {
+		t.Error("the image is interpolated")
+	}
+}
+
+func TestAddImageInGroupsWithoutInterpolationIgnoresTheFlag(t *testing.T) {
+	res := stream.NewResources(nil)
+	res.NoInterpolation = true
+	group := stream.New(res, stream.Options{}).AddGroup(0, 0, 1, 1)
+	pattern := stream.New(res, stream.Options{}).AddPattern(0, 0, 1, 1, 1, 1, matrix.Identity)
+	for name, s := range map[string]*stream.Stream{"group": group, "pattern": pattern} {
+		if got := s.AddImage(&testImage{id: "abc"}, true, 1); got != "iabc0" {
+			t.Errorf("%s: AddImage(interpolate=true) = %q, want iabc0", name, got)
 		}
 	}
 }

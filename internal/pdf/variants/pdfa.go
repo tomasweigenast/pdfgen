@@ -3,6 +3,7 @@ package variants
 import (
 	"strconv"
 
+	"github.com/tomasweigenast/pdfgen/internal/logging"
 	"github.com/tomasweigenast/pdfgen/internal/pdf/anchors"
 	"github.com/tomasweigenast/pdfgen/internal/pdf/metadata"
 	"github.com/tomasweigenast/pdfgen/internal/pdf/writer"
@@ -25,7 +26,7 @@ func registerPDFA() {
 		{"pdf/a-3b", 3, "B", "1.7", false},
 		{"pdf/a-2u", 2, "U", "1.7", false},
 		{"pdf/a-3u", 3, "U", "1.7", false},
-		{"pdf/a-4u", 4, "U", "2.0", false},
+		{"pdf/a-4u", 4, "", "2.0", false},
 		{"pdf/a-1a", 1, "A", "1.4", true},
 		{"pdf/a-2a", 2, "A", "1.7", true},
 		{"pdf/a-3a", 3, "A", "1.7", true},
@@ -39,13 +40,18 @@ func registerPDFA() {
 				Identifier:   true,
 				OutputIntent: "srgb",
 				Tags:         v.tags,
+				// ISO 19005-1 §6.2.4, 19005-2 §6.2.8 and 19005-4 §6.2.7.1
+				// forbid Interpolate true on images.
+				NoInterpolation: true,
 			},
 		})
 	}
 }
 
 // applyPDFA makes file conform to part of PDF/A (ISO 19005) at the
-// conformance level B, U, A, E or F.
+// conformance level B, U, A, E or F. PDF/A-4 defines no conformance level
+// besides E and F, so an empty conformance leaves it out of the
+// identification (ISO 19005-4 §6.7.3).
 func applyPDFA(file *writer.PDF, ctx Context, part int, conformance string) {
 	// PDF/A-1 forbids embedded files, and PDF/A-2 allows only PDF/A files,
 	// trusted to be PDF files: the file specifications stay, without their
@@ -61,6 +67,11 @@ func applyPDFA(file *writer.PDF, ctx Context, part int, conformance string) {
 				spec.dict.Delete("EF")
 			}
 		}
+	}
+
+	// PDF/A-4f is the level for files that embed other files.
+	if part == 4 && conformance == "F" && len(fileSpecifications(file)) == 0 {
+		logging.Warnf("PDF/A-4f requires embedded files (ISO 19005-4 §6.9), and the document has none: add one with Options.Attachments or <link rel=attachment>")
 	}
 
 	// PDF/A-3 associates every embedded file with the document.
@@ -88,8 +99,10 @@ func applyPDFA(file *writer.PDF, ctx Context, part int, conformance string) {
 	compress := ctx.Compress && part != 1
 	id := &metadata.Identification{Attributes: []metadata.Property{
 		{Name: "pdfaid:part", Value: strconv.Itoa(part)},
-		{Name: "pdfaid:conformance", Value: conformance},
 	}}
+	if conformance != "" {
+		id.Attributes = append(id.Attributes, metadata.Property{Name: "pdfaid:conformance", Value: conformance})
+	}
 	if part == 4 {
 		id.Elements = []metadata.Property{{Name: "pdfaid:rev", Value: "2020"}}
 	}

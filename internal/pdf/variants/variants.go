@@ -31,6 +31,9 @@ type Properties struct {
 	OutputIntent string
 	// Tags tags the content, whatever the options say.
 	Tags bool
+	// NoInterpolation writes images without the Interpolate flag, whatever
+	// image-rendering says.
+	NoInterpolation bool
 }
 
 // Context is what a variant knows of the document besides the file.

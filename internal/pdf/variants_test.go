@@ -133,7 +133,11 @@ func TestVariantIdentificationMetadata(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.variant, func(t *testing.T) {
-			out := writePDF(t, `<html lang=en><title>Title</title>test`, pdf.Options{Variant: tt.variant})
+			opts := pdf.Options{Variant: tt.variant}
+			if tt.variant == "pdf/a-4f" {
+				opts.Attachments = []pdf.Attachment{bytesAttachment("data", "a.txt", "")}
+			}
+			out := writePDF(t, `<html lang=en><title>Title</title>test`, opts)
 			if !bytes.HasPrefix(out, []byte("%PDF-"+tt.version+"\n")) {
 				t.Errorf("header is %q, want version %s", out[:8], tt.version)
 			}
