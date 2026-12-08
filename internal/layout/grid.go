@@ -1230,7 +1230,7 @@ func gridLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) Bloc
 		ctx.fail(gridBoxError(box))
 		return BlockResult{}
 	}
-	withinLimit, endCount := chargeFlexGrid(ctx)
+	withinLimit, endCount := chargeFlexGrid(ctx, box)
 	defer endCount()
 	tooDeep := !withinLimit
 	if tooDeep {

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/tomasweigenast/pdfgen/internal/boxes"
+	"github.com/tomasweigenast/pdfgen/internal/layout"
 	"github.com/tomasweigenast/pdfgen/internal/testutil/boxtest"
 )
 
@@ -15,6 +16,7 @@ import (
 // than limit, which is how a loop that makes no progress shows up.
 func renderWithin(t *testing.T, limit time.Duration, source string) []*boxes.PageBox {
 	t.Helper()
+	limit *= raceSlowdown
 	var pages []*boxes.PageBox
 	done := make(chan struct{})
 	go func() {
@@ -109,7 +111,18 @@ func nested(depth int, styles []string, leaf string) string {
 	return s
 }
 
+// limitFlexGridUnderRace lowers the layout limit of nested containers under the
+// race detector, whose slowdown and memory would otherwise be too much for the
+// tests that spend all of it.
+func limitFlexGridUnderRace(t *testing.T) {
+	t.Helper()
+	if raceSlowdown > 1 {
+		layout.LimitFlexGridLayouts(t, 2000)
+	}
+}
+
 func TestDeeplyNestedFlexAndGridTerminate(t *testing.T) {
+	limitFlexGridUnderRace(t)
 	for name, styles := range map[string][]string{
 		"row":    {"display:flex"},
 		"column": {"display:flex;flex-direction:column"},
@@ -126,10 +139,11 @@ func TestDeeplyNestedFlexAndGridTerminate(t *testing.T) {
 }
 
 func TestWideTreeOfFlexContainersTerminates(t *testing.T) {
+	limitFlexGridUnderRace(t)
 	// Three branches per level and about 90 kB: without a limit the layouts
 	// of the items multiply at every level.
 	src := "x"
-	for len(src) < 90000 {
+	for len(src) < 90000/raceSlowdown {
 		src = fmt.Sprintf(`<div style="display:flex;flex-direction:column">%s%s%s</div>`, src, src, src)
 	}
 	renderWithin(t, 60*time.Second, src)
@@ -148,8 +162,8 @@ func TestNestedGridsWithNegativeCalcPaddingTerminate(t *testing.T) {
 	}()
 	select {
 	case <-done:
-	case <-time.After(20 * time.Second):
-		t.Fatal("layout did not finish in 20s")
+	case <-time.After(20 * time.Second * raceSlowdown):
+		t.Fatal("layout did not finish in time")
 	}
 	if failure.message != "" && !failure.stalled() {
 		t.Fatalf("unexpected layout error: %s", failure.message)

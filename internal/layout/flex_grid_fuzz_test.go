@@ -74,7 +74,7 @@ func FuzzFlexGridLayout(f *testing.F) {
 		}()
 		select {
 		case <-done:
-		case <-time.After(60 * time.Second):
+		case <-time.After(60 * time.Second * raceSlowdown):
 			t.Fatalf("layout did not finish in 60s\n%s", doc)
 		}
 		if failure.message != "" {

@@ -70,8 +70,8 @@ func TestFlexGapThatOverflowsTerminates(t *testing.T) {
 			}()
 			select {
 			case <-done:
-			case <-time.After(20 * time.Second):
-				t.Fatal("layout did not finish in 20s")
+			case <-time.After(20 * time.Second * raceSlowdown):
+				t.Fatal("layout did not finish in time")
 			}
 			if failure.message != "" && !failure.stalled() {
 				t.Fatalf("unexpected layout error: %s", failure.message)
