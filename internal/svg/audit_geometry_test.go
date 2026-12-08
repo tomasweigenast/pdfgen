@@ -1,6 +1,7 @@
 package svg
 
 import (
+	"fmt"
 	"runtime"
 	"strings"
 	"testing"
@@ -122,5 +123,20 @@ func TestLargeShapesWithinTheBudgetAreDrawn(t *testing.T) {
 	doc := auditHead + `<path d="` + segments(200000) + `"/></svg>`
 	if _, err := mustDraw(t, doc); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Every shape painted with a gradient writes the whole color function, so a
+// gradient with thousands of stops on thousands of shapes is a product too.
+func TestGradientsMultiplyingStopsExhaustTheBudget(t *testing.T) {
+	var stops strings.Builder
+	for i := 0; i < 2000; i++ {
+		fmt.Fprintf(&stops, `<stop offset="%g" stop-color="#%06x"/>`, float64(i)/2000, i*37%0xffffff)
+	}
+	doc := auditHead + `<linearGradient id="g">` + stops.String() + `</linearGradient>` +
+		strings.Repeat(`<rect width="5" height="5" fill="url(#g)"/>`, 400) + `</svg>`
+	_, err := mustDraw(t, doc)
+	if err == nil || !strings.Contains(err.Error(), "too much") {
+		t.Fatalf("err = %v, want the drawing budget to be exhausted", err)
 	}
 }

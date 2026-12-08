@@ -22,6 +22,7 @@ const pathLetters = "achlmqstvzACHLMQSTVZ"
 const (
 	segmentsPerUnit = 32 // path segments and polyline points
 	lettersPerUnit  = 4  // letters of a text, which are laid out one by one
+	stopsPerUnit    = 4  // color stops of a gradient, written for each shape it paints
 )
 
 // charge adds the work of a node to the nodes budget, failing the drawing
