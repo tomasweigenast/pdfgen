@@ -3,6 +3,7 @@ package svg
 import (
 	"math"
 	"strings"
+	"unicode/utf8"
 )
 
 func init() {
@@ -112,29 +113,31 @@ func isPathLetter(token string) bool { return strings.Contains(pathLetters, toke
 // pathFlag reads a flag of an arc, which may not be separated from what
 // follows, and returns whether it is set.
 func pathFlag(data string) (set bool, rest string) {
-	runes := []rune(data)
-	if len(runes) == 0 {
+	// Runes are read from the front of the string: converting the whole of
+	// the remaining data for each flag would make a path of arcs quadratic.
+	if data == "" {
 		fail("string index out of range in an arc")
 	}
-	flag, runes := string(runes[0]), runes[1:]
-	rest = trimSpace(string(runes))
+	r, n := utf8.DecodeRuneInString(data)
+	flag := string(r)
+	rest = trimSpace(data[n:])
 	for {
 		last := flag[len(flag)-1]
 		if isDigit(last) {
 			break
 		}
-		runes = []rune(rest)
-		if len(runes) == 0 {
+		if rest == "" {
 			fail("string index out of range in an arc")
 		}
-		flag += string(runes[0])
-		rest = trimSpace(string(runes[1:]))
+		r, n = utf8.DecodeRuneInString(rest)
+		flag += string(r)
+		rest = trimSpace(rest[n:])
 	}
-	n, ok := parseInt(flag)
+	n2, ok := parseInt(flag)
 	if !ok {
 		fail("invalid literal for int(): %q", flag)
 	}
-	return n != 0, rest
+	return n2 != 0, rest
 }
 
 // parseInt parses an integer: white space around it
@@ -182,7 +185,7 @@ func boundingBoxPath(s *SVG, node *Node, fontSize float64) BoundingBox {
 		pathData = trimSpace(pathData)
 		if first, _ := cutSpace(pathData); isPathLetter(first) {
 			var token string
-			token, pathData = cutSpace(pathData + " ")
+			token, pathData = cutSpace(pathData)
 			letter = token[0]
 		}
 		progress := len(pathData)
@@ -230,7 +233,7 @@ func boundingBoxPath(s *SVG, node *Node, fontSize float64) BoundingBox {
 
 		case 'h', 'H':
 			var xs string
-			xs, pathData = cutSpace(pathData + " ")
+			xs, pathData = cutSpace(pathData)
 			x, _ := s.point(xs, "0", fontSize)
 			if letter == 'h' {
 				x += previousX
@@ -261,7 +264,7 @@ func boundingBoxPath(s *SVG, node *Node, fontSize float64) BoundingBox {
 
 		case 'v', 'V':
 			var ys string
-			ys, pathData = cutSpace(pathData + " ")
+			ys, pathData = cutSpace(pathData)
 			_, y := s.point("0", ys, fontSize)
 			if letter == 'v' {
 				y += previousY

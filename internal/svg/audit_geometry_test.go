@@ -1,6 +1,7 @@
 package svg
 
 import (
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -24,5 +25,34 @@ func TestRadialGradientWithInnerCircleLargerThanOuter(t *testing.T) {
 		<rect width="100" height="100" fill="url(#g)"/></svg>`)
 	if err == nil || !strings.Contains(err.Error(), "repeat") {
 		t.Fatalf("err = %v, want a failure about the repeat count", err)
+	}
+}
+
+// The bounding box of a path is computed in one pass over its data: a path of
+// n commands used to copy the rest of the data for each of them, which took
+// minutes for a few hundred kilobytes.
+func TestPathBoundingBoxDoesNotCopyTheRestOfTheData(t *testing.T) {
+	for name, command := range map[string]string{
+		"arcs":        " a5 5 0 1 1 10 0",
+		"horizontals": " h1",
+		"verticals":   " v1",
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := "M0 0" + strings.Repeat(command, 6000)
+			doc, err := Parse([]byte(auditHead+`<path d="`+d+`"/></svg>`), "", Env{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			doc.setSVGSize(doc.tree, 100, 100)
+			node := doc.tree.Children()[0]
+
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			boundingBoxPath(doc, node, 12)
+			runtime.ReadMemStats(&after)
+			if allocated := after.TotalAlloc - before.TotalAlloc; allocated > 32<<20 {
+				t.Errorf("allocated %d MB for %d bytes of path data", allocated>>20, len(d))
+			}
+		})
 	}
 }
