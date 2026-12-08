@@ -49,8 +49,14 @@ func tokenize(v float64, unit string) syntax.Node {
 	n := syntax.Numeric{Value: v}
 	if v == math.Trunc(v) && !math.IsInf(v, 0) {
 		n.IsInteger = true
-		n.IntValue = int(v)
-		n.Representation = strconv.Itoa(n.IntValue)
+		// Int saturates: converting an out-of-range float to int is
+		// platform dependent in Go.
+		n.IntValue = Int(v)
+		if math.Abs(v) < 1<<63 {
+			n.Representation = strconv.Itoa(n.IntValue)
+		} else {
+			n.Representation = formatNumber(v)
+		}
 	} else {
 		n.Representation = formatNumber(v)
 	}

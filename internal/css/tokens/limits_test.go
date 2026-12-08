@@ -35,3 +35,27 @@ func TestResolveMathNestedFunctionsIsPolynomial(t *testing.T) {
 		t.Fatalf("got %v, %v", r, err)
 	}
 }
+
+// Integral results beyond the int range keep their value in the
+// representation, and the int value saturates on every platform.
+func TestTokenizeHugeIntegers(t *testing.T) {
+	for _, tt := range []struct {
+		src     string
+		value   float64
+		integer int
+	}{
+		{"calc(1e300)", 1e300, 1<<63 - 1},
+		{"calc(-1e300)", -1e300, -1 << 63},
+		{"calc(1e300px)", 1e300, 1<<63 - 1},
+	} {
+		r, err := ResolveMath(syntax.ParseOneComponentValue(tt.src, true), nil, "", nil)
+		if err != nil || r == nil {
+			t.Fatalf("%s: %v", tt.src, err)
+		}
+		n, _ := numeric(r)
+		reparsed, _ := numeric(syntax.ParseOneComponentValue(r.Serialize(), true))
+		if reparsed == nil || reparsed.Value != tt.value || n.IntValue != tt.integer {
+			t.Errorf("%s: serialized as %q, int value %d", tt.src, r.Serialize(), n.IntValue)
+		}
+	}
+}
