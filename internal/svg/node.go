@@ -321,6 +321,7 @@ func parseXML(data []byte) (*element, error) {
 	var root, current *element
 	ids := &idIndex{orders: map[string][]int{}}
 	count := 0
+	doctype := false
 	// Comments and CDATA sections split the text into many tokens: the
 	// pieces of a text are joined once it ends, as appending each one to
 	// the text would copy it again and again.
@@ -343,15 +344,20 @@ func parseXML(data []byte) (*element, error) {
 		}
 		switch t := tok.(type) {
 		case xml.Directive:
-			if bytes.HasPrefix(t, []byte("DOCTYPE")) {
-				for _, m := range internalEntity.FindAllSubmatch(t, -1) {
-					if _, ok := d.Entity[string(m[1])]; !ok {
-						d.Entity[string(m[1])] = string(m[2]) + string(m[3])
-					}
+			// The only markup declaration allowed outside of the document
+			// type declaration is that declaration, once and before the
+			// root element. XML 1.0 §2.8.
+			if !bytes.HasPrefix(t, []byte("DOCTYPE")) || doctype || root != nil {
+				return nil, errors.New("misplaced markup declaration")
+			}
+			doctype = true
+			for _, m := range internalEntity.FindAllSubmatch(t, -1) {
+				if _, ok := d.Entity[string(m[1])]; !ok {
+					d.Entity[string(m[1])] = string(m[2]) + string(m[3])
 				}
-				if amplified(input, d.Entity) {
-					return nil, errors.New("limit on input amplification factor (from DTD and entities) breached")
-				}
+			}
+			if amplified(input, d.Entity) {
+				return nil, errors.New("limit on input amplification factor (from DTD and entities) breached")
 			}
 		case xml.StartElement:
 			flush()
