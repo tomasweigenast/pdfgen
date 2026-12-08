@@ -209,11 +209,10 @@ func (m *tableModel) wrapTable(box TableLike, children []Box) Box {
 	gridHeight := 0
 	for _, group := range rowGroups {
 		rowsOfGroup := ChildrenOf(group)
-		// The columns occupied in each row by cells of the rows above.
-		occupied := make([]map[int]bool, len(rowsOfGroup))
-		for i := range occupied {
-			occupied[i] = map[int]bool{}
-		}
+		// busyUntil holds, for each column, the index of the last row of
+		// the group that a cell from a row above occupies, or -1. It
+		// costs one slot per column, not one per row and column.
+		var busyUntil []int
 		for i, row := range rowsOfGroup {
 			x := 0
 			for _, child := range ChildrenOf(row) {
@@ -221,7 +220,7 @@ func (m *tableModel) wrapTable(box TableLike, children []Box) Box {
 				if !ok {
 					continue
 				}
-				for occupied[i][x] {
+				for x < len(busyUntil) && busyUntil[x] >= i {
 					x++
 				}
 				cell.GridX = x
@@ -230,18 +229,18 @@ func (m *tableModel) wrapTable(box TableLike, children []Box) Box {
 				// §11.2.6).
 				if cell.RowSpan != 1 {
 					maxRowSpan := len(rowsOfGroup) - i
-					var spanned []map[int]bool
 					if cell.RowSpan == 0 {
-						spanned = occupied[i+1:]
 						cell.RowSpan = maxRowSpan
 					} else {
 						cell.RowSpan = min(cell.RowSpan, maxRowSpan)
-						spanned = occupied[i+1 : i+cell.RowSpan]
 					}
-					for _, cells := range spanned {
-						for xx := x; xx < next; xx++ {
-							cells[xx] = true
-						}
+					for len(busyUntil) < next {
+						busyUntil = append(busyUntil, -1)
+					}
+					for xx := x; xx < next; xx++ {
+						// Overlapping cells keep the longest span, as a
+						// union of occupied slots would.
+						busyUntil[xx] = max(busyUntil[xx], i+cell.RowSpan-1)
 					}
 				}
 				x = next
