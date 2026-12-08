@@ -10,7 +10,10 @@ import (
 )
 
 // maxHint is the exponent of a PDF interpolation function that stands for a
-// hint at the end of its segment, kept small enough to stay finite.
+// hint at the end of its segment, kept small enough to stay finite. It also
+// bounds the exponents of hints close to the end: a hint one ulp before the
+// next stop would give about 6e15, and with x^65536 the color already jumps
+// within the last 1e-5 of the segment, far below what can be rendered.
 const maxHint = 1 << 16
 
 // resolveLength returns the absolute value of l in px, percentages being
@@ -102,7 +105,13 @@ func processColorStops(logger *slog.Logger, vectorLength float64, positions []*p
 		case before == after:
 			pdfHints[i] = 1
 		default:
-			pdfHints[i] = math.Log(0.5) / math.Log((hint-before)/(after-before))
+			// Halved, which is exact, so that the distances between huge
+			// positions do not overflow.
+			ratio := (hint/2 - before/2) / (after/2 - before/2)
+			pdfHints[i] = min(math.Log(0.5)/math.Log(ratio), maxHint)
+			if math.IsNaN(pdfHints[i]) {
+				pdfHints[i] = 1
+			}
 		}
 	}
 

@@ -2,8 +2,11 @@ package images
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"testing"
+
+	"github.com/tomasweigenast/pdfgen/internal/css/props"
 )
 
 // manyStops returns n color stops alternating red and blue from 0 to end px.
@@ -60,5 +63,32 @@ func TestRepeatingGradientsBelowTheLimitAreUnrolled(t *testing.T) {
 		if l := gradientLayoutFor(t, css); l.kind == gradientSolid || len(l.colors) < 1000 {
 			t.Errorf("%s: kind %d with %d stops, want it unrolled", css, l.kind, len(l.colors))
 		}
+	}
+}
+
+// The exponent of a hint very close to the next stop is capped: it would
+// otherwise reach 1e15 and more, finite but meaningless in a PDF function.
+// Hints and stops so far apart that their distance overflows get finite
+// exponents too.
+func TestHintExponentsAreBounded(t *testing.T) {
+	px := func(v float64) *props.Length { l := props.Px(v); return &l }
+	for _, c := range []struct {
+		name      string
+		length    float64
+		positions []*props.Length
+		hint      float64
+	}{
+		{"one ulp before the next stop", 100, []*props.Length{px(0), px(100)}, math.Nextafter(100, 0)},
+		{"one ulp after the stop", 100, []*props.Length{px(0), px(100)}, math.Nextafter(0, 1)},
+		{"overflowing distances", 100, []*props.Length{px(-math.MaxFloat64), px(math.MaxFloat64)}, math.MaxFloat64 / 2},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			_, hints := processColorStops(nil, c.length, c.positions, []props.Length{props.Px(c.hint)})
+			for _, h := range hints {
+				if !(h >= 0 && h <= maxHint) {
+					t.Fatalf("hint exponent %g, want it in [0, %d]", h, maxHint)
+				}
+			}
+		})
 	}
 }
