@@ -125,6 +125,7 @@ their value attached (`-j80`). `pdfgen -h` lists them all:
 | URL fetcher | `-t`, `--timeout SECONDS` | time limit of HTTP requests |
 | | `--allowed-protocols PROTOCOLS` | only fetch URLs of these comma-separated protocols |
 | | `--no-http-redirects` | do not follow HTTP redirects |
+| | `--block-private-networks` | do not connect to loopback, private or link-local addresses |
 | | `--fail-on-http-errors` | stop at the first HTTP error |
 | | `--http-header NAME:VALUE` | add a header to HTTP requests; repeatable |
 | Logging | `-v`, `--verbose` | show warnings and the steps of the rendering |
