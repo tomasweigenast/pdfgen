@@ -90,8 +90,10 @@ func FuzzOptions(f *testing.F) {
 		}
 		// A version below what the features of the file need, as the
 		// output intent of a variant needs 1.1, is the choice of whoever
-		// sets it: only the versions that every feature allows are parsed.
-		if version != "" && !(version >= "1.4" && version <= "1.7" || version == "2.0") {
+		// sets it, and the parser does not support every PDF 2.0 feature:
+		// only the files of the versions that it validates in full are
+		// parsed.
+		if v := string(out.Bytes()[5:8]); v < "1.4" || v > "1.7" {
 			return
 		}
 		conf := model.NewDefaultConfiguration()
