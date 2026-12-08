@@ -1,9 +1,9 @@
 package html
 
 import (
+	"encoding/xml"
 	"fmt"
 	"strings"
-	"unicode"
 
 	nethtml "golang.org/x/net/html"
 )
@@ -108,15 +108,15 @@ func validXMLName(s string) bool {
 	return validNCName(prefix) && validNCName(local)
 }
 
-// validNCName reports whether s is a non-empty XML name without colons.
+// validNCName reports whether s is a non-empty XML name without colons. The
+// character classes are those of encoding/xml, which the SVG parser uses: it
+// follows XML 1.0 Appendix B, where combining marks may not start a name and
+// some letters of later Unicode versions are not name characters.
 func validNCName(s string) bool {
-	for i, r := range s {
-		switch {
-		case r == '_' || unicode.IsLetter(r):
-		case i > 0 && (r == '-' || r == '.' || unicode.IsDigit(r)):
-		default:
-			return false
-		}
+	if s == "" || strings.ContainsAny(s, ":") {
+		return false
 	}
-	return s != ""
+	tok, err := xml.NewDecoder(strings.NewReader("<" + s + "/>")).Token()
+	start, ok := tok.(xml.StartElement)
+	return err == nil && ok && start.Name.Space == "" && start.Name.Local == s
 }
