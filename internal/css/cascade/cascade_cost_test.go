@@ -30,7 +30,7 @@ func TestCascadeCostWithManyLayeredRules(t *testing.T) {
 	if _, err := cascade.ComputeAll(doc, cascade.Options{Environment: csstest.Environment(), Targets: targets.NewCollector()}); err != nil {
 		t.Fatal(err)
 	}
-	if d := time.Since(start); d > 20*time.Second {
+	if d := time.Since(start); !raceEnabled && d > 20*time.Second {
 		t.Errorf("cascading took %v", d)
 	}
 }
