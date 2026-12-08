@@ -1,6 +1,7 @@
 package svg
 
 import (
+	"fmt"
 	"io"
 	"log/slog"
 	"math"
@@ -58,31 +59,40 @@ func checkTree(t *testing.T, root *element) {
 	}
 	walk(root, nil)
 
-	// Each id is found exactly in the ancestors of its elements.
-	ids := map[string]bool{"": true, "missing": true}
+	// Each id is found exactly in the ancestors of its elements. The orders
+	// checked above number the elements in document order, so the
+	// descendants of e are the orders in (e.order, e.last]; prefix counts
+	// of the elements holding an id answer each lookup in constant time,
+	// which keeps the check linear for a bounded number of ids.
+	const maxIDs = 32
+	ids := []string{"", "missing"}
+	seen := map[string]bool{"": true, "missing": true}
 	root.iter(func(e *element) bool {
-		if v, ok := e.get("id"); ok {
-			ids[v] = true
+		if v, ok := e.get("id"); ok && !seen[v] && len(ids) < maxIDs {
+			seen[v] = true
+			ids = append(ids, v)
 		}
 		return true
 	})
-	root.iter(func(e *element) bool {
-		for id := range ids {
-			want := false
-			for _, c := range e.children {
-				c.iter(func(d *element) bool {
-					if v, ok := d.get("id"); ok && v == id {
-						want = true
-					}
-					return !want
-				})
+	for _, id := range ids {
+		prefix := make([]int, order+1)
+		root.iter(func(e *element) bool {
+			if v, ok := e.get("id"); ok && v == id {
+				prefix[e.order+1] = 1
 			}
+			return true
+		})
+		for i := 1; i <= order; i++ {
+			prefix[i] += prefix[i-1]
+		}
+		root.iter(func(e *element) bool {
+			want := prefix[e.last+1]-prefix[e.order+1] > 0
 			if got := e.findID(id); got != want {
 				t.Fatalf("<%s>.findID(%q) = %v, want %v", e.Local, id, got, want)
 			}
-		}
-		return true
-	})
+			return true
+		})
+	}
 }
 
 // FuzzParseTree parses documents as XML trees, then as SVG documents that
@@ -109,6 +119,14 @@ func FuzzParseTree(f *testing.F) {
 	} {
 		f.Add([]byte(seed))
 	}
+	// Deeply nested ids, where checking the id index must stay fast.
+	var nested strings.Builder
+	nested.WriteString(`<svg xmlns="http://www.w3.org/2000/svg">`)
+	for i := range 800 {
+		fmt.Fprintf(&nested, `<g id="i%d">`, i)
+	}
+	nested.WriteString(strings.Repeat("</g>", 800) + "</svg>")
+	f.Add([]byte(nested.String()))
 	f.Fuzz(func(t *testing.T, data []byte) {
 		if len(data) > 1<<16 {
 			return
@@ -204,7 +222,8 @@ func FuzzParseLength(f *testing.F) {
 // FuzzParseNumberList normalizes lists of numbers and points, as found in
 // viewBox, points and preserveAspectRatio attributes. Normalizing is
 // idempotent, splitting points always progresses, and the viewport
-// computed from a viewBox fails with a renderError or is a number.
+// computed from a viewBox fails with a renderError or, for a viewBox of
+// moderate values, is finite.
 func FuzzParseNumberList(f *testing.F) {
 	for _, seed := range []string{
 		"", "0 0 100 100", "0,0,100,100", " -1-2.5.5e-3E+2 ", "1e400 0 1 1", "0 0 0 0", "1 2",
@@ -227,7 +246,7 @@ func FuzzParseNumberList(f *testing.F) {
 			}
 			var next string
 			stopped := false
-			catchRenderError(func() {
+			if catchRenderError(func() {
 				defer func() {
 					if r := recover(); r != nil {
 						if _, ok := r.(pointError); !ok {
@@ -237,7 +256,10 @@ func FuzzParseNumberList(f *testing.F) {
 					}
 				}()
 				_, _, next = point(s, rest, 16)
-			})
+			}) {
+				// An invalid coordinate ends the list, as a render error.
+				break
+			}
 			if stopped {
 				break
 			}
@@ -251,7 +273,22 @@ func FuzzParseNumberList(f *testing.F) {
 		s.tree = node
 		catchRenderError(func() {
 			sx, sy, tx, ty := preserveRatio(s, node, 16, 200, 100, nil)
-			_ = sx + sy + tx + ty
+			// A viewBox of moderate values gives a finite transformation:
+			// zero sizes keep a scale of 1 instead of dividing by zero.
+			box := node.Viewbox()
+			for _, v := range box {
+				if math.IsNaN(v) || math.Abs(v) > 1e100 {
+					return
+				}
+			}
+			if len(box) != 4 || (box[2] != 0 && math.Abs(box[2]) < 1e-100) || (box[3] != 0 && math.Abs(box[3]) < 1e-100) {
+				return
+			}
+			for _, v := range []float64{sx, sy, tx, ty} {
+				if math.IsNaN(v) || math.IsInf(v, 0) {
+					t.Fatalf("viewBox %q with %q gives %v %v %v %v", list, aspectRatio, sx, sy, tx, ty)
+				}
+			}
 		})
 	})
 }
