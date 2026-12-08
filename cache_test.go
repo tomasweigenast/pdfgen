@@ -6,6 +6,7 @@ import (
 	"image"
 	"image/png"
 	"io"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -225,9 +226,11 @@ func cacheHeapAfterRender(t *testing.T, dir string, count, size int, opts pdfgen
 	for i := range count {
 		path := filepath.Join(dir, fmt.Sprintf("%d.png", i))
 		if _, err := os.Stat(path); err != nil {
+			// Random pixels, which the image store cannot compress.
+			rnd := rand.New(rand.NewPCG(uint64(i), 1))
 			img := image.NewRGBA(image.Rect(0, 0, size, size))
 			for j := range img.Pix {
-				img.Pix[j] = byte(j*7 + j/size*13 + i)
+				img.Pix[j] = byte(rnd.Uint32())
 				if j%4 == 3 {
 					img.Pix[j] = 255
 				}
