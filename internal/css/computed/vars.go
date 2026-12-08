@@ -1,6 +1,8 @@
 package computed
 
 import (
+	"errors"
+
 	"github.com/tomasweigenast/pdfgen/internal/css/syntax"
 	tk "github.com/tomasweigenast/pdfgen/internal/css/tokens"
 )
@@ -12,8 +14,8 @@ const maxVarDepth = 64
 // resolveVar substitutes the var() references in token (CSS Variables 1
 // §3). The boolean is false when token holds no reference. A var() whose
 // custom property is not set and that has no fallback becomes nothing.
-func (s *Style) resolveVar(token syntax.Node, depth int) ([]syntax.Node, bool) {
-	if !tk.CheckVar(token) || depth > maxVarDepth {
+func (s *Style) resolveVar(token syntax.Node, depth int, budget *varBudget) ([]syntax.Node, bool) {
+	if !tk.CheckVar(token) || depth > maxVarDepth || budget.spent {
 		return nil, false
 	}
 
@@ -29,7 +31,7 @@ func (s *Style) resolveVar(token syntax.Node, depth int) ([]syntax.Node, bool) {
 		for _, item := range items {
 			switch item.(type) {
 			case *syntax.FunctionBlock, *syntax.ParenthesesBlock:
-				if resolved, ok := s.resolveVar(item, depth+1); ok {
+				if resolved, ok := s.resolveVar(item, depth+1, budget); ok {
 					substituted = append(substituted, resolved...)
 					continue
 				}
@@ -43,7 +45,7 @@ func (s *Style) resolveVar(token syntax.Node, depth int) ([]syntax.Node, bool) {
 		} else {
 			rebuilt = syntax.NewParenthesesBlock(line, column, substituted)
 		}
-		if resolved, ok := s.resolveVar(rebuilt, depth+1); ok && len(resolved) > 0 {
+		if resolved, ok := s.resolveVar(rebuilt, depth+1, budget); ok && len(resolved) > 0 {
 			return resolved, true
 		}
 		return []syntax.Node{rebuilt}, true
@@ -58,6 +60,7 @@ func (s *Style) resolveVar(token syntax.Node, depth int) ([]syntax.Node, bool) {
 		name = ident.Value
 	}
 	if value := s.Custom(name); len(value) > 0 {
+		budget.take(len(value))
 		return value, true
 	}
 	if len(arguments) < 2 {
@@ -65,11 +68,34 @@ func (s *Style) resolveVar(token syntax.Node, depth int) ([]syntax.Node, bool) {
 	}
 	fallback := []syntax.Node{}
 	for _, t := range arguments[1] {
-		if resolved, ok := s.resolveVar(t, depth+1); ok {
+		if resolved, ok := s.resolveVar(t, depth+1, budget); ok {
 			fallback = append(fallback, resolved...)
 		} else {
 			fallback = append(fallback, t)
 		}
 	}
 	return fallback, true
+}
+
+// maxVarTokens bounds the tokens a value has once its var() references are
+// substituted. Every reference can multiply the size of the value, so a few
+// hundred bytes of nested custom properties expand to billions of tokens;
+// CSS Variables 1 §3.2 lets a user agent treat a value over its limit as
+// invalid at computed-value time.
+const maxVarTokens = 1 << 16
+
+var errVarTooLong = errors.New("var() substitution is too long")
+
+// varBudget counts the tokens substitution has produced for one value.
+type varBudget struct {
+	left  int
+	spent bool
+}
+
+// take uses n tokens of the budget and marks it spent when they do not fit.
+func (b *varBudget) take(n int) {
+	b.left -= n
+	if b.left < 0 {
+		b.spent = true
+	}
 }
