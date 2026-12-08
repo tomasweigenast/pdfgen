@@ -173,7 +173,7 @@ func convert(cfg *config, stdin io.Reader, stdout io.Writer) error {
 		return err
 	}
 	if cfg.output != "-" {
-		return rendered.WriteFile(cfg.output, opts)
+		return writeOutput(cfg.output, func(w io.Writer) error { return rendered.WritePDF(w, opts) })
 	}
 	// A failure must not leave a truncated file on the pipe.
 	var buf bytes.Buffer
