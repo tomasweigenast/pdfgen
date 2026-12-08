@@ -6,12 +6,28 @@ import (
 	"slices"
 
 	"github.com/tomasweigenast/pdfgen/internal/boxes"
+	"github.com/tomasweigenast/pdfgen/internal/logging"
 	"github.com/tomasweigenast/pdfgen/internal/units"
 )
+
+// maxFootnoteNesting is the number of footnotes called from one another
+// that are laid out. The footnotes that a footnote calls are laid out while
+// its area is, and each level keeps a copy of the area: the time and the
+// memory grow as the square of the depth, and 500 levels of 50 bytes, the
+// depth that the HTML parser allows, took more than 4 GB. Footnotes nested
+// deeper are left out.
+const maxFootnoteNesting = 16
 
 // layoutFootnote places a footnote in the footnote area of the current page
 // and reports whether the area overflows.
 func (ctx *Context) layoutFootnote(footnote boxes.Box) bool {
+	if ctx.footnoteNesting >= maxFootnoteNesting {
+		if i := slices.Index(ctx.Footnotes, footnote); i >= 0 {
+			ctx.Footnotes = slices.Delete(ctx.Footnotes, i, i+1)
+			logging.Warnf(ctx.logger(), "Footnote nested more than %d levels deep ignored", maxFootnoteNesting)
+		}
+		return false
+	}
 	if i := slices.Index(ctx.Footnotes, footnote); i >= 0 {
 		ctx.Footnotes = slices.Delete(ctx.Footnotes, i, i+1)
 	}
@@ -83,10 +99,12 @@ func (ctx *Context) updateFootnoteArea() bool {
 	}
 
 	copied := boxes.CreateAnonymousBoxes(area.DeepCopy())
+	ctx.footnoteNesting++
 	laid := blockLevelLayout(ctx, copied, area.Page, blockOptions{
 		BottomSpace: math.Inf(-1),
 		PageIsEmpty: true,
 	}).Box
+	ctx.footnoteNesting--
 	if laid == nil {
 		return false
 	}

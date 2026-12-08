@@ -6,6 +6,8 @@ import (
 	"slices"
 
 	"github.com/tomasweigenast/pdfgen/internal/boxes"
+	"github.com/tomasweigenast/pdfgen/internal/css/props"
+	"github.com/tomasweigenast/pdfgen/internal/logging"
 	"github.com/tomasweigenast/pdfgen/internal/units"
 )
 
@@ -19,6 +21,13 @@ func isMultiColumn(b *boxes.BoxFields) bool {
 // fits, the container is laid out again with its bottom margin, padding and
 // border removed from the available space.
 func multiColumnBoxLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) BlockResult {
+	if ctx.columnNesting >= maxColumnNesting {
+		logging.Warnf(ctx.logger(), "Multi-column layout nested more than %d levels deep ignored", maxColumnNesting)
+		return singleColumnLayout(ctx, box, containing, opts)
+	}
+	ctx.columnNesting++
+	defer func() { ctx.columnNesting-- }()
+
 	opts = opts.withDefaults()
 	result := columnsLayout(ctx, box, containing, opts)
 	if result.ResumeAt != nil || result.Box == nil {
@@ -31,6 +40,105 @@ func multiColumnBoxLayout(ctx *Context, box, containing boxes.Box, opts blockOpt
 		result = columnsLayout(ctx, box, containing, opts)
 	}
 	return result
+}
+
+// maxColumnNesting is the number of multi-column containers, one inside the
+// other, that are laid out in columns. Each container lays out its content
+// several times to find the height of its columns, once at the full height,
+// then for each balancing pass and once more for the result, so that the
+// time grows exponentially with the depth: 8 levels of 1 kB took more than
+// 4 GB, and each level made 100 kB of text 5 times slower. Deeper containers
+// are laid out as blocks.
+const maxColumnNesting = 2
+
+// singleColumnLayout lays out a multi-column container as the block box it
+// would be without columns.
+func singleColumnLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) BlockResult {
+	return blockBoxLayout(ctx, styledCopy(box, map[props.PropID]props.Value{
+		props.PropColumnWidth: props.Length{Keyword: "auto"},
+		props.PropColumnCount: props.IntOrKeyword{Keyword: "auto"},
+	}), containing, opts)
+}
+
+// maxLinearBalancingPasses is the number of passes that balancing columns
+// makes higher by the lost space, or by 1px, before it searches the height
+// with balanceSearch. Each pass lays out the content of the columns again,
+// and content that loses no measurable space, such as a block kept with a
+// tall one by break-before: avoid, grows the columns 1px per pass up to the
+// page height: hours for a tall page.
+const maxLinearBalancingPasses = 256
+
+// maxSearchBalancingPasses is the number of passes balanceSearch makes at
+// most. Doubling steps reach 2^40px, far beyond any page, in 40 passes; the
+// rest goes to the bisection.
+const maxSearchBalancingPasses = 64
+
+// balanceSearch looks for the lowest height at which the balanced columns
+// hold their content once the linear growth has made too many passes: the
+// step doubles until the content fits, then a bisection narrows the height
+// down to 1px above the last height that did not fit. When the content fits
+// in more columns as they get higher, that is the height the 1px growth
+// would reach.
+type balanceSearch struct {
+	low, high float64 // low does not fit, high fits when found is set
+	step      float64
+	found     bool
+	passes    int
+}
+
+// next records whether the content fits at height and returns the next
+// height to try. done tells that height is the result; overflow that the
+// content did not fit below maxHeight, which then is the height.
+func (s *balanceSearch) next(height float64, fits bool, maxHeight float64) (next float64, done, overflow bool) {
+	s.passes++
+	if fits {
+		s.high, s.found = height, true
+	} else {
+		s.low = height
+	}
+	if s.passes >= maxSearchBalancingPasses {
+		if s.found {
+			return s.high, true, false
+		}
+		return maxHeight, true, true
+	}
+	if !s.found {
+		if s.low >= maxHeight {
+			return maxHeight, true, true
+		}
+		s.step *= 2
+		return min(s.low+s.step, maxHeight), false, false
+	}
+	gap := s.high - s.low
+	if gap <= 1 {
+		return s.high, true, false
+	}
+	middle := s.low + max(1, math.Floor(gap/2))
+	if middle >= s.high {
+		return s.high, true, false
+	}
+	return middle, false, false
+}
+
+// maxColumnsThatFit bounds the number of columns of a given width that
+// fit in a container. More columns than this are narrower than any device
+// pixel; the bound keeps the conversion to int defined.
+const maxColumnsThatFit = math.MaxInt32
+
+// columnsThatFit returns how many columns of a given width, separated by
+// gap, fit in a container, at least 1 (CSS Multi-column Layout 1 §3.4:
+// N = max(1, floor((U + column-gap) / (column-width + column-gap)))). A
+// column width and gap of 0 give an infinite number of columns, or NaN for
+// an empty container, whose conversion to int depends on the platform.
+func columnsThatFit(available, gap, columnWidth float64) int {
+	n := math.Floor((available + gap) / (columnWidth + gap))
+	switch {
+	case math.IsNaN(n) || n < 1:
+		return 1
+	case n > maxColumnsThatFit:
+		return maxColumnsThatFit
+	}
+	return int(n)
 }
 
 // columnGroup is a run of children of a multi-column container: either the
@@ -97,10 +205,10 @@ func columnsLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) B
 		count = columnCount.N
 		width = max(0, b.Width.V-float64(count-1)*gap) / float64(count)
 	case !columnWidth.IsAuto() && columnCount.Keyword == "auto":
-		count = max(1, int(math.Floor((b.Width.V+gap)/(columnWidth.Dimension.Value+gap))))
+		count = columnsThatFit(b.Width.V, gap, columnWidth.Dimension.Value)
 		width = (b.Width.V+gap)/float64(count) - gap
 	default:
-		count = max(1, min(columnCount.N, int(math.Floor((b.Width.V+gap)/(columnWidth.Dimension.Value+gap)))))
+		count = min(columnCount.N, columnsThatFit(b.Width.V, gap, columnWidth.Dimension.Value))
 		width = (b.Width.V+gap)/float64(count) - gap
 	}
 
@@ -213,6 +321,7 @@ func columnsLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) B
 		originalPageIsEmpty := pageIsEmpty
 		pageIsEmpty = false
 		stopRendering, balancing := false, false
+		passes, search := 0, balanceSearch{step: 1}
 		if skipStack != nil {
 			skipStack = ResumeAt{0: skipStack}
 		}
@@ -310,6 +419,19 @@ func columnsLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) B
 			}
 
 			if balancing {
+				passes++
+				if passes > maxLinearBalancingPasses {
+					// Too many passes: search the height instead.
+					next, done, overflow := search.next(height, columnSkipStack == nil, maxHeight)
+					height = next
+					if overflow {
+						stopRendering = true
+					}
+					if done {
+						break
+					}
+					continue
+				}
 				if columnSkipStack == nil {
 					// The whole content is rendered.
 					break
@@ -319,6 +441,7 @@ func columnsLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) B
 				if math.IsInf(lostSpace, 1) {
 					addHeight = 1
 				}
+				search.low = height
 				height += addHeight
 				if height > maxHeight {
 					// The maximum height is reached.

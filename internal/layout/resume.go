@@ -109,4 +109,10 @@ type PageMaker struct {
 	RightPage bool
 	State     PageState
 	Remake    RemakeState
+
+	// What the page before passes on to this one: the footnotes it had no
+	// room for and the out-of-flow boxes broken at its end. When that page
+	// is kept as it is, they are restored for this one.
+	reportedFootnotes []boxes.Box
+	brokenOutOfFlow   []brokenOutOfFlow
 }
