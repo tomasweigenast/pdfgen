@@ -513,10 +513,18 @@ func (t *gridTracks) finish() {
 	}
 }
 
-// prependTrack adds an implicit track before the first line.
-func (t *gridTracks) prependTrack(size props.TrackSize) {
-	t.sizes = append([]props.TrackSize{size}, t.sizes...)
-	t.lines = append([][]string{nil}, t.lines...)
+// prependTracks adds n implicit tracks before the first line. The first track
+// that cycle gives is the closest to the explicit grid.
+func (t *gridTracks) prependTracks(n int, cycle *trackCycle) {
+	if n <= 0 {
+		return
+	}
+	sizes := make([]props.TrackSize, n, n+len(t.sizes))
+	for i := n - 1; i >= 0; i-- {
+		sizes[i] = cycle.take()
+	}
+	t.sizes = append(sizes, t.sizes...)
+	t.lines = append(make([][]string, n, n+len(t.lines)), t.lines...)
 }
 
 // appendTrack adds an implicit track after the last line.
@@ -1523,15 +1531,11 @@ place:
 		placed.clip(implicitX1, implicitX2, implicitY1, implicitY2)
 		logging.Warnf(style.Logger(), "The grid has more than %d tracks; the items past them are cut", maxGridTracks)
 	}
-	for range -implicitX1 {
-		columns.prependTrack(autoColumnsBack.take())
-	}
+	columns.prependTracks(-implicitX1, &autoColumnsBack)
 	for range implicitX2 - areasColumns {
 		columns.appendTrack(autoColumns.take())
 	}
-	for range -implicitY1 {
-		rows.prependTrack(autoRowsBack.take())
-	}
+	rows.prependTracks(-implicitY1, &autoRowsBack)
 	for range implicitY2 - len(areas) {
 		rows.appendTrack(autoRows.take())
 	}
