@@ -2,6 +2,7 @@ package linebreak
 
 import (
 	"math"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -218,15 +219,12 @@ func splitFirstLine(ctx *Context, text string, style *Style, maxWidth *float64, 
 	const softHyphen = "\u00ad"
 	hyphenChar := style.HyphenateCharacter
 
-	manual := hyphens != "none" && strings.Contains(firstLineText+secondLineText, softHyphen)
+	manual := hyphens != "none" && (strings.Contains(firstLineText, softHyphen) || strings.Contains(secondLineText, softHyphen))
 	auto := false
 	nextTextIndex := 0
 	if hyphens == "auto" && lang != "" {
 		// Hyphenate words before the next break opportunity.
-		nextText := []rune(secondLineText)
-		if bp := nextBreakPointInText(nextText, lang); bp > 0 {
-			nextText = nextText[:bp]
-		}
+		nextText := textBeforeBreak(secondLineText, lang)
 		for len(nextText) > 0 {
 			start, end, ok := nextWordBoundaries(nextText, lang)
 			if !ok {
@@ -259,15 +257,10 @@ func splitFirstLine(ctx *Context, text string, style *Style, maxWidth *float64, 
 			// The line was broken at a soft hyphen.
 			firstLineText, secondLineText = "", firstLineText
 		}
-		runes := []rune(secondLineText)
-		for i := len(runes) - 1; i >= 0; i-- {
-			if runes[i] == '\u00ad' {
-				attempts = append(attempts, string(runes[:i+1]))
-			}
-		}
+		attempts = softHyphenAttempts(secondLineText)
 	case auto:
 		if dict := ctx.hyphenator(lang, limits.Before, limits.After); dict != nil {
-			previous := string([]rune(secondLineText)[:nextTextIndex])
+			previous := secondLineText[:byteOffset(secondLineText, nextTextIndex)]
 			for _, s := range dict.Iterate(nextWord) {
 				attempts = append(attempts, previous+s.Head)
 			}
@@ -342,6 +335,60 @@ func attrsRange(attrs []logAttr, start, end int) []logAttr {
 		return nil
 	}
 	return attrs[start:end]
+}
+
+// maxSoftHyphenAttempts is the number of soft hyphens, the nearest ones,
+// at which the text after a line is tried to be hyphenated. Each attempt
+// lays out the text up to its soft hyphen, and on very narrow lines that
+// text is the rest of the paragraph: trying all of them took a time cubic
+// in the length of a paragraph with a soft hyphen in each word.
+const maxSoftHyphenAttempts = 8
+
+// softHyphenAttempts returns the beginnings of text that end with one of its
+// first maxSoftHyphenAttempts soft hyphens, the longest first.
+func softHyphenAttempts(text string) []string {
+	const softHyphen = "\u00ad"
+	var attempts []string
+	for i := 0; len(attempts) < maxSoftHyphenAttempts; {
+		j := strings.Index(text[i:], softHyphen)
+		if j < 0 {
+			break
+		}
+		i += j + len(softHyphen)
+		attempts = append(attempts, text[:i])
+	}
+	slices.Reverse(attempts)
+	return attempts
+}
+
+// breakWindow is the number of characters of text that textBeforeBreak
+// reads first.
+const breakWindow = 64
+
+// textBeforeBreak returns the characters of text before its first break
+// opportunity after the first character, or all of them when there is
+// none. The text is the rest of a paragraph, split once for each of its
+// lines: it is read in a window that doubles until the break is found in
+// its first half, as a break opportunity only depends on the few characters
+// that follow it.
+func textBeforeBreak(text, lang string) []rune {
+	for window := breakWindow; ; window *= 2 {
+		end := byteOffset(text, window)
+		runes := []rune(text[:end])
+		bp := nextBreakPointInText(runes, lang)
+		if end == len(text) {
+			if bp > 0 {
+				return runes[:bp]
+			}
+			return runes
+		}
+		if bp >= 0 && 2*bp <= len(runes) {
+			if bp > 0 {
+				return runes[:bp]
+			}
+			return []rune(text)
+		}
+	}
 }
 
 // runeAt returns the character at index i of text, the last character for
