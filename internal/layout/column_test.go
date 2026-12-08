@@ -539,6 +539,7 @@ func TestColumnsMultipageSpan(t *testing.T) {
 }
 
 func TestColumnsMultipageSpanNested(t *testing.T) {
+	noLogs(t)
 	pages := paginate(t, `
       <style>
         div { columns: 2; column-gap: 1px }
