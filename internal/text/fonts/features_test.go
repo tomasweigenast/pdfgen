@@ -1,6 +1,7 @@
 package fonts
 
 import (
+	"math"
 	"reflect"
 	"testing"
 
@@ -119,5 +120,22 @@ func TestLanguage(t *testing.T) {
 				t.Errorf("Language = %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// TestFeaturesSaturateHugeValues checks that feature values beyond the
+// 32-bit range of OpenType feature values saturate instead of wrapping or
+// depending on how the platform converts out-of-range floats.
+func TestFeaturesSaturateHugeValues(t *testing.T) {
+	for _, v := range []float64{5e9, 1e20, 1e300} {
+		got := Features(FeatureStyle{Settings: settings(props.FontSetting{Tag: "salt", Value: v})})
+		want := []Feature{{"kern", 1}, {"salt", math.MaxUint32}}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("value %g: got %v, want %v", v, got, want)
+		}
+		hb := HBFeatures(got)
+		if hb[1].Value != math.MaxUint32 {
+			t.Errorf("value %g: HarfBuzz value %d, want %d", v, hb[1].Value, uint32(math.MaxUint32))
+		}
 	}
 }
