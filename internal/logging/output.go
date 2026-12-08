@@ -2,10 +2,12 @@ package logging
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"strings"
 	"sync"
+	"unicode/utf8"
 )
 
 // Silent is a level above every entry the pipeline writes.
@@ -72,9 +74,50 @@ func (h *lineHandler) Handle(_ context.Context, r slog.Record) error {
 		write(a)
 	}
 	r.Attrs(write)
-	b.WriteByte('\n')
-	h.out.write(b.String())
+	h.out.write(escapeControls(b.String()) + "\n")
 	return nil
+}
+
+// escapeControls replaces the characters that would end the line or act on
+// the terminal that shows it with \x and \u escapes: the line breaks and
+// control characters, including the escape sequences of terminals, and the
+// Unicode line and paragraph separators. Messages quote what the document
+// holds, which an attacker may choose. Tabs stay.
+func escapeControls(s string) string {
+	clean := true
+	for i := 0; i < len(s); {
+		r, n := utf8.DecodeRuneInString(s[i:])
+		if mustEscape(r, n) {
+			clean = false
+			break
+		}
+		i += n
+	}
+	if clean {
+		return s
+	}
+	var b strings.Builder
+	for i := 0; i < len(s); {
+		r, n := utf8.DecodeRuneInString(s[i:])
+		switch {
+		case r == utf8.RuneError && n == 1:
+			// A byte that is not UTF-8 may act as a control character on
+			// terminals that read 8-bit controls.
+			fmt.Fprintf(&b, `\x%02x`, s[i])
+		case !mustEscape(r, n):
+			b.WriteString(s[i : i+n])
+		case r < 0x100:
+			fmt.Fprintf(&b, `\x%02x`, r)
+		default:
+			fmt.Fprintf(&b, `\u%04x`, r)
+		}
+		i += n
+	}
+	return b.String()
+}
+
+func mustEscape(r rune, n int) bool {
+	return r == utf8.RuneError && n == 1 || r < 0x20 && r != '\t' || r >= 0x7f && r < 0xa0 || r == 0x2028 || r == 0x2029
 }
 
 func (h *lineHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
