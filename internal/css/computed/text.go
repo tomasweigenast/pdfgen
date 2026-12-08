@@ -97,7 +97,8 @@ const (
 	// maxTabSpaces is the largest tab-size, in characters, that is kept.
 	// Text layout sets a string of that many spaces to measure a tab stop,
 	// so a tab-size of billions took gigabytes.
-	maxTabSpaces = 1 << 12
+	// It matches the bound validation applies, so both layers agree.
+	maxTabSpaces = 1000
 	// maxTabLength is the largest tab-size, in px, that is kept: far past
 	// any page, and small enough to convert to layout units.
 	maxTabLength = 1 << 20
