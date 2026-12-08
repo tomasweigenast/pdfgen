@@ -1,6 +1,8 @@
 package draw
 
 import (
+	"math"
+
 	"github.com/tomasweigenast/pdfgen/internal/css/props"
 	"github.com/tomasweigenast/pdfgen/internal/css/syntax"
 	"github.com/tomasweigenast/pdfgen/internal/pdf/stream"
@@ -16,6 +18,16 @@ func drawLine(s *stream.Stream, x1, y1, x2, y2, thickness float64, style props.K
 	vertical := x1 == x2
 	if !vertical && y1 != y2 {
 		return
+	}
+	// A negative width, or dashes without a length, are invalid in a PDF
+	// (ISO 32000-2 §8.4.3.2 and §8.4.3.6). A line of width zero is the
+	// thinnest the reader can draw, but one of dashes of zero has no dashes.
+	if !(thickness >= 0) || !finite(x1, y1, x2, y2, thickness) || thickness == 0 && (style == "dashed" || style == "dotted") {
+		return
+	}
+	// Too many dashes are as slow to draw as paths: draw the line solid.
+	if (style == "dashed" || style == "dotted") && !dashesFit(style, thickness, math.Abs(x2-x1)+math.Abs(y2-y1)) {
+		style = "solid"
 	}
 	// shifted draws the segment moved by d across its direction.
 	shifted := func(d float64) {
@@ -67,25 +79,40 @@ func drawLine(s *stream.Stream, x1, y1, x2, y2, thickness float64, style props.K
 	s.Stroke()
 }
 
+// maxWaveCurves is the most curves of a wave decoration. A wave advances by
+// its thickness, so a thin one along a long line would take as many curves as
+// the line is long over the thickness. Past the bound the curves get longer,
+// which is not visible at such thicknesses.
+const maxWaveCurves = 1 << 12
+
 // drawWave builds the path of a wave of the given thickness along y, clipped
 // to its own height, from x1 to x2.
 func drawWave(s *stream.Stream, x1, y, x2, thickness, offset float64) {
 	radius := 0.75 * thickness
-	// A wave without thickness would never advance.
-	if !(radius > 0) {
+	x := x1 - offset
+	// A wave without thickness would never advance, and one that has no end
+	// would never finish.
+	if !(radius > 0) || !finite(radius, x, x2, y) {
 		return
+	}
+	period := 2 * radius
+	if (x2-x)/period > maxWaveCurves {
+		period = (x2 - x) / maxWaveCurves
 	}
 	s.Rectangle(x1, y-2*radius, x2-x1, 4*radius)
 	s.Clip(false)
 	s.EndPath()
 
 	up := 1.0
-	x := x1 - offset
 	s.MoveTo(x, y)
 	s.SetLineWidth(thickness)
-	for x < x2 {
-		s.CurveTo(x+radius/2, y+up*radius, x+3*radius/2, y+up*radius, x+2*radius, y)
-		x += 2 * radius
+	// Count the curves instead of advancing x until it reaches x2: far from
+	// the origin x+period can equal x, which would never end.
+	n := int(math.Min(math.Ceil((x2-x)/period), maxWaveCurves))
+	start := x
+	for i := 0; i < n; i++ {
+		x = start + float64(i)*period
+		s.CurveTo(x+period/4, y+up*radius, x+3*period/4, y+up*radius, x+period, y)
 		up = -up
 	}
 }

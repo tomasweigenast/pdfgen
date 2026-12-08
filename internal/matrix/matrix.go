@@ -1,5 +1,7 @@
 package matrix
 
+import "math"
+
 // Matrix is a 3×3 transformation matrix acting on row vectors, so that a
 // point transforms as [x y 1] · M and chained transforms multiply left to
 // right (ISO 32000-1 §8.3.4).
@@ -37,13 +39,16 @@ func (m Matrix) Determinant() float64 {
 		m[2][0]*(m[0][1]*m[1][2]-m[0][2]*m[1][1])
 }
 
-// Invert returns the inverse of m. The boolean is false when m is singular.
+// Invert returns the inverse of m. The boolean is false when m is singular, and
+// when the determinant is not a number or overflows, or the inverse has
+// coefficients that are not finite: such a matrix has no inverse that a
+// drawing can use.
 func (m Matrix) Invert() (Matrix, bool) {
 	d := m.Determinant()
-	if d == 0 {
+	if d == 0 || math.IsNaN(d) || math.IsInf(d, 0) {
 		return Matrix{}, false
 	}
-	return Matrix{
+	inv := Matrix{
 		{
 			(m[1][1]*m[2][2] - m[1][2]*m[2][1]) / d,
 			(m[0][1]*m[2][2] - m[0][2]*m[2][1]) / -d,
@@ -59,7 +64,15 @@ func (m Matrix) Invert() (Matrix, bool) {
 			(m[0][0]*m[2][1] - m[0][1]*m[2][0]) / -d,
 			(m[0][0]*m[1][1] - m[0][1]*m[1][0]) / d,
 		},
-	}, true
+	}
+	for _, row := range inv {
+		for _, v := range row {
+			if math.IsNaN(v) || math.IsInf(v, 0) {
+				return Matrix{}, false
+			}
+		}
+	}
+	return inv, true
 }
 
 // TransformPoint applies m to the point (x, y).

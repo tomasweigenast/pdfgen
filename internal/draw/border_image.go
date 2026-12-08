@@ -240,12 +240,59 @@ type imageRegion struct {
 	scaleX, scaleY   float64
 }
 
+// maxBorderImageTiles is the most copies of a slice that a region of a border
+// image paints. A region is as many tiles as its length over the size of the
+// slice, so a tile that is small next to its region repeats without bound.
+// Past the bound the slice is stretched over the region instead, which tiles
+// that small look like. Regions of a page need far fewer.
+const maxBorderImageTiles = 8192
+
+// tiling is how a region fills one axis: n copies of the slice, scaled by
+// scale and spaced extra apart.
+type tiling struct {
+	n            float64
+	scale, extra float64
+}
+
+// stretched is the tiling of a single copy of the slice over length.
+func stretched(length, slice float64) tiling {
+	return tiling{n: 1, scale: length / slice}
+}
+
+// tile fills length with copies of a slice of the given size according to
+// repeat, starting from scale (CSS Backgrounds 3 §6.5). A slice that is tiny
+// next to the length would give more than maxBorderImageTiles copies, or
+// counts that are not numbers: those are stretched instead.
+func tile(repeat props.Keyword, length, slice, scale float64) tiling {
+	var t tiling
+	switch repeat {
+	case "repeat":
+		t = tiling{n: math.Ceil(length / slice / scale), scale: scale}
+	case "space":
+		n := math.Floor(length / slice / scale)
+		// There is one more space than repeats: one before the first
+		// and one after the last.
+		t = tiling{n: n, scale: scale, extra: (length/scale - n*slice) / (n + 1)}
+	case "round":
+		n := math.Max(1, math.RoundToEven(length/slice/scale))
+		t = tiling{n: n, scale: length / (n * slice)}
+	default:
+		return stretched(length, slice)
+	}
+	if !(t.n <= maxBorderImageTiles) || !finite(t.scale, t.extra) {
+		return stretched(length, slice)
+	}
+	return t
+}
+
 // draw paints the region and returns the scale applied to the slice on each
 // axis, zero when nothing was painted.
 func (r imageRegion) draw(s *stream.Stream) (scaleX, scaleY float64) {
 	scaleX, scaleY = r.scaleX, r.scaleY
-	var nX, nY int
-	var extraDX, extraDY float64
+	if !finite(r.x, r.y, r.w, r.h, r.sliceX, r.sliceY, r.sliceW, r.sliceH, r.intrinsicW, r.intrinsicH, scaleX, scaleY) {
+		return 0, 0
+	}
+	var tx, ty tiling
 
 	if r.intrinsicW == 0 || r.w == 0 || r.sliceW == 0 {
 		scaleX = 0
@@ -256,21 +303,8 @@ func (r imageRegion) draw(s *stream.Stream) (scaleX, scaleY float64) {
 				scaleX = r.h / r.sliceH
 			}
 		}
-		switch r.repeatX {
-		case "repeat":
-			nX = int(math.Ceil(r.w / r.sliceW / scaleX))
-		case "space":
-			nX = int(math.Floor(r.w / r.sliceW / scaleX))
-			// There is one more space than repeats: one before the first
-			// and one after the last.
-			extraDX = (r.w/scaleX - float64(nX)*r.sliceW) / float64(nX+1)
-		case "round":
-			nX = max(1, int(math.RoundToEven(r.w/r.sliceW/scaleX)))
-			scaleX = r.w / (float64(nX) * r.sliceW)
-		default:
-			nX = 1
-			scaleX = r.w / r.sliceW
-		}
+		tx = tile(r.repeatX, r.w, r.sliceW, scaleX)
+		scaleX = tx.scale
 	}
 
 	if r.intrinsicH == 0 || r.h == 0 || r.sliceH == 0 {
@@ -282,24 +316,30 @@ func (r imageRegion) draw(s *stream.Stream) (scaleX, scaleY float64) {
 				scaleY = r.w / r.sliceW
 			}
 		}
-		switch r.repeatY {
-		case "repeat":
-			nY = int(math.Ceil(r.h / r.sliceH / scaleY))
-		case "space":
-			nY = int(math.Floor(r.h / r.sliceH / scaleY))
-			extraDY = (r.h/scaleY - float64(nY)*r.sliceH) / float64(nY+1)
-		case "round":
-			nY = max(1, int(math.RoundToEven(r.h/r.sliceH/scaleY)))
-			scaleY = r.h / (float64(nY) * r.sliceH)
-		default:
-			nY = 1
-			scaleY = r.h / r.sliceH
-		}
+		ty = tile(r.repeatY, r.h, r.sliceH, scaleY)
+		scaleY = ty.scale
 	}
 
+	if !finite(scaleX, scaleY) {
+		return 0, 0
+	}
 	if scaleX == 0 || scaleY == 0 {
 		return scaleX, scaleY
 	}
+
+	// A region that tiles both axes is bounded as a whole: the axis with
+	// more tiles is stretched.
+	if tx.n*ty.n > maxBorderImageTiles {
+		if tx.n >= ty.n {
+			tx = stretched(r.w, r.sliceW)
+			scaleX = tx.scale
+		} else {
+			ty = stretched(r.h, r.sliceH)
+			scaleY = ty.scale
+		}
+	}
+	nX, nY := int(tx.n), int(ty.n)
+	extraDX, extraDY := tx.extra, ty.extra
 
 	offsetX := r.intrinsicW * scaleX * r.sliceX / r.intrinsicW
 	offsetY := r.intrinsicH * scaleY * r.sliceY / r.intrinsicH

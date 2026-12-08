@@ -73,7 +73,9 @@ func clipBorderSegment(s *stream.Stream, style props.Keyword, side string, borde
 		s.LineTo(mainOffset+px2, bby+bbh+py2)
 	}
 
-	if style == "dotted" || style == "dashed" {
+	// A side with more dashes than maxBorderDashes is left solid: they would
+	// be smaller than anything a viewer shows.
+	if (style == "dotted" || style == "dashed") && dashesFit(style, width, length) {
 		s.Clip(true)
 		s.EndPath()
 		d := dashedSegment{
@@ -94,6 +96,25 @@ func clipBorderSegment(s *stream.Stream, style props.Keyword, side string, borde
 	}
 	s.Clip(true)
 	s.EndPath()
+}
+
+// maxBorderDashes is the most dots or dashes that a side of a dotted or dashed
+// border is cut into. Past it the side is drawn solid, which is what the dashes
+// of such a side add up to. A side of a page-sized box needs less than a
+// thousand of them: this bound only meets sub-pixel widths and boxes that are
+// many pages long.
+const maxBorderDashes = 8192
+
+// dashesFit reports whether a dotted or dashed side of the given width and
+// length has no more than maxBorderDashes dots or dashes. Dots are as wide as
+// the border and dashes three times as wide, and a space follows each of them.
+func dashesFit(style props.Keyword, width, length float64) bool {
+	dash := width
+	if style == "dashed" {
+		dash = 3 * width
+	}
+	// The negation also rejects a NaN.
+	return length/(2*dash) <= maxBorderDashes
 }
 
 // transitionPoint returns the point where the borders of two adjacent sides

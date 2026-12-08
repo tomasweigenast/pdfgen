@@ -70,10 +70,12 @@ func drawBorder(s *stream.Stream, box boxes.Box) {
 
 	// Uniform dotted and dashed borders without rounded corners are one
 	// stroked line per side with a dash array, instead of a clip and a path
-	// per dash.
+	// per dash. A dash array with too many dashes is as slow in a viewer as
+	// the paths would be here, so those sides are drawn solid below.
 	border := box.RoundedBorderBox()
 	oneWidth := widths[1] == widths[0] && widths[2] == widths[0] && widths[3] == widths[0]
-	if sameStyle && (styles[0] == "dotted" || styles[0] == "dashed") && singleColor && fourSides && oneWidth && !hasCornerRadius(border) {
+	if sameStyle && (styles[0] == "dotted" || styles[0] == "dashed") && singleColor && fourSides && oneWidth && !hasCornerRadius(border) &&
+		dashesFit(styles[0], widths[0], border.Width) && dashesFit(styles[0], widths[0], border.Height) {
 		s.Artifact(func() {
 			s.PushState()
 			drawDottedDashedBorder(s, border.Rect, styles[0], widths[0], colors[0])
