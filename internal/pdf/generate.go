@@ -127,16 +127,21 @@ func Generate(doc *Document, w io.Writer, opts Options) error {
 	xmp := append(slices.Clone(opts.XMP), files...)
 
 	file := writer.New()
-	fcs := doc.fontConfigurations()
-	unlock := textfonts.LockAll(fcs)
-	for _, fc := range fcs {
-		fc.SetLogger(opts.Logger)
-	}
-	err = paintDocument(file, doc, scale, compress, opts, variant, xmp)
-	for _, fc := range fcs {
-		fc.SetLogger(nil)
-	}
-	unlock()
+	// The font configurations are released even if drawing panics, so that a
+	// caller that recovers can write the next document.
+	err = func() error {
+		fcs := doc.fontConfigurations()
+		defer textfonts.LockAll(fcs)()
+		for _, fc := range fcs {
+			fc.SetLogger(opts.Logger)
+		}
+		defer func() {
+			for _, fc := range fcs {
+				fc.SetLogger(nil)
+			}
+		}()
+		return paintDocument(file, doc, scale, compress, opts, variant, xmp)
+	}()
 	if err != nil {
 		return err
 	}
