@@ -2,6 +2,7 @@ package images
 
 import (
 	"bytes"
+	"compress/zlib"
 	"math/rand/v2"
 	"testing"
 )
@@ -75,5 +76,28 @@ func BenchmarkPredictorFilter(b *testing.B) {
 	b.SetBytes(int64(len(samples)))
 	for b.Loop() {
 		predictorFilter(samples, 800, 600, 3)
+	}
+}
+
+// Compressing the filtered rows one at a time gives the bytes that
+// compressing the whole filtered image does.
+func TestDeflateFilteredMatchesTheWholeImage(t *testing.T) {
+	rnd := rand.New(rand.NewPCG(5, 6))
+	samples := make([]byte, 301*97*3)
+	for i := range samples {
+		samples[i] = byte(rnd.Uint32() >> (i % 7))
+	}
+	for _, best := range []bool{false, true} {
+		level := zlib.DefaultCompression
+		if best {
+			level = zlib.BestCompression
+		}
+		var want bytes.Buffer
+		zw, _ := zlib.NewWriterLevel(&want, level)
+		_, _ = zw.Write(predictorFilter(samples, 301, 97, 3))
+		_ = zw.Close()
+		if got := deflateFiltered(samples, 301, 97, 3, best); !bytes.Equal(got, want.Bytes()) {
+			t.Errorf("best=%t: %d bytes, want the %d of the whole image", best, len(got), want.Len())
+		}
 	}
 }

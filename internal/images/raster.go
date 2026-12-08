@@ -218,8 +218,9 @@ func isRegularFile(path string) bool {
 }
 
 // load returns the pixmap with its bytes, read from the store or the local
-// file when they were moved there.
-func (r *Raster) load() (pixmap, error) {
+// file when they were moved there. The opacity is read only when withAlpha
+// is set; loadAlpha reads it later.
+func (r *Raster) load(withAlpha bool) (pixmap, error) {
 	pm := r.pixmap
 	if r.store == nil {
 		return pm, nil
@@ -240,15 +241,25 @@ func (r *Raster) load() (pixmap, error) {
 	} else if pm.samples, err = decompressPlane(data, n*pm.components); err != nil {
 		return pm, fmt.Errorf("read image %s: %w", r.id, err)
 	}
-	if r.hasAlpha {
-		if data, err = r.store.Get(storeKey(r.id, "sourcealpha", r.opts.DPI)); err == nil {
-			pm.alpha, err = decompressPlane(data, n)
-		}
-		if err != nil {
-			return pm, fmt.Errorf("read image %s: %w", r.id, err)
-		}
+	if withAlpha {
+		pm.alpha, err = r.loadAlpha()
 	}
-	return pm, nil
+	return pm, err
+}
+
+// loadAlpha returns the opacity plane of the image, nil when it is opaque.
+func (r *Raster) loadAlpha() ([]byte, error) {
+	if r.store == nil || !r.hasAlpha {
+		return r.alpha, nil
+	}
+	data, err := r.store.Get(storeKey(r.id, "sourcealpha", r.opts.DPI))
+	if err == nil {
+		data, err = decompressPlane(data, r.width*r.height)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read image %s: %w", r.id, err)
+	}
+	return data, nil
 }
 
 // compressPlane compresses samples quickly, for the store.
@@ -278,13 +289,13 @@ func decompressPlane(data []byte, size int) ([]byte, error) {
 // of pm, the image reduced by dpiRatio.
 func (r *Raster) samplesStream(pm pixmap, dpiRatio float64) ([]byte, error) {
 	return r.stream("stream", dpiRatio, func() []byte {
-		return deflate(predictorFilter(pm.samples, pm.width, pm.height, pm.components), r.opts.OptimizeImages)
+		return deflateFiltered(pm.samples, pm.width, pm.height, pm.components, r.opts.OptimizeImages)
 	})
 }
 
 func (r *Raster) alphaStream(pm pixmap, dpiRatio float64) ([]byte, error) {
 	return r.stream("streamalpha", dpiRatio, func() []byte {
-		return deflate(predictorFilter(pm.alpha, pm.width, pm.height, 1), r.opts.OptimizeImages)
+		return deflateFiltered(pm.alpha, pm.width, pm.height, 1, r.opts.OptimizeImages)
 	})
 }
 
@@ -334,16 +345,25 @@ func (r *Raster) encode(logger *slog.Logger, dpiRatio float64) (pm pixmap, data,
 	if data, mask, ok := r.prepared(dpiRatio); ok {
 		return r.pixmap, data, mask, nil
 	}
-	if pm, err = r.load(); err != nil {
+	// At full size, the opacity is only read once the samples are
+	// compressed, so that both planes are not held at the same time.
+	reduce := dpiRatio < 1
+	if pm, err = r.load(reduce); err != nil {
 		return pm, nil, nil, err
 	}
-	if dpiRatio < 1 {
+	if reduce {
 		pm = r.reduced(logger, pm, dpiRatio)
 	}
 	if pm.jpeg != nil {
 		data = pm.jpeg
 	} else if data, err = r.samplesStream(pm, dpiRatio); err != nil {
 		return pm, nil, nil, err
+	}
+	if !reduce {
+		pm.samples = nil
+		if pm.alpha, err = r.loadAlpha(); err != nil {
+			return pm, nil, nil, err
+		}
 	}
 	if pm.alpha != nil {
 		if mask, err = r.alphaStream(pm, dpiRatio); err != nil {
