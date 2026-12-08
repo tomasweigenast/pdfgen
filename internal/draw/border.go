@@ -170,7 +170,12 @@ func drawColumnRules(s *stream.Stream, box boxes.Box) {
 			continue
 		}
 		s.PushState()
-		rule := boxes.Rect{X: cb.PositionX - (ruleWidth+float64(gap))/2, Y: cb.PositionY, Width: ruleWidth, Height: cb.Height.V}
+		// In right-to-left columns the previous column sits on the right.
+		ruleX := cb.PositionX - (float64(gap)+ruleWidth)/2
+		if style.Direction() == "rtl" {
+			ruleX = cb.PositionX + cb.Width.V + (float64(gap)-ruleWidth)/2
+		}
+		rule := boxes.Rect{X: ruleX, Y: cb.PositionY, Width: ruleWidth, Height: cb.Height.V}
 		clipBorderSegment(s, ruleStyle, "left", rule, widths, [4]boxes.Radius{})
 		drawRectBorder(s, rule, widths, ruleStyle, color)
 		s.PopState()

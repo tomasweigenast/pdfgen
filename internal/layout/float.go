@@ -95,6 +95,10 @@ func floatLayout(ctx *Context, box, containing boxes.Box, positioned *positioned
 			return fragmentResult{}
 		}
 		box, resume = result.Box, result.ResumeAt
+	case *boxes.BlockReplacedBox:
+		// A float pushed to the next page is laid out again from the same
+		// box; positioning a copy leaves the original untouched.
+		box = box.Copy()
 	}
 
 	findFloatPosition(ctx, box, containing)

@@ -135,8 +135,10 @@ func columnsLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) B
 		groups = append(groups, columnGroup{index: i - len(columnChildren), children: columnChildren})
 	}
 
+	// The continuation of the first group: inside the child at index skip.
+	// Column groups wrap it again, as their column box starts at that child.
 	if skipStack != nil {
-		skipStack = ResumeAt{0: skipStack[skip]}
+		skipStack = skipStack[skip]
 	}
 
 	var nextPage PageBreak
@@ -185,7 +187,7 @@ func columnsLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) B
 			adjoining.add(newChild.Base().MarginBottom.V)
 			if result.ResumeAt != nil {
 				lastLoop, breakPage = true, true
-				columnSkipStack = result.ResumeAt
+				columnSkipStack = ResumeAt{0: result.ResumeAt}
 				break
 			}
 			pageIsEmpty = false
@@ -211,6 +213,9 @@ func columnsLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) B
 		originalPageIsEmpty := pageIsEmpty
 		pageIsEmpty = false
 		stopRendering, balancing := false, false
+		if skipStack != nil {
+			skipStack = ResumeAt{0: skipStack}
+		}
 		for {
 			// Remove the floats added by the previous attempt.
 			if ctx.ExcludedShapes != nil && len(*ctx.ExcludedShapes) > originalShapes {

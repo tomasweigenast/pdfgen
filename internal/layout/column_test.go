@@ -502,6 +502,77 @@ func TestColumnsMultipage(t *testing.T) {
 	wantText(t, columns[1], "g", 0, 0)
 }
 
+func TestColumnsMultipageSpan(t *testing.T) {
+	noLogs(t)
+	pages := paginate(t, `
+      <style>
+        div { columns: 2; column-gap: 1px }
+        body { margin: 0; font-family: testfont;
+               font-size: 1px; line-height: 1px }
+        section { column-span: all }
+        @page { margin: 0; size: 3px 2px }
+      </style>
+      <div>
+        a b
+        <section>cc dd</section>
+        e
+      </div>
+    `)
+	wantPages(t, pages, 2)
+	_, body := pageBody(t, pages[0])
+	div := expectChildren(t, body, 1)[0]
+	kids := expectChildren(t, div, 3)
+	column1, column2, section := kids[0], kids[1], kids[2]
+	expectChildren(t, column1, 1)
+	expectChildren(t, column2, 1)
+	wantText(t, column1, "a", 0, 0, 0)
+	wantText(t, column2, "b", 0, 0, 0)
+	wantText(t, section, "cc", 0, 0)
+
+	_, body = pageBody(t, pages[1])
+	div = expectChildren(t, body, 1)[0]
+	kids = expectChildren(t, div, 2)
+	section, column1 = kids[0], kids[1]
+	wantText(t, section, "dd", 0, 0)
+	expectChildren(t, column1, 1)
+	wantText(t, column1, "e", 0, 0, 0)
+}
+
+func TestColumnsMultipageSpanNested(t *testing.T) {
+	pages := paginate(t, `
+      <style>
+        div { columns: 2; column-gap: 1px }
+        body { margin: 0; font-family: testfont;
+               font-size: 1px; line-height: 1px }
+        section { column-span: all }
+        @page { margin: 0; size: 3px 2px }
+      </style>
+      <div>
+        <section>
+          <p>aa</p>
+          <p>bb cc</p>
+        </section>
+        d e
+      </div>
+    `)
+	wantPages(t, pages, 2)
+	_, body := pageBody(t, pages[0])
+	div := expectChildren(t, body, 1)[0]
+	section := expectChildren(t, div, 1)[0]
+	wantText(t, section, "aa", 0, 0, 0)
+	wantText(t, section, "bb", 1, 0, 0)
+
+	_, body = pageBody(t, pages[1])
+	div = expectChildren(t, body, 1)[0]
+	kids := expectChildren(t, div, 3)
+	section, column1, column2 := kids[0], kids[1], kids[2]
+	wantText(t, section, "cc", 0, 0, 0)
+	expectChildren(t, column1, 1)
+	expectChildren(t, column2, 1)
+	wantText(t, column1, "d", 0, 0, 0)
+	wantText(t, column2, "e", 0, 0, 0)
+}
+
 func TestColumnsBreaks(t *testing.T) {
 	noLogs(t)
 	pages := paginate(t, `

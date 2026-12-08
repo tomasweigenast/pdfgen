@@ -1030,3 +1030,29 @@ func TestFloatSplitInStackingContext(t *testing.T) {
         <div>bb bb</div>
         cc cc`)
 }
+
+func TestFloatNextPageNotRenderedAgain(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	testutil.AssertPixels(t, `
+		RRRR
+		RRRR
+		RRRR
+		RRRR
+		____
+
+		RRaa
+		RRaa
+		____
+		____
+		____
+	`, `
+        <style>
+          @page { size: 4px 5px }
+          body { color: red; font: 2px / 1 testfont }
+          p:first-of-type::before { content: counter(page) }
+        </style>
+        <p>a</p>
+        <p>bb</p>
+        <p><img style="float: right; width: 2px" src="blue.jpg"></p>
+        <p>c</p>`)
+}

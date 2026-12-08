@@ -177,6 +177,33 @@ func TestFlexDirectionRowRTLGap(t *testing.T) {
 	wantFloat(t, "gap between second and third", div2.Base().PositionX, div3.Base().PositionX+div3.Base().Width.V+10)
 }
 
+func TestFlexDirectionRowRTLGapMultiline(t *testing.T) {
+	noLogs(t)
+	page := onlyPage(t, paginate(t, `
+      <article style="display: flex; flex-wrap: wrap; direction: rtl;
+                      gap: 10px; width: 75px">
+        <div style="width: 30px; height: 40px">A</div>
+        <div style="width: 30px; height: 40px">B</div>
+        <div style="width: 30px; height: 40px">C</div>
+        <div style="width: 30px; height: 40px">D</div>
+      </article>
+    `))
+	_, body := pageBody(t, page)
+	article := expectChildren(t, body, 1)[0]
+	kids := expectChildren(t, article, 4)
+	div1, div2, div3, div4 := kids[0], kids[1], kids[2], kids[3]
+	expectText(t, div1, "A")
+	expectText(t, div2, "B")
+	expectText(t, div3, "C")
+	expectText(t, div4, "D")
+	wantFloat(t, "article width", article.Base().Width.V, 75)
+	requireEqual(t, "first row y", div1.Base().PositionY, div2.Base().PositionY, article.Base().PositionY)
+	requireEqual(t, "second row y", div3.Base().PositionY, div4.Base().PositionY, article.Base().PositionY+40+10)
+	right := article.Base().PositionX + article.Base().Width.V
+	requireEqual(t, "first column x", div1.Base().PositionX, div3.Base().PositionX, right-30)
+	requireEqual(t, "second column x", div2.Base().PositionX, div4.Base().PositionX, right-70)
+}
+
 func TestFlexDirectionRowReverse(t *testing.T) {
 	noLogs(t)
 	page := onlyPage(t, paginate(t, `
