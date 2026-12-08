@@ -46,6 +46,38 @@ func finiteGeometry(box boxes.Box) string {
 	return ""
 }
 
+// spansWithSpacing reports whether a table separates its columns by a
+// spacing and has a cell that spans several of them. The intrinsic width of
+// such a table counts the spacing of the columns where a cell starts, and the
+// layout places it between all the columns, so the cell reaches beyond the
+// table when the spacing is large.
+func spansWithSpacing(t *boxes.TableBox) bool {
+	if t.Style.BorderCollapse() == "collapse" || t.Style.BorderSpacing().X == 0 {
+		return false
+	}
+	for _, group := range t.Children {
+		for _, row := range boxes.ChildrenOf(group) {
+			for _, cell := range cellsOf(row) {
+				if cell.ColSpan > 1 {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// cellsOf returns the cells of a row.
+func cellsOf(row boxes.Box) []*boxes.TableCellBox {
+	var cells []*boxes.TableCellBox
+	for _, child := range boxes.ChildrenOf(row) {
+		if cell, ok := child.(*boxes.TableCellBox); ok {
+			cells = append(cells, cell)
+		}
+	}
+	return cells
+}
+
 // cellsInsideTables returns a description of the first table below box that
 // has a cell outside its border box, horizontally. Rows of a table never
 // reach beyond the cells, so the cells bound the content.
@@ -53,7 +85,7 @@ func cellsInsideTables(box boxes.Box) string {
 	if ph, ok := box.(*boxes.AbsolutePlaceholder); ok && ph.Box != nil {
 		box = ph.Box
 	}
-	if table, ok := box.(boxes.TableLike); ok {
+	if table, ok := box.(boxes.TableLike); ok && !spansWithSpacing(table.TableBase()) {
 		t := table.TableBase()
 		const slack = 1e-3
 		left := t.BorderBoxX()
