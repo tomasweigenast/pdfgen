@@ -16,6 +16,37 @@ type jpegInfo struct {
 	// adobe reports an APP14 segment. Adobe writes CMYK data inverted, so the
 	// PDF has to invert it back.
 	adobe bool
+	// progressive reports a SOF2 frame, whose decoding keeps the
+	// coefficients of every block until the last scan.
+	progressive bool
+	// sampling holds the horizontal (high nibble) and vertical (low nibble)
+	// sampling factors of each component.
+	sampling []byte
+}
+
+// coefficientBytes is the memory that the Go decoder takes for the
+// coefficients of a progressive JPEG: 64 32-bit values per block of each
+// component, over a whole number of MCUs. A single component is not
+// subsampled whatever its factors say (ITU T.81 §A.2).
+func (info jpegInfo) coefficientBytes() int64 {
+	if !info.progressive {
+		return 0
+	}
+	factors := func(hv byte) (int64, int64) {
+		if info.components == 1 {
+			return 1, 1
+		}
+		return max(1, int64(hv>>4)), max(1, int64(hv&15))
+	}
+	var maxH, maxV, blocks int64 = 1, 1, 0
+	for _, hv := range info.sampling {
+		h, v := factors(hv)
+		maxH, maxV = max(maxH, h), max(maxV, v)
+		blocks += h * v
+	}
+	mcusX := (int64(info.width) + 8*maxH - 1) / (8 * maxH)
+	mcusY := (int64(info.height) + 8*maxV - 1) / (8 * maxV)
+	return mcusX * mcusY * blocks * 64 * 4
 }
 
 func scanJPEG(data []byte) (jpegInfo, error) {
@@ -59,6 +90,11 @@ func scanJPEG(data []byte) (jpegInfo, error) {
 			info.height = int(binary.BigEndian.Uint16(segment[1:]))
 			info.width = int(binary.BigEndian.Uint16(segment[3:]))
 			info.components = int(segment[5])
+			info.progressive = marker == 0xc2
+			info.sampling = info.sampling[:0]
+			for i := 6; i+1 < len(segment) && len(info.sampling) < info.components; i += 3 {
+				info.sampling = append(info.sampling, segment[i+1])
+			}
 		case marker == 0xee:
 			info.adobe = true
 		case marker == 0xda:

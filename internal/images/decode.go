@@ -15,6 +15,9 @@ import (
 // the limit, are 1.2 to 1.45 times the estimate (1.3 to 1.6 GB), whatever
 // its format. The budget lets through 89 million pixels of 16-bit RGBA, 134
 // million of 8-bit RGB or RGBA, 153 million of JPEG and 537 million of gray.
+// Progressive JPEG also keeps 4 bytes per sample of coefficients, which
+// lowers its limit to 56 million pixels in 4:4:4 color, 82 million in 4:2:0
+// and 179 million in gray.
 // JPEG files embedded unchanged are not decoded and have no limit.
 const maxDecodeBytes = 1 << 30
 
@@ -59,8 +62,31 @@ func checkDecodeCost(width, height int, model color.Model) error {
 	perPixel := decodedBytesPerPixel(model) + samplesPerPixel(model)
 	pixels := int64(width) * int64(height)
 	if pixels > maxDecodeBytes/perPixel {
-		return fmt.Errorf("image of %d×%d pixels would take about %d MiB to decode, more than the limit of %d MiB",
-			width, height, pixels*perPixel>>20, maxDecodeBytes>>20)
+		return decodeCostError(width, height, pixels*perPixel)
+	}
+	return nil
+}
+
+func decodeCostError(width, height int, cost int64) error {
+	return fmt.Errorf("image of %d×%d pixels would take about %d MiB to decode, more than the limit of %d MiB",
+		width, height, cost>>20, maxDecodeBytes>>20)
+}
+
+// jpegDecodeCost estimates the bytes that decoding a JPEG takes: its pixels
+// and samples, and the coefficients of a progressive one, which more than
+// double the cost.
+func jpegDecodeCost(info jpegInfo) int64 {
+	model := jpegModel(info.components)
+	perPixel := decodedBytesPerPixel(model) + samplesPerPixel(model)
+	return int64(info.width)*int64(info.height)*perPixel + info.coefficientBytes()
+}
+
+// checkJPEGDecodeCost reports an error when decoding a JPEG would take more
+// than maxDecodeBytes. Its dimensions are 16-bit, so the cost cannot
+// overflow.
+func checkJPEGDecodeCost(info jpegInfo) error {
+	if cost := jpegDecodeCost(info); cost > maxDecodeBytes {
+		return decodeCostError(info.width, info.height, cost)
 	}
 	return nil
 }
