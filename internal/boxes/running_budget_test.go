@@ -115,3 +115,29 @@ func TestReprocessedTablesAreChargedOnce(t *testing.T) {
 		t.Errorf("unexpected warning: %v", logs.Messages())
 	}
 }
+
+func countGrids(root boxes.Box) int {
+	n := 0
+	for b := range boxes.Descendants(root, true) {
+		if tb, ok := b.(*boxes.TableBox); ok && tb.CollapsedBorderGrid != nil {
+			n++
+		}
+	}
+	return n
+}
+
+func TestTablesOfOneElementAreChargedApart(t *testing.T) {
+	huge := `<tr><td colspan=1000>a</td></tr>` + strings.Repeat(`<tr></tr>`, 1000)
+	for _, pseudo := range []string{"before", "after"} {
+		logs := testutil.CaptureLogs(t)
+		root := boxtest.ParseAll(t, `<style>.t::`+pseudo+`{display:table;content:"x";border-collapse:collapse}</style>`+
+			`<table class=t style="border-collapse:collapse">`+huge+`</table>`)
+		if got := countGrids(root); got != 1 {
+			t.Errorf("::%s: %d grids, want only the pseudo-element's", pseudo, got)
+		}
+		if !hasMessage(logs.Messages(), "border-collapse ignored") {
+			t.Errorf("::%s: no warning about border-collapse", pseudo)
+		}
+	}
+
+}

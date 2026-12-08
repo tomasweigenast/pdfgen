@@ -53,12 +53,12 @@ func NewInlineReplacedBox(tag string, style *computed.Style, el *html.Element, r
 
 // NewTableBox returns a table box.
 func NewTableBox(tag string, style *computed.Style, el *html.Element, children []Box) *TableBox {
-	return &TableBox{ParentFields: newParent(KindTable, tag, style, el, children)}
+	return &TableBox{ParentFields: newParent(KindTable, tag, style, el, children), origin: new(tableOrigin)}
 }
 
 // NewInlineTableBox returns an inline table box.
 func NewInlineTableBox(tag string, style *computed.Style, el *html.Element, children []Box) *InlineTableBox {
-	return &InlineTableBox{TableBox{ParentFields: newParent(KindInlineTable, tag, style, el, children)}}
+	return &InlineTableBox{TableBox{ParentFields: newParent(KindInlineTable, tag, style, el, children), origin: new(tableOrigin)}}
 }
 
 // NewTableRowGroupBox returns a table row group box.

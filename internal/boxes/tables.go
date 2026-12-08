@@ -31,19 +31,21 @@ func anonymousTableBoxes(box Box) Box {
 }
 
 // collapsedFits reports whether the collapsed border grid of table fits in
-// the budget. Layout makes the anonymous boxes of footnotes again from the
-// same boxes on each pass, so a table is charged once for its element,
-// unless it is in a copy of a running element: each page keeps its own.
+// the budget. Layout makes the anonymous boxes of footnotes again from
+// copies of the same boxes on each pass, so a table and its copies with the
+// same grid are charged once, unless they are in copies of a running
+// element: each page keeps its own grid.
 func (m *tableModel) collapsedFits(table *TableBox, width, height, boxes int) bool {
-	el := table.Element
-	if el != nil && !table.perCopy {
-		if fits, ok := m.budget.collapsed[el]; ok {
+	key := collapsedKey{table.origin, width, height, boxes}
+	cache := table.origin != nil && !table.perCopy
+	if cache {
+		if fits, ok := m.budget.collapsed[key]; ok {
 			return fits
 		}
 	}
 	fits := collapsedGridFits(width, height, boxes, &m.budget.collapsedSpare)
-	if el != nil && !table.perCopy {
-		m.budget.collapsed[el] = fits
+	if cache {
+		m.budget.collapsed[key] = fits
 	}
 	return fits
 }

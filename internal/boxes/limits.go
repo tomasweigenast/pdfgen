@@ -2,7 +2,6 @@ package boxes
 
 import (
 	"github.com/tomasweigenast/pdfgen/internal/css/computed"
-	"github.com/tomasweigenast/pdfgen/internal/html"
 	"github.com/tomasweigenast/pdfgen/internal/logging"
 )
 
@@ -58,14 +57,23 @@ type treeBudget struct {
 	spans spanBudget
 	// collapsedSpare is what is left of maxCollapsedSpare.
 	collapsedSpare int
-	// collapsed holds whether the grid of the tables already charged, by
-	// element, fits.
-	collapsed map[*html.Element]bool
+	// collapsed holds whether the grid of the tables already charged fits.
+	collapsed map[collapsedKey]bool
 }
+
+// collapsedKey tells the tables charged against the budget apart.
+type collapsedKey struct {
+	origin               *tableOrigin
+	width, height, boxes int
+}
+
+// tableOrigin identifies a table box and its copies. It is not empty, so
+// that each one has an address of its own.
+type tableOrigin struct{ _ byte }
 
 func newTreeBudget() *treeBudget {
 	return &treeBudget{spans: spanBudget{left: maxSpannedColumns}, collapsedSpare: maxCollapsedSpare,
-		collapsed: map[*html.Element]bool{}}
+		collapsed: map[collapsedKey]bool{}}
 }
 
 // clampSpan returns the value of a span or colspan attribute as HTML
