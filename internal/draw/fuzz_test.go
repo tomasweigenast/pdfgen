@@ -128,6 +128,8 @@ var hostileDecoration = []string{
 	"div{border:2px dashed red;border-radius:1e9px 1px / 5px 1e9px}",
 	"div{outline:0.02px dashed red;outline-offset:100000px}",
 	"p{text-decoration:underline wavy;text-decoration-thickness:0.0005px;font-size:100px}",
+	"p,div{margin-left:1e17px;text-decoration:underline wavy}",
+	"p,div{position:relative;left:1e17px;text-decoration:underline dotted;text-decoration-thickness:0.1px}",
 	"div{border:1px solid;border-image:url(pattern.png) 1 / 0.01px / 0 repeat;width:20000px}",
 	"div{border:4px solid;border-image:url(pattern.png) 0 fill / 1e9px / 1e12 space}",
 	"div{background:url(pattern.png) 0 0/0.001px 0.001px repeat;width:20000px;height:20000px}",
