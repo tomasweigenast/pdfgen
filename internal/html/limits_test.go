@@ -1,6 +1,10 @@
 package html
 
-import "testing"
+import (
+	"encoding/xml"
+	"strings"
+	"testing"
+)
 
 // Spans size the table grid and the number of column boxes, so a huge value
 // in a small document must not reach the box builder (HTML Living Standard
@@ -30,5 +34,18 @@ func TestSpanClamping(t *testing.T) {
 		if colspans[i] != want {
 			t.Errorf("colspan %d = %d, want %d", i, colspans[i], want)
 		}
+	}
+}
+
+// The HTML tokenizer accepts tag names that are not XML names; one of them
+// must not make the whole inline svg unparseable.
+func TestSVGMarkupDropsInvalidElementNames(t *testing.T) {
+	doc := parseWithBase(t, `<svg><x"y><circle/></x"y><a=b/><rect width="1"/></svg>`)
+	markup := find(t, doc, "svg").SVGMarkup()
+	if err := xml.Unmarshal([]byte(markup), new(struct{ XMLName xml.Name })); err != nil {
+		t.Fatalf("%v\n%s", err, markup)
+	}
+	if !strings.Contains(markup, `<rect width="1"/>`) || strings.Contains(markup, "circle") {
+		t.Errorf("markup = %s", markup)
 	}
 }

@@ -25,6 +25,13 @@ func writeXML(b *strings.Builder, n *nethtml.Node, parentNS string) {
 		escapeXML(b, n.Data, false)
 		return
 	case nethtml.ElementNode:
+		// The tokenizer ends a tag name only at whitespace, "/" or ">", so
+		// names such as x"y reach the tree. Written out they would make
+		// the whole fragment unparseable; an element with such a name is
+		// unknown to SVG anyway, so it is left out with its subtree.
+		if !validXMLName(n.Data) {
+			return
+		}
 	default:
 		return
 	}
@@ -89,9 +96,9 @@ func escapeXML(b *strings.Builder, s string, attr bool) {
 	}
 }
 
-// validXMLName reports whether s can be written as an attribute name. The
-// HTML parser accepts names that XML does not, and one of them would make
-// the whole fragment unparseable.
+// validXMLName reports whether s can be written as an element or attribute
+// name. The HTML parser accepts names that XML does not, and one of them
+// would make the whole fragment unparseable.
 func validXMLName(s string) bool {
 	for i, r := range s {
 		switch {
