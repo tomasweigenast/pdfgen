@@ -56,3 +56,18 @@ func TestPathBoundingBoxDoesNotCopyTheRestOfTheData(t *testing.T) {
 		})
 	}
 }
+
+// A dash array is repeated by every shape that inherits it, so a long one
+// would multiply the size of the content stream by the number of shapes.
+func TestLongDashArrayFailsTheDocument(t *testing.T) {
+	long := strings.Repeat("1 ", maxDashArrayLength+1)
+	_, err := mustDraw(t, auditHead+`<g stroke="red" stroke-dasharray="`+long+`"><rect width="5" height="5"/></g></svg>`)
+	if err == nil || !strings.Contains(err.Error(), "dash") {
+		t.Fatalf("err = %v, want a failure about the dash array", err)
+	}
+
+	ok := strings.Repeat("1 ", maxDashArrayLength)
+	if _, err := mustDraw(t, auditHead+`<g stroke="red" stroke-dasharray="`+ok+`"><rect width="5" height="5"/></g></svg>`); err != nil {
+		t.Errorf("dash array of %d values: %v", maxDashArrayLength, err)
+	}
+}
