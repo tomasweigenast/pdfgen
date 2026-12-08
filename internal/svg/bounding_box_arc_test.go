@@ -64,7 +64,7 @@ func TestArcBoundingBoxMatchesTheSampledArc(t *testing.T) {
 }
 
 func TestArcBoundingBoxWithoutRadiiIsTheSegment(t *testing.T) {
-	for _, r := range [][2]float64{{0, 5}, {5, 0}, {0, 0}, {-0.0, 5}} {
+	for _, r := range [][2]float64{{0, 5}, {5, 0}, {0, 0}, {math.Copysign(0, -1), 5}} {
 		x, y, w, h := ellipticalArcBoundingBox(1, 2, r[0], r[1], 0.3, true, false, 4, -2)
 		if x != 1 || y != -2 || w != 3 || h != 4 {
 			t.Errorf("radii %v: box %v %v %v %v", r, x, y, w, h)
