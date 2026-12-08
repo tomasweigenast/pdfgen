@@ -6,9 +6,10 @@ import "github.com/tomasweigenast/pdfgen/internal/text/fonts"
 // letter-spacing that the ends of the line lose is added back to the
 // width, as text boxes keep the spacing after their last character.
 func LineSize(line *Line, style *Style) (width, height float64) {
+	// Long lines are wider than 32-bit units can hold.
 	_, h := line.extents()
-	width = fonts.FromUnits(int32(line.Width())) + style.LetterSpacing
-	return width, fonts.FromUnits(int32(h))
+	width = float64(line.Width())/fonts.UnitsPerPx + style.LetterSpacing
+	return width, float64(h) / fonts.UnitsPerPx
 }
 
 // Baseline returns the distance in px from the top of the first line to

@@ -334,20 +334,45 @@ func (l *Layout) FirstLineRTL() bool {
 
 // tabWidth returns the distance between tab stops in 1/1024 px.
 func (l *Layout) tabWidth() int {
-	var width int
+	var w float64
 	if ts := l.Style.tabSize(); ts.IsLength {
-		width = int(ts.Length)
+		w = ts.Length
 	} else {
-		spaces := newLayout(l.ctx, l.Style, l.JustificationSpacing, nil)
-		spaces.SetText(strings.Repeat(" ", ts.Spaces))
-		w, _ := LineSize(spaces.FirstLine(), l.Style)
-		width = int(math.RoundToEven(w))
+		// Every space but the last adds the same advance, so a tab size
+		// larger than maxTabSpaces is measured on maxTabSpaces spaces and
+		// extended, instead of laying out as many spaces as it asks for.
+		n := max(ts.Spaces, 0)
+		measured := min(n, maxTabSpaces)
+		w = l.spacesWidth(measured)
+		if n > measured {
+			w += float64(n-measured) * (w - l.spacesWidth(measured-1))
+		}
+		w = math.RoundToEven(w)
 	}
+	// Negative and non-finite sizes are invalid; sizes wider than any line
+	// that wraps all put the next tab stop past the end of the line.
+	if math.IsNaN(w) || w < 0 {
+		w = 0
+	}
+	width := int(min(w, maxWrapWidth))
 	// A zero distance would make every tab stop the same.
 	if width == 0 {
 		width = 1
 	}
 	return width * fonts.UnitsPerPx
+}
+
+// maxTabSpaces is the largest number of spaces laid out to measure a
+// tab-size given in spaces (CSS Text 3 §4.2); larger sizes are extended
+// from the width of this many spaces.
+const maxTabSpaces = 64
+
+// spacesWidth returns the width in px of n spaces in the style of l.
+func (l *Layout) spacesWidth(n int) float64 {
+	spaces := newLayout(l.ctx, l.Style, l.JustificationSpacing, nil)
+	spaces.SetText(strings.Repeat(" ", max(n, 0)))
+	w, _ := LineSize(spaces.FirstLine(), l.Style)
+	return w
 }
 
 func (l *Layout) primaryFace() *fonts.Face {
