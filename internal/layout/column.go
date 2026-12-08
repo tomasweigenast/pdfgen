@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/tomasweigenast/pdfgen/internal/boxes"
+	"github.com/tomasweigenast/pdfgen/internal/logging"
 	"github.com/tomasweigenast/pdfgen/internal/units"
 )
 
@@ -19,6 +20,13 @@ func isMultiColumn(b *boxes.BoxFields) bool {
 // fits, the container is laid out again with its bottom margin, padding and
 // border removed from the available space.
 func multiColumnBoxLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) BlockResult {
+	if ctx.columnNesting >= maxColumnNesting {
+		logging.Warnf(ctx.logger(), "Multi-column layout nested more than %d levels deep ignored", maxColumnNesting)
+		return singleColumnLayout(ctx, box, containing, opts)
+	}
+	ctx.columnNesting++
+	defer func() { ctx.columnNesting-- }()
+
 	opts = opts.withDefaults()
 	result := columnsLayout(ctx, box, containing, opts)
 	if result.ResumeAt != nil || result.Box == nil {
@@ -29,6 +37,37 @@ func multiColumnBoxLayout(ctx *Context, box, containing boxes.Box, opts blockOpt
 		ctx.removePlaceholders([]boxes.Box{result.Box}, opts.Positioned)
 		opts.BottomSpace += bottom
 		result = columnsLayout(ctx, box, containing, opts)
+	}
+	return result
+}
+
+// maxColumnNesting is the number of multi-column containers, one inside the
+// other, that are laid out in columns. Each container lays out its content
+// several times to find the height of its columns, once at the full height,
+// then for each balancing pass and once more for the result, so that the
+// time grows exponentially with the depth: 8 levels of 1 kB took more than
+// 4 GB, and each level made 100 kB of text 5 times slower. Deeper containers
+// are laid out as blocks.
+const maxColumnNesting = 2
+
+// singleColumnLayout lays out a multi-column container as a block box that
+// is not one.
+func singleColumnLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) BlockResult {
+	b := box.Base()
+	if b.IsTableWrapper && !tableWrapperWidth(ctx, box, containingBlockOf(containing)) {
+		return BlockResult{}
+	}
+	blockLevelWidth(b, containingBlockOf(containing), containing.Base().Style.Direction())
+	result := blockContainerLayout(ctx, box, containing, opts)
+	if result.Box == nil {
+		return result
+	}
+	// A multi-column container establishes a formatting context, which is
+	// kept away from the floats beside it (CSS 2.1 §9.4.1).
+	nb := result.Box.Base()
+	if !nb.IsColumn && !nb.IsFlexItem {
+		x, y, _ := avoidCollisions(ctx, result.Box, containing, false)
+		result.Box.Translate(x-nb.PositionX, y-nb.PositionY, false)
 	}
 	return result
 }

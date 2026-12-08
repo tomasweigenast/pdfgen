@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/tomasweigenast/pdfgen/internal/boxes"
+	"github.com/tomasweigenast/pdfgen/internal/testutil"
 )
 
 // A block that cannot leave the previous one (break-before: avoid) moves it
@@ -115,5 +116,47 @@ func TestColumnsThatFit(t *testing.T) {
 		if got := columnsThatFit(tt.available, tt.gap, tt.width); got != tt.want {
 			t.Errorf("columnsThatFit(%v, %v, %v) = %d, want %d", tt.available, tt.gap, tt.width, got, tt.want)
 		}
+	}
+}
+
+func nestedColumns(depth int) string {
+	return `
+      <style>
+        @page { size: 200px 100px; margin: 0 }
+        body { margin: 0; font-family: testfont; font-size: 2px; line-height: 2px }
+        div { columns: 2; column-gap: 0 }
+      </style>` + strings.Repeat("<div>", depth) + strings.Repeat("x ", 50) + strings.Repeat("</div>", depth)
+}
+
+// Each multi-column container lays out its content several times: nested
+// containers take exponential time and memory. The deeper ones are laid out
+// as blocks.
+func TestDeeplyNestedColumnsAreBounded(t *testing.T) {
+	logs := testutil.CaptureLogs(t)
+	if _, err := paginateWithin(t, 20*time.Second, nestedColumns(12)); err != nil {
+		t.Fatalf("layout: %v", err)
+	}
+	warned := false
+	for _, warning := range logs.Warnings() {
+		warned = warned || strings.Contains(warning, "Multi-column layout nested")
+	}
+	if !warned {
+		t.Fatalf("no warning about nested multi-column layout in %q", logs.Warnings())
+	}
+}
+
+func TestNestedColumnsUpToTheLimit(t *testing.T) {
+	noLogs(t)
+	pages := paginate(t, nestedColumns(maxColumnNesting))
+	_, columns := columnsOf(t, pages[0])
+	if len(columns) != 2 || !columns[0].Base().IsColumn {
+		t.Fatalf("outer container has %d children, want 2 columns", len(columns))
+	}
+	inner := boxes.ChildrenOf(columns[0])
+	if len(inner) != 1 {
+		t.Fatalf("first column has %d children, want the inner container", len(inner))
+	}
+	if got := boxes.ChildrenOf(inner[0]); len(got) != 2 || !got[0].Base().IsColumn {
+		t.Fatalf("inner container has %d children, want 2 columns", len(got))
 	}
 }
