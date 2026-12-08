@@ -85,14 +85,14 @@ func newDocument(doc *pdf.Document) *Document {
 // with different fetchers must not be given a more permissive one than the
 // strictest of them.
 func (d *Document) Copy(pages []*Page) *Document {
+	if d == nil {
+		d = &Document{}
+	}
 	if pages == nil {
 		pages = d.Pages
 	}
 	kept := make([]*Page, 0, len(pages))
 	inner := make([]*pdf.Page, 0, len(pages))
-	if d == nil {
-		d = &Document{}
-	}
 	source := d.doc
 	if source == nil {
 		// A Document that did not come from a rendering has nothing to give

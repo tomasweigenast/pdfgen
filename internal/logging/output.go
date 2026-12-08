@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"unicode/utf8"
 )
 
 // Silent is a level above every entry the pipeline writes.
@@ -84,31 +85,39 @@ func (h *lineHandler) Handle(_ context.Context, r slog.Record) error {
 // holds, which an attacker may choose. Tabs stay.
 func escapeControls(s string) string {
 	clean := true
-	for _, r := range s {
-		if mustEscape(r) {
+	for i := 0; i < len(s); {
+		r, n := utf8.DecodeRuneInString(s[i:])
+		if mustEscape(r, n) {
 			clean = false
 			break
 		}
+		i += n
 	}
 	if clean {
 		return s
 	}
 	var b strings.Builder
-	for _, r := range s {
+	for i := 0; i < len(s); {
+		r, n := utf8.DecodeRuneInString(s[i:])
 		switch {
-		case !mustEscape(r):
-			b.WriteRune(r)
+		case r == utf8.RuneError && n == 1:
+			// A byte that is not UTF-8 may act as a control character on
+			// terminals that read 8-bit controls.
+			fmt.Fprintf(&b, `\x%02x`, s[i])
+		case !mustEscape(r, n):
+			b.WriteString(s[i : i+n])
 		case r < 0x100:
 			fmt.Fprintf(&b, `\x%02x`, r)
 		default:
 			fmt.Fprintf(&b, `\u%04x`, r)
 		}
+		i += n
 	}
 	return b.String()
 }
 
-func mustEscape(r rune) bool {
-	return r < 0x20 && r != '\t' || r >= 0x7f && r < 0xa0 || r == 0x2028 || r == 0x2029
+func mustEscape(r rune, n int) bool {
+	return r == utf8.RuneError && n == 1 || r < 0x20 && r != '\t' || r >= 0x7f && r < 0xa0 || r == 0x2028 || r == 0x2029
 }
 
 func (h *lineHandler) WithAttrs(attrs []slog.Attr) slog.Handler {

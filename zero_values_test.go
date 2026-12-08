@@ -61,3 +61,13 @@ func TestCopyOfZeroDocumentWritesPages(t *testing.T) {
 		t.Errorf("copy by a nil document has %d pages", len(got.Pages))
 	}
 }
+
+func TestCopyOfNilDocument(t *testing.T) {
+	var d *pdfgen.Document
+	if got := d.Copy(nil); got == nil {
+		t.Fatal("Copy(nil) on a nil Document returned nil")
+	}
+	if got := d.Copy([]*pdfgen.Page{nil}); got == nil || len(got.Pages) != 0 {
+		t.Fatalf("Copy of nil pages = %+v", got)
+	}
+}
