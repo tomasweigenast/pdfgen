@@ -126,8 +126,12 @@ func (s *Stream) PushState() {
 }
 
 // PopState restores the graphics state. A "q" with nothing after it is
-// removed instead of emitting an empty "q Q" pair.
+// removed instead of emitting an empty "q Q" pair. Without a saved state it
+// does nothing, as a "Q" with no "q" is an error to readers.
 func (s *Stream) PopState() {
+	if len(s.ctmStack) == 1 {
+		return
+	}
 	if s.lastIs("q") {
 		s.dropLast()
 	} else {
@@ -136,9 +140,7 @@ func (s *Stream) PopState() {
 	s.color, s.strokeColor = nil, nil
 	s.alpha, s.strokeAlpha = "", ""
 	s.font = nil
-	if len(s.ctmStack) > 1 {
-		s.ctmStack = s.ctmStack[:len(s.ctmStack)-1]
-	}
+	s.ctmStack = s.ctmStack[:len(s.ctmStack)-1]
 }
 
 // Transform concatenates a matrix to the current transformation matrix.
