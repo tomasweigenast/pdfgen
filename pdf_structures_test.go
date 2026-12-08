@@ -221,8 +221,15 @@ func metaSource(title, id, field, option, download, meta string) string {
 		attr(download), attr(download))
 }
 
+// structureFonts holds the test font only: loading the system fonts for each
+// of the many documents these tests render costs gigabytes under the race
+// detector. The document tests of the other tests style their text with it.
+var structureFonts = pdfgen.NewFontConfiguration(pdfgen.WithoutSystemFonts())
+
 func renderStructures(t testing.TB, source string, opts pdfgen.Options) *model.Context {
 	t.Helper()
+	opts.FontConfig = structureFonts
+	source = strings.Replace(source, "<html lang=en>", "<html lang=en style=\"font-family:testfont\">", 1)
 	opts.PDFTags, opts.PDFForms, opts.CustomMetadata, opts.UncompressedPDF = true, true, true, true
 	h := fakeHTML(t, source)
 	var out bytes.Buffer
