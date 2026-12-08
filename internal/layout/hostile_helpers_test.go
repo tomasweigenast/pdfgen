@@ -2,6 +2,7 @@ package layout
 
 import (
 	"context"
+	"runtime/metrics"
 	"testing"
 	"time"
 
@@ -56,13 +57,35 @@ func paginateWithin(t *testing.T, limit time.Duration, source string, configure 
 	}()
 	timer := time.NewTimer(limit)
 	defer timer.Stop()
-	select {
-	case r := <-done:
-		t.Logf("layout took %v", time.Since(start).Round(time.Millisecond))
-		return r.pages, r.err
-	case <-timer.C:
-		// The layout goroutine keeps running until the test binary exits.
-		t.Fatalf("layout still running after %v", limit)
-		return nil, nil
+	ticker := time.NewTicker(50 * time.Millisecond)
+	defer ticker.Stop()
+	allocated := allocatedBytes()
+	for {
+		select {
+		case r := <-done:
+			t.Logf("layout took %v", time.Since(start).Round(time.Millisecond))
+			return r.pages, r.err
+		case <-ticker.C:
+			if bytes := allocatedBytes() - allocated; bytes > maxTestAllocation {
+				t.Fatalf("layout allocated %d MiB after %v", bytes>>20, time.Since(start).Round(time.Millisecond))
+			}
+		case <-timer.C:
+			// The layout goroutine keeps running until the test binary exits.
+			t.Fatalf("layout still running after %v", limit)
+			return nil, nil
+		}
 	}
+}
+
+// maxTestAllocation is the memory that paginateWithin lets a layout
+// allocate before it fails the test: the documents of these tests are
+// small, and a layout that needs more is out of bounds.
+const maxTestAllocation = 1 << 30
+
+// allocatedBytes returns the memory allocated by the process so far,
+// including what was freed since.
+func allocatedBytes() uint64 {
+	sample := []metrics.Sample{{Name: "/gc/heap/allocs:bytes"}}
+	metrics.Read(sample)
+	return sample[0].Value.Uint64()
 }

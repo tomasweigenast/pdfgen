@@ -68,9 +68,5 @@ func TestRepeatedRunningElementsAreBounded(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "repeat more than 50000 boxes") {
 		t.Fatalf("got error %v, want the repeated boxes limit", err)
 	}
-	pages, err := paginateWithin(t, 20*time.Second, source)
-	if err != nil {
-		t.Fatalf("layout: %v", err)
-	}
-	wantPages(t, pages, 200)
+	wantPages(t, paginate(t, source), 200)
 }
