@@ -77,6 +77,10 @@ type Stream struct {
 	// far.
 	emojis      []Emoji
 	lineAdvance float64
+
+	// budget counts the drawn nodes of vector images of a stream without
+	// resources.
+	budget *drawBudget
 }
 
 // New returns an empty stream that registers its resources in res.

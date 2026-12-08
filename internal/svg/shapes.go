@@ -77,7 +77,7 @@ func drawPolyline(s *SVG, node *Node, fontSize float64) {
 		return
 	}
 	// Each point takes at least two characters of the attribute.
-	s.charge(len(points)/2, segmentsPerUnit)
+	s.charge(len(points)/2, segmentsPerUnit, segmentWeight)
 	x, y, points := point(s, points, fontSize)
 	s.stream.MoveTo(x, y)
 	node.Vertices = append(node.Vertices, [2]float64{x, y})

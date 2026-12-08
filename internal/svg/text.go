@@ -81,7 +81,7 @@ func lengthList(node *Node, key string, fontSize, reference float64) []float64 {
 func drawText(s *SVG, node *Node, fontSize float64) {
 	style := textStyle(node, fontSize)
 	text := node.Text()
-	s.charge(utf8.RuneCountInString(text), lettersPerUnit)
+	s.charge(utf8.RuneCountInString(text), lettersPerUnit, letterWeight)
 	first := s.textLine(text, style)
 	width, height := first.Width, first.Height
 

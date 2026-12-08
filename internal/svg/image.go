@@ -105,6 +105,10 @@ func (i *Image) Draw(s *stream.Stream, w, h float64, _ string) {
 // draw draws the document, counting the drawn nodes in visited, its root
 // being nested depth nodes deep.
 func (i *Image) draw(s *stream.Stream, w, h float64, visited *int, depth int) {
+	if !s.NodesLeft() {
+		// Reported once, when the budget of the document ran out.
+		return
+	}
 	defer func() {
 		if r := recover(); r != nil {
 			logging.Errorf(s.Logger(), "Failed to render SVG image %s", i.baseURL)

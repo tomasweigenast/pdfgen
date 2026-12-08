@@ -196,6 +196,17 @@ func (s *SVG) visit() {
 	if *s.visited > s.elements+maxExpandedNodes {
 		fail("too many nodes drawn")
 	}
+	s.chargeDocument(1)
+}
+
+// chargeDocument counts nodes drawn or measured against the budget shared
+// by every vector image of the page's document, and stops the drawing when
+// it is exhausted: the limit of each document does not bound how often it
+// is drawn.
+func (s *SVG) chargeDocument(nodes int) {
+	if s.stream != nil && !s.stream.ChargeNodes(nodes) {
+		fail("too much drawn in the document")
+	}
 }
 
 // Parse parses an SVG document. url is the address of the document, used to

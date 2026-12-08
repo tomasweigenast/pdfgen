@@ -73,17 +73,18 @@ func (s *Stream) ShowRun(run *linebreak.Run, text string, shift *float64) {
 			// the glyphs it has no document for.
 			var e Emoji
 			var ok bool
-			if color.SVG {
-				e, ok = svgEmoji(run.Face, font, g, s.lineAdvance)
-			} else if color.PNG {
+			switch {
+			case color.SVG:
+				e, ok = s.svgEmoji(run.Face, font, g, s.lineAdvance)
+			case color.PNG:
 				e, ok = pngEmoji(run.Face, font, g, size, logical, s.lineAdvance)
-			} else {
+			default:
 				// The glyph is placed by its advance less its adjustment,
 				// which is in thousandths of an em but taken as ems. The
 				// adjustment counts the offset of the glyph in 1024ths of
 				// a px per px of font size.
 				kerning := logical + g.XOffsetPx()*1024/size - toTJ(advance)
-				e, ok = colrEmoji(run.Face, font, g, s.lineAdvance-kerning*size)
+				e, ok = s.colrEmoji(run.Face, font, g, s.lineAdvance-kerning*size)
 			}
 			if ok {
 				s.emojis = append(s.emojis, e)
@@ -208,21 +209,23 @@ func pngEmoji(face *textfonts.Face, font *fonts.Font, g linebreak.Glyph, size, l
 // document fills a box of one font size by one font size placed at the
 // baseline origin of the glyph, which is what the em square of a document
 // without a viewBox starts at.
-func svgEmoji(face *textfonts.Face, font *fonts.Font, g linebreak.Glyph, advance float64) (Emoji, bool) {
-	doc, ok := face.GlyphSVG(uint16(g.ID))
+func (s *Stream) svgEmoji(face *textfonts.Face, font *fonts.Font, g linebreak.Glyph, advance float64) (Emoji, bool) {
+	id := font.Hash + strconv.Itoa(int(g.ID))
+	doc, ok := s.glyphDocument(id, func() ([]byte, bool) { return face.GlyphSVG(uint16(g.ID)) })
 	if !ok {
 		return Emoji{}, false
 	}
-	return Emoji{ID: font.Hash + strconv.Itoa(int(g.ID)), SVG: doc, A: 1, D: 1, E: advance}, true
+	return Emoji{ID: id, SVG: doc, A: 1, D: 1, E: advance}, true
 }
 
 // colrEmoji returns the image of glyph g of a face with a COLR table, e px
 // from the origin of the line. The document fills a box of one font size by
 // one font size that hangs from the top of the line box.
-func colrEmoji(face *textfonts.Face, font *fonts.Font, g linebreak.Glyph, e float64) (Emoji, bool) {
-	doc, ok := face.GlyphCOLR(uint16(g.ID))
+func (s *Stream) colrEmoji(face *textfonts.Face, font *fonts.Font, g linebreak.Glyph, e float64) (Emoji, bool) {
+	id := font.Hash + strconv.Itoa(int(g.ID))
+	doc, ok := s.glyphDocument(id, func() ([]byte, bool) { return face.GlyphCOLR(uint16(g.ID)) })
 	if !ok {
 		return Emoji{}, false
 	}
-	return Emoji{ID: font.Hash + strconv.Itoa(int(g.ID)), SVG: doc, A: 1, D: 1, E: e, LineTop: true}, true
+	return Emoji{ID: id, SVG: doc, A: 1, D: 1, E: e, LineTop: true}, true
 }
