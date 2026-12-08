@@ -38,6 +38,7 @@ import (
 var commit = "unknown"
 
 func main() {
+	handleInterrupts()
 	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 }
 
@@ -74,12 +75,9 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// convert renders the input and writes the PDF file.
-func convert(cfg *config, stdin io.Reader, stdout io.Writer) error {
-	fetcher, err := newFetcher(cfg)
-	if err != nil {
-		return err
-	}
+// buildOptions turns the command line into the options of the rendering,
+// without the cache, the stylesheets and the attachments, which need files.
+func buildOptions(cfg *config) pdfgen.Options {
 	opts := pdfgen.Options{
 		AttachmentRelationships: cfg.attachmentRelationships,
 		PDFVariant:              cfg.pdfVariant,
@@ -106,12 +104,24 @@ func convert(cfg *config, stdin io.Reader, stdout io.Writer) error {
 	if cfg.dpi != nil {
 		opts.DPI = *cfg.dpi
 	}
+	return opts
+}
+
+// convert renders the input and writes the PDF file.
+func convert(cfg *config, stdin io.Reader, stdout io.Writer) error {
+	fetcher, err := newFetcher(cfg)
+	if err != nil {
+		return err
+	}
+	opts := buildOptions(cfg)
 	if cfg.cacheFolder != "" {
 		cache, err := pdfgen.NewDiskCache(cfg.cacheFolder)
 		if err != nil {
 			return fmt.Errorf("cache folder: %w", err)
 		}
-		defer cache.Close()
+		// An interruption removes the files of the cache as well.
+		forget := cleanups.add(func() { _ = cache.Close() })
+		defer func() { forget(); _ = cache.Close() }()
 		opts.Cache = cache
 	}
 
