@@ -50,7 +50,13 @@ func (o Options) variant() variant { return variant{o.OptimizeImages, o.JPEGQual
 type Cache struct {
 	mu     sync.Mutex
 	images map[cacheKey]Image
-	store  Store
+	// svgFonts gives, by key without font configuration, the configuration
+	// of the SVG image kept for it: only the last one is kept, as renderings
+	// often make a configuration of their own, and the images kept for the
+	// configurations of earlier renderings, with these configurations, would
+	// pile up in a cache shared by every rendering.
+	svgFonts map[cacheKey]*fonts.FontConfiguration
+	store    Store
 }
 
 // NewCache returns an empty cache keeping the image bytes in memory.
@@ -58,7 +64,7 @@ func NewCache() *Cache { return NewCacheWithStore(NewMemoryStore()) }
 
 // NewCacheWithStore returns an empty cache keeping the image bytes in store.
 func NewCacheWithStore(store Store) *Cache {
-	return &Cache{images: make(map[cacheKey]Image), store: store}
+	return &Cache{images: make(map[cacheKey]Image), svgFonts: make(map[cacheKey]*fonts.FontConfiguration), store: store}
 }
 
 func (c *Cache) get(k cacheKey) (Image, bool) {
@@ -71,6 +77,18 @@ func (c *Cache) get(k cacheKey) (Image, bool) {
 func (c *Cache) put(k cacheKey, img Image) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if k.fonts != nil {
+		shared := k
+		shared.fonts = nil
+		if old, ok := c.svgFonts[shared]; ok && old != k.fonts {
+			// The documents drawing the image keep it; the cache forgets
+			// it, and its font configuration.
+			stale := shared
+			stale.fonts = old
+			delete(c.images, stale)
+		}
+		c.svgFonts[shared] = k.fonts
+	}
 	c.images[k] = img
 }
 
