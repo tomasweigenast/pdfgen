@@ -35,6 +35,15 @@ const maxWrapWidth = 1 << 21
 // than this is wider than any page.
 const maxHyphenationScan = 1024
 
+// wordBreakDraft is the number of characters first laid out to break a
+// word anywhere, and wordBreakMargin how many characters must follow the
+// break in that draft for the break to be the one of the whole text, as
+// the shaping and break context of a character spans a few characters.
+const (
+	wordBreakDraft  = 64
+	wordBreakMargin = 16
+)
+
 // NewLayout returns a layout of text that wraps at maxWidth px, or does not
 // wrap when maxWidth is nil. The justification spacing is added to
 // word-spacing when the layout is drawn, see Reactivate.
@@ -109,6 +118,8 @@ func splitFirstLine(ctx *Context, text string, style *Style, maxWidth *float64, 
 	spaceCollapse := style.spaceCollapse()
 
 	originalMaxWidth := maxWidth
+	canBreak := style.WordBreak == "break-all" || (isLineStart &&
+		(style.OverflowWrap == "anywhere" || (style.OverflowWrap == "break-word" && !minimum)))
 	if !textWrap {
 		maxWidth = nil
 	}
@@ -127,6 +138,10 @@ func splitFirstLine(ctx *Context, text string, style *Style, maxWidth *float64, 
 			// Very narrow: keep one word, a space and one letter.
 			if i := strings.IndexByte(text, ' '); i >= 0 {
 				shortText = text[:byteOffset(text, utf8.RuneCountInString(text[:i])+2)]
+			} else {
+				// No space: start with a draft, lengthened below until
+				// the line breaks.
+				shortText = text[:byteOffset(text, wordBreakDraft)]
 			}
 		} else {
 			shortText = text[:byteOffset(text, int(*maxWidth/fontSize*ratio))]
@@ -136,15 +151,20 @@ func splitFirstLine(ctx *Context, text string, style *Style, maxWidth *float64, 
 		// or fewer words, and only its last line is used.
 		layout.reuse = true
 		line, resumeIndex = layout.firstLine()
-		if resumeIndex < 0 && shortText != text {
-			shortText = text
-			layout.SetText(text)
-			line, resumeIndex = layout.firstLine()
-		} else {
-			firstLineText := shortText
-			if resumeIndex >= 0 {
-				firstLineText = shortText[:resumeIndex]
+		// The whole draft fits: lay out a draft twice as long, until the
+		// line breaks or the draft is the whole text. A word that overflows
+		// the line and may be broken anywhere is broken in step 5, which
+		// needs no more of it.
+		for resumeIndex < 0 && shortText != text {
+			if w, _ := LineSize(line, style); canBreak && w > *maxWidth {
+				break
 			}
+			shortText = text[:byteOffset(text, 2*utf8.RuneCountInString(shortText)+1)]
+			layout.SetText(shortText)
+			line, resumeIndex = layout.firstLine()
+		}
+		if resumeIndex >= 0 {
+			firstLineText := shortText[:resumeIndex]
 			if firstLineText != shortText {
 				attrs := attrsRange(layout.logAttrs(), utf8.RuneCountInString(firstLineText)+1, utf8.RuneCountInString(shortText))
 				if nextBreakPoint(attrs) >= 0 {
@@ -320,16 +340,22 @@ func splitFirstLine(ctx *Context, text string, style *Style, maxWidth *float64, 
 
 	// Step 5: break the word if it is too long for the line.
 	lineWidth, _ = LineSize(line, style)
-	canBreak := style.WordBreak == "break-all" || (isLineStart &&
-		(style.OverflowWrap == "anywhere" || (style.OverflowWrap == "break-word" && !minimum)))
 	if available-lineWidth < 0 && canBreak {
-		// Words broken this way are shaped as separate words.
+		// Words broken this way are shaped as separate words. Only the
+		// start of a long text is laid out, twice as much until the line
+		// breaks clear of its end.
 		hyphenated = false
-		layout.SetText(text)
 		layout.setWidth(int(available * fonts.UnitsPerPx))
 		layout.setWrap(wrapChar)
 		var index int
-		line, index = layout.firstLine()
+		for n := wordBreakDraft; ; n *= 2 {
+			draft := text[:byteOffset(text, n)]
+			layout.SetText(draft)
+			line, index = layout.firstLine()
+			if draft == text || (index > 0 && utf8.RuneCountInString(draft[index:]) > wordBreakMargin) {
+				break
+			}
+		}
 		resumeIndex = index
 		if index <= 0 {
 			resumeIndex = line.Length

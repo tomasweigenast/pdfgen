@@ -147,3 +147,39 @@ func TestHyphenationOfLongUnbreakableText(t *testing.T) {
 		}
 	}
 }
+
+// TestBreakingALongWordAnywhere breaks a long word into lines of one or a
+// few characters: each line used to lay out the whole rest of the word.
+func TestBreakingALongWordAnywhere(t *testing.T) {
+	ctx := newTestContext(t)
+	text := strings.Repeat("a", 4000)
+	for _, set := range []func(*Style){
+		func(s *Style) { s.WordBreak = "break-all" },
+		func(s *Style) { s.OverflowWrap = "anywhere" },
+	} {
+		for _, w := range []float64{30, 200} {
+			style := testStyle()
+			set(style)
+			start := time.Now()
+			lines := 0
+			for skip := 0; skip < len(text); lines++ {
+				r := SplitFirstLine(ctx, text[skip:], style, width(w), 0, true, false)
+				if r.ResumeIndex == 0 {
+					t.Fatalf("width %v: no progress at %d", w, skip)
+				}
+				if r.ResumeIndex < 0 {
+					lines++
+					break
+				}
+				skip += r.ResumeIndex
+			}
+			if elapsed := time.Since(start); elapsed > 3*time.Second {
+				t.Errorf("width %v: took %v", w, elapsed)
+			}
+			perLine := max(int(w/16), 1)
+			if want := (len(text) + perLine - 1) / perLine; style.OverflowWrap == "anywhere" && lines != want {
+				t.Errorf("width %v: %d lines, want %d", w, lines, want)
+			}
+		}
+	}
+}
