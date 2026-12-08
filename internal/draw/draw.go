@@ -1,10 +1,17 @@
 package draw
 
 import (
+	"math"
+
 	"github.com/tomasweigenast/pdfgen/internal/boxes"
 	"github.com/tomasweigenast/pdfgen/internal/css/props"
+	"github.com/tomasweigenast/pdfgen/internal/matrix"
 	"github.com/tomasweigenast/pdfgen/internal/pdf/stream"
 )
+
+// maxPDFReal is the largest magnitude of a real that PDF readers accept (ISO
+// 32000-2 Annex C).
+const maxPDFReal = 3.4e38
 
 var noEllipsis = props.KeywordOrString{Keyword: "none"}
 
@@ -44,6 +51,12 @@ func drawStackingContext(s *stream.Stream, ctx *StackingContext) {
 		clipToClipProperty(s, box)
 	}
 
+	// A transform that cannot be applied hides the box, like one without an
+	// inverse (CSS Transforms 1 §2).
+	if m := base.TransformationMatrix; m != nil && !usableTransform(*m, s.CTM()) {
+		return
+	}
+
 	out := s
 	opacity := float64(style.Opacity())
 	if opacity < 1 {
@@ -52,9 +65,6 @@ func drawStackingContext(s *stream.Stream, ctx *StackingContext) {
 	}
 
 	if m := base.TransformationMatrix; m != nil {
-		if m.Determinant() == 0 {
-			return
-		}
 		out.Transform(m.Values())
 	}
 
@@ -115,6 +125,26 @@ func drawStackingContext(s *stream.Stream, ctx *StackingContext) {
 	}
 }
 
+// usableTransform reports whether m can be concatenated to ctm: it has an
+// inverse, and neither it nor the result has a coefficient that is not a
+// number or that PDF readers cannot read. Nested scales that are fine one by
+// one can overflow together.
+func usableTransform(m, ctm matrix.Matrix) bool {
+	if det := m.Determinant(); det == 0 || !finite(det) {
+		return false
+	}
+	for _, mm := range [...]matrix.Matrix{m, m.Mul(ctm)} {
+		a, b, c, d, e, f := mm.Values()
+		for _, v := range [...]float64{a, b, c, d, e, f} {
+			// The negation also rejects a NaN.
+			if !(math.Abs(v) <= maxPDFReal) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // clipToClipProperty restricts the painting of an absolutely positioned box
 // to the rectangle of its clip property. The second and fourth values are the
 // left and right edges, and auto stands for the border box edge.
@@ -133,6 +163,9 @@ func clipToClipProperty(s *stream.Stream, box boxes.Box) {
 	left := edge(1, 0)
 	bottom := edge(2, box.BorderHeight())
 	right := edge(3, box.BorderWidth())
+	if !finite(top, left, bottom, right) {
+		return
+	}
 	s.Rectangle(box.BorderBoxX()+left, box.BorderBoxY()+top, right-left, bottom-top)
 	s.Clip(false)
 	s.EndPath()

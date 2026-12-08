@@ -106,8 +106,18 @@ func drawBackgroundImage(s *stream.Stream, layer *boxes.BackgroundLayer, img ima
 
 	repeatW, posX := repeatStep(repeatX, imgW, paint.Width, pos.Width, posX)
 	repeatH, posY := repeatStep(repeatY, imgH, paint.Height, pos.Height, posY)
-
+	// A pattern needs a positive step, and a matrix that readers can read:
+	// the transform of a box that is scaled by a lot can overflow it.
+	if !(repeatW > 0 && repeatH > 0) {
+		return
+	}
 	m := matrix.New(1, 0, 0, 1, posX+pos.X, posY+pos.Y).Mul(s.CTM())
+	a, b, c, d, e, f := m.Values()
+	for _, v := range [...]float64{a, b, c, d, e, f, repeatW, repeatH} {
+		if !(math.Abs(v) <= maxPDFReal) {
+			return
+		}
+	}
 	pattern := s.AddPattern(0, 0, imgW, imgH, repeatW, repeatH, m)
 	group := pattern.AddGroup(0, 0, repeatW, repeatH)
 
