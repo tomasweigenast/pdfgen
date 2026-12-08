@@ -104,7 +104,11 @@ func drawUse(s *SVG, node *Node, fontSize float64) {
 				tree.Attrib["height"] = formatFloat(box[1] + box[3])
 			}
 		}
+		// The element is drawn as an svg element by this use element only:
+		// symbols are never drawn on their own. SVG 2 §5.5.
+		tag := tree.FullTag()
 		tree.SetTag("svg")
+		s.restores = append(s.restores, func() { tree.SetTag(tag) })
 	}
 
 	// Force the cascade to go through the children again.

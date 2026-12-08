@@ -180,6 +180,10 @@ type SVG struct {
 
 	// elements is the number of elements of the document.
 	elements int
+
+	// restores undo the changes made to the elements of the document while
+	// a node is drawn, once the node and its children are drawn.
+	restores []func()
 }
 
 // visit counts a node drawn or measured, and stops the drawing when the
@@ -317,7 +321,13 @@ func (s *SVG) drawNode(node *Node, fontSize float64, fillStroke bool, context *N
 	// drawn with the transforms and clipping paths of its unfinished nodes.
 	pushed := s.stream
 	saved, done := false, false
+	restores := len(s.restores)
 	defer func() {
+		for len(s.restores) > restores {
+			last := len(s.restores) - 1
+			s.restores[last]()
+			s.restores = s.restores[:last]
+		}
 		s.depth--
 		if !done {
 			s.stream = pushed

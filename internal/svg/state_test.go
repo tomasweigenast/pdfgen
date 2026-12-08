@@ -94,3 +94,35 @@ func TestFailedDrawingDoesNotChangeTheNextDrawing(t *testing.T) {
 		})
 	}
 }
+
+// A symbol drawn by a use element is not drawn on its own, by the same
+// drawing or by the next ones: symbols are only rendered when referenced.
+// SVG 2 §5.5.
+func TestSymbolUsedOutsideDefsIsNotDrawnAgain(t *testing.T) {
+	const head = `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">`
+	for name, svg := range map[string]string{
+		"symbol before":     head + `<symbol id="s"><rect width="5" height="5" fill="red"/></symbol><use href="#s" x="50"/></svg>`,
+		"symbol after":      head + `<use href="#s" x="50"/><symbol id="s"><rect width="5" height="5" fill="red"/></symbol></svg>`,
+		"sized use":         head + `<use href="#s" x="50" width="9" height="9"/><symbol id="s"><rect width="5" height="5" fill="red"/></symbol></svg>`,
+		"nested uses":       head + `<symbol id="t"><use href="#s"/></symbol><symbol id="s"><rect width="5" height="5" fill="red"/></symbol><use href="#t" x="50"/><use href="#s" x="20"/></svg>`,
+		"use of use target": head + `<use href="#s" x="50"/><use href="#s" x="20"/><symbol id="s"><rect width="5" height="5" fill="red"/></symbol></svg>`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			img, err := NewImage([]byte(svg), "", Env{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := strings.Count(svg, `<use`)
+			if name == "nested uses" {
+				want = 2
+			}
+			for i := range 2 {
+				s := newTestStream()
+				img.Draw(s, 100, 100, "")
+				if got := bytes.Count(s.Bytes(), []byte("0 0 5 5 re\nf")); got != want {
+					t.Errorf("drawing %d draws %d rectangles, want %d:\n%s", i+1, got, want, s.Bytes())
+				}
+			}
+		})
+	}
+}
