@@ -345,17 +345,22 @@ func attrsRange(attrs []logAttr, start, end int) []logAttr {
 }
 
 // runeAt returns the character at index i of text, the last character for
-// a non-positive index.
+// a non-positive index. It reads text only up to that character: the text
+// is the rest of a paragraph, split once for each of its lines.
 func runeAt(text string, i int) rune {
-	runes := []rune(text)
-	if len(runes) == 0 {
-		return 0
-	}
 	if i <= 0 {
-		return runes[len(runes)-1]
+		r, size := utf8.DecodeLastRuneInString(text)
+		if size == 0 {
+			return 0
+		}
+		return r
 	}
-	if i >= len(runes) {
-		return 0
+	n := 0
+	for _, r := range text {
+		if n == i {
+			return r
+		}
+		n++
 	}
-	return runes[i]
+	return 0
 }
