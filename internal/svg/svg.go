@@ -284,18 +284,20 @@ func (s *SVG) setSVGSize(node *Node, concreteWidth, concreteHeight float64) {
 // Draw draws the document into a concreteWidth×concreteHeight box at the
 // origin of the stream.
 func (s *SVG) Draw(st *stream.Stream, concreteWidth, concreteHeight float64, baseURL string) {
-	s.draw(st, concreteWidth, concreteHeight, baseURL, new(int))
+	s.draw(st, concreteWidth, concreteHeight, baseURL, new(int), 0)
 }
 
 // draw draws the document, counting the drawn nodes in visited, shared
-// with the drawing of the document that embeds it as an image.
-func (s *SVG) draw(st *stream.Stream, concreteWidth, concreteHeight float64, baseURL string, visited *int) {
+// with the drawing of the document that embeds it as an image, and starting
+// at the nesting depth of the image element that draws it.
+func (s *SVG) draw(st *stream.Stream, concreteWidth, concreteHeight float64, baseURL string, visited *int, depth int) {
 	s.stream = st
 	// A previous drawing stopped by an error may have left text chunks.
 	s.textChunks, s.textStream = nil, nil
 	s.setSVGSize(s.tree, concreteWidth, concreteHeight)
 	s.baseURL = baseURL
 	s.visited = visited
+	s.depth = depth
 	s.drawNode(s.tree, size("12pt", none, none), true, nil)
 }
 
