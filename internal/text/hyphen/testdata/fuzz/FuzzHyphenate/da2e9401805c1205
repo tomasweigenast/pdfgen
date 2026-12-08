@@ -1,0 +1,5 @@
+go test fuzz v1
+string("İİBB")
+string("en")
+int8(-12)
+int8(-42)

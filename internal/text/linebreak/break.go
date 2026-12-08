@@ -1,6 +1,8 @@
 package linebreak
 
 import (
+	"math"
+
 	"github.com/tomasweigenast/pdfgen/internal/text/fonts"
 	"github.com/tomasweigenast/pdfgen/internal/text/shape"
 )
@@ -152,15 +154,15 @@ func (l *Layout) shapeRun(line *Line, st *breakState, it *item) []Glyph {
 		stop = 1
 	}
 	glyphs := []Glyph{{Empty: true}}
+	// The next tab stop is the first one past the current position, never
+	// one before the last tab of the line.
 	i := st.lastTab.index
-	for ; ; i++ {
-		pos := stop * (i + 1)
-		if pos >= current+1 {
-			glyphs[0].XAdvance = int32(pos - current)
-			st.lastTab = tabState{glyph: &glyphs[0], index: i, width: current, pos: pos}
-			break
-		}
+	if current >= 0 {
+		i = max(i, current/stop)
 	}
+	pos := stop * (i + 1)
+	glyphs[0].XAdvance = int32(min(pos-current, math.MaxInt32))
+	st.lastTab = tabState{glyph: &glyphs[0], index: i, width: current, pos: pos}
 	return glyphs
 }
 

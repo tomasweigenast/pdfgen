@@ -54,6 +54,9 @@ type dictionary struct {
 
 	mu    sync.RWMutex
 	cache map[string][]Position
+	// cacheBytes counts the bytes of the words in cache, at most
+	// maxCacheBytes.
+	cacheBytes int
 }
 
 // alternativeParser tracks the position inside a pattern that carries a
@@ -147,6 +150,10 @@ func parseHex(s string) string {
 func isLowerHex(c byte) bool {
 	return c >= '0' && c <= '9' || c >= 'a' && c <= 'f'
 }
+
+// maxCacheBytes bounds the words whose positions a dictionary keeps.
+// Dictionaries are shared by every document for the life of the process.
+const maxCacheBytes = 1 << 20
 
 // parseDictionary reads the contents of a hyph_*.dic file.
 func parseDictionary(data []byte) (*dictionary, error) {
@@ -268,7 +275,14 @@ func (d *dictionary) positions(word string) []Position {
 		}
 	}
 	d.mu.Lock()
-	d.cache[word] = points
+	if d.cacheBytes+len(word) > maxCacheBytes {
+		clear(d.cache)
+		d.cacheBytes = 0
+	}
+	if len(word) <= maxCacheBytes {
+		d.cache[word] = points
+		d.cacheBytes += len(word)
+	}
 	d.mu.Unlock()
 	return points
 }

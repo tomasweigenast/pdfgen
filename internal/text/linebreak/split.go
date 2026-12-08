@@ -29,6 +29,21 @@ type SplitResult struct {
 // in 32-bit 1/1024 px units and are treated as unconstrained.
 const maxWrapWidth = 1 << 21
 
+// maxHyphenationScan is how many characters into the next line hyphenation
+// points are looked for. Each point is tried by laying out the text up to
+// it, which is quadratic in the number of points; a hyphenated line longer
+// than this is wider than any page.
+const maxHyphenationScan = 1024
+
+// wordBreakDraft is the number of characters first laid out to break a
+// word anywhere, and wordBreakMargin how many characters must follow the
+// break in that draft for the break to be the one of the whole text, as
+// the shaping and break context of a character spans a few characters.
+const (
+	wordBreakDraft  = 64
+	wordBreakMargin = 16
+)
+
 // NewLayout returns a layout of text that wraps at maxWidth px, or does not
 // wrap when maxWidth is nil. The justification spacing is added to
 // word-spacing when the layout is drawn, see Reactivate.
@@ -93,9 +108,48 @@ func firstLineMetrics(line *Line, text string, layout *Layout, resumeIndex int, 
 // Unless a line is hyphenated, the trailing spaces of a line are left out
 // of its width when spaces collapse.
 func SplitFirstLine(ctx *Context, text string, style *Style, maxWidth *float64, justificationSpacing float64, isLineStart, minimum bool) SplitResult {
-	r := splitFirstLine(ctx, text, style, maxWidth, justificationSpacing, isLineStart, minimum)
+	valid := text
+	if !utf8.ValidString(text) {
+		// Lines are laid out on valid text, each invalid byte replaced by
+		// U+FFFD as when decoding, and the offsets of the result are given
+		// back in the bytes of text.
+		valid = toValidUTF8Bytes(text)
+	}
+	r := splitFirstLine(ctx, valid, style, maxWidth, justificationSpacing, isLineStart, minimum)
 	r.Layout.release()
+	// A lone space is laid out with a zero-width space after it, which
+	// the length must not count.
+	r.Length = min(r.Length, len(valid))
+	if valid != text {
+		r.Length = sourceOffset(text, r.Length)
+		if r.ResumeIndex >= 0 {
+			r.ResumeIndex = sourceOffset(text, r.ResumeIndex)
+		}
+	}
 	return r
+}
+
+// toValidUTF8Bytes returns text with each invalid byte replaced by U+FFFD.
+func toValidUTF8Bytes(text string) string {
+	var b strings.Builder
+	b.Grow(len(text) + 8)
+	for _, r := range text {
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+// sourceOffset converts a byte offset in toValidUTF8Bytes(text) to the
+// offset of the same character in text.
+func sourceOffset(text string, offset int) int {
+	valid := 0
+	for i, r := range text {
+		if valid >= offset {
+			return i
+		}
+		valid += utf8.RuneLen(r)
+	}
+	return len(text)
 }
 
 func splitFirstLine(ctx *Context, text string, style *Style, maxWidth *float64, justificationSpacing float64, isLineStart, minimum bool) SplitResult {
@@ -103,6 +157,8 @@ func splitFirstLine(ctx *Context, text string, style *Style, maxWidth *float64, 
 	spaceCollapse := style.spaceCollapse()
 
 	originalMaxWidth := maxWidth
+	canBreak := style.WordBreak == "break-all" || (isLineStart &&
+		(style.OverflowWrap == "anywhere" || (style.OverflowWrap == "break-word" && !minimum)))
 	if !textWrap {
 		maxWidth = nil
 	}
@@ -115,12 +171,18 @@ func splitFirstLine(ctx *Context, text string, style *Style, maxWidth *float64, 
 	var layout *Layout
 	var line *Line
 	var resumeIndex int
+	wordDraft := false
 	fontSize := style.Font.Size
 	if maxWidth != nil && !math.IsInf(*maxWidth, 1) && fontSize != 0 {
 		if fontSize*ratio > *maxWidth {
 			// Very narrow: keep one word, a space and one letter.
 			if i := strings.IndexByte(text, ' '); i >= 0 {
 				shortText = text[:byteOffset(text, utf8.RuneCountInString(text[:i])+2)]
+			} else if canBreak {
+				// No space in a word that may be broken anywhere: start
+				// with a draft, lengthened below while it overflows.
+				shortText = text[:byteOffset(text, wordBreakDraft)]
+				wordDraft = true
 			}
 		} else {
 			shortText = text[:byteOffset(text, int(*maxWidth/fontSize*ratio))]
@@ -131,14 +193,24 @@ func splitFirstLine(ctx *Context, text string, style *Style, maxWidth *float64, 
 		layout.reuse = true
 		line, resumeIndex = layout.firstLine()
 		if resumeIndex < 0 && shortText != text {
+			// The whole draft is on the line. A word drafted because it
+			// may be broken anywhere and that overflows is broken in step 5, which
+			// needs no more of it; otherwise lay out the whole text.
+			if w, _ := LineSize(line, style); !wordDraft || w <= *maxWidth {
+				shortText = text
+				layout.SetText(text)
+				line, resumeIndex = layout.firstLine()
+			}
+		} else if wordDraft && resumeIndex >= 0 && shortText != text &&
+			utf8.RuneCountInString(shortText[resumeIndex:]) <= wordBreakMargin {
+			// The draft of a word broke too close to its end to be the
+			// break of the whole text.
 			shortText = text
 			layout.SetText(text)
 			line, resumeIndex = layout.firstLine()
-		} else {
-			firstLineText := shortText
-			if resumeIndex >= 0 {
-				firstLineText = shortText[:resumeIndex]
-			}
+		}
+		if resumeIndex >= 0 {
+			firstLineText := shortText[:resumeIndex]
 			if firstLineText != shortText {
 				attrs := attrsRange(layout.logAttrs(), utf8.RuneCountInString(firstLineText)+1, utf8.RuneCountInString(shortText))
 				if nextBreakPoint(attrs) >= 0 {
@@ -227,6 +299,7 @@ func splitFirstLine(ctx *Context, text string, style *Style, maxWidth *float64, 
 		if bp := nextBreakPointInText(nextText, lang); bp > 0 {
 			nextText = nextText[:bp]
 		}
+		nextText = nextText[:min(len(nextText), maxHyphenationScan)]
 		for len(nextText) > 0 {
 			start, end, ok := nextWordBoundaries(nextText, lang)
 			if !ok {
@@ -260,7 +333,7 @@ func splitFirstLine(ctx *Context, text string, style *Style, maxWidth *float64, 
 			firstLineText, secondLineText = "", firstLineText
 		}
 		runes := []rune(secondLineText)
-		for i := len(runes) - 1; i >= 0; i-- {
+		for i := min(len(runes), maxHyphenationScan) - 1; i >= 0; i-- {
 			if runes[i] == '\u00ad' {
 				attempts = append(attempts, string(runes[:i+1]))
 			}
@@ -313,16 +386,22 @@ func splitFirstLine(ctx *Context, text string, style *Style, maxWidth *float64, 
 
 	// Step 5: break the word if it is too long for the line.
 	lineWidth, _ = LineSize(line, style)
-	canBreak := style.WordBreak == "break-all" || (isLineStart &&
-		(style.OverflowWrap == "anywhere" || (style.OverflowWrap == "break-word" && !minimum)))
 	if available-lineWidth < 0 && canBreak {
-		// Words broken this way are shaped as separate words.
+		// Words broken this way are shaped as separate words. Only the
+		// start of a long text is laid out, twice as much until the line
+		// breaks clear of its end.
 		hyphenated = false
-		layout.SetText(text)
 		layout.setWidth(int(available * fonts.UnitsPerPx))
 		layout.setWrap(wrapChar)
 		var index int
-		line, index = layout.firstLine()
+		for n := wordBreakDraft; ; n *= 2 {
+			draft := text[:byteOffset(text, n)]
+			layout.SetText(draft)
+			line, index = layout.firstLine()
+			if draft == text || (index > 0 && utf8.RuneCountInString(draft[index:]) > wordBreakMargin) {
+				break
+			}
+		}
 		resumeIndex = index
 		if index <= 0 {
 			resumeIndex = line.Length
