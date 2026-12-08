@@ -300,9 +300,7 @@ func computeTableWidths(ctx *Context, wrapper boxes.Box, table *boxes.TableBox) 
 	slices.Sort(spanSizes)
 	for _, span := range spanSizes {
 		contributions := make([]float64, gridWidth)
-		for i, percentage := range percentages {
-			contributions[i] = percentage
-		}
+		copy(contributions, percentages)
 		for _, spanning := range spans[span] {
 			share := newSpanPercentageShare(spanning.cell, percentages, maximums)
 			for i := spanning.from; i < spanning.to; i++ {
