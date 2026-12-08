@@ -77,3 +77,43 @@ func TestBalanceSearch(t *testing.T) {
 		})
 	}
 }
+
+// A column width and a gap of 0 fit infinitely many columns: the count
+// must not depend on how the platform converts an infinite float to int.
+func TestZeroColumnWidth(t *testing.T) {
+	pages := paginate(t, `
+      <style>
+        @page { size: 200px 200px; margin: 0 }
+        body { margin: 0; font-family: testfont }
+      </style>
+      <div style="columns: 0px 5; column-gap: 0; height: 50px"><p>a b c d e f</p></div>`)
+	wantPages(t, pages, 1)
+	_, columns := columnsOf(t, pages[0])
+	// Five columns of 40px, three of them with content.
+	if len(columns) != 3 {
+		t.Fatalf("got %d columns, want 3", len(columns))
+	}
+	for _, column := range columns {
+		if width := boxWidth(column); width != 40 {
+			t.Fatalf("column width = %v, want 40", width)
+		}
+	}
+}
+
+func TestColumnsThatFit(t *testing.T) {
+	for _, tt := range []struct {
+		available, gap, width float64
+		want                  int
+	}{
+		{300, 0, 100, 3},
+		{300, 10, 100, 2},
+		{50, 0, 100, 1},
+		{200, 0, 0, maxColumnsThatFit},
+		{0, 0, 0, 1},
+		{1e300, 0, 1, maxColumnsThatFit},
+	} {
+		if got := columnsThatFit(tt.available, tt.gap, tt.width); got != tt.want {
+			t.Errorf("columnsThatFit(%v, %v, %v) = %d, want %d", tt.available, tt.gap, tt.width, got, tt.want)
+		}
+	}
+}

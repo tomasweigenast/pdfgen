@@ -93,6 +93,27 @@ func (s *balanceSearch) next(height float64, fits bool, maxHeight float64) (next
 	return middle, false, false
 }
 
+// maxColumnsThatFit bounds the number of columns of a given width that
+// fit in a container. More columns than this are narrower than any device
+// pixel; the bound keeps the conversion to int defined.
+const maxColumnsThatFit = math.MaxInt32
+
+// columnsThatFit returns how many columns of a given width, separated by
+// gap, fit in a container, at least 1 (CSS Multi-column Layout 1 §3.4:
+// N = max(1, floor((U + column-gap) / (column-width + column-gap)))). A
+// column width and gap of 0 give an infinite number of columns, or NaN for
+// an empty container, whose conversion to int depends on the platform.
+func columnsThatFit(available, gap, columnWidth float64) int {
+	n := math.Floor((available + gap) / (columnWidth + gap))
+	switch {
+	case math.IsNaN(n) || n < 1:
+		return 1
+	case n > maxColumnsThatFit:
+		return maxColumnsThatFit
+	}
+	return int(n)
+}
+
 // columnGroup is a run of children of a multi-column container: either the
 // children shared between columns, or one spanning element.
 type columnGroup struct {
@@ -157,10 +178,10 @@ func columnsLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) B
 		count = columnCount.N
 		width = max(0, b.Width.V-float64(count-1)*gap) / float64(count)
 	case !columnWidth.IsAuto() && columnCount.Keyword == "auto":
-		count = max(1, int(math.Floor((b.Width.V+gap)/(columnWidth.Dimension.Value+gap))))
+		count = columnsThatFit(b.Width.V, gap, columnWidth.Dimension.Value)
 		width = (b.Width.V+gap)/float64(count) - gap
 	default:
-		count = max(1, min(columnCount.N, int(math.Floor((b.Width.V+gap)/(columnWidth.Dimension.Value+gap)))))
+		count = min(columnCount.N, columnsThatFit(b.Width.V, gap, columnWidth.Dimension.Value))
 		width = (b.Width.V+gap)/float64(count) - gap
 	}
 
