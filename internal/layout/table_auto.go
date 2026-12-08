@@ -33,9 +33,18 @@ type tableWidths struct {
 	columnCells [][]*boxes.TableCellBox
 }
 
+// maxTableColumns is the widest grid a table has. HTML limits one colspan to
+// 1000 columns (HTML Standard §4.9.11), but a row of such cells would still
+// make a grid tens of thousands of columns wide, and the grid has a slot for
+// every row of every column. Cells that start beyond the last column are
+// ignored, and cells that reach beyond it are cut, as for any row that has
+// more columns than the table.
+const maxTableColumns = 1000
+
 // tableGridOf returns the cells of a table by row, with the grid of the
 // table: a cell is in the row and the column where it starts. Slots covered
-// by spanning cells are nil.
+// by spanning cells are nil. The grid has at most maxTableColumns columns,
+// and the cells that reach beyond them lose the columns they span there.
 func tableGridOf(t *boxes.TableBox) (grid [][]*boxes.TableCellBox, width int) {
 	height := 0
 	row := 0
@@ -43,6 +52,10 @@ func tableGridOf(t *boxes.TableBox) (grid [][]*boxes.TableCellBox, width int) {
 		for _, rowBox := range boxes.ChildrenOf(group) {
 			for _, child := range boxes.ChildrenOf(rowBox) {
 				if cell, ok := child.(*boxes.TableCellBox); ok {
+					if cell.GridX >= maxTableColumns {
+						continue
+					}
+					cell.ColSpan = min(cell.ColSpan, maxTableColumns-cell.GridX)
 					width = max(width, cell.GridX+cell.ColSpan)
 					height = max(height, row+cell.RowSpan)
 				}
@@ -58,7 +71,7 @@ func tableGridOf(t *boxes.TableBox) (grid [][]*boxes.TableCellBox, width int) {
 	for _, group := range t.Children {
 		for _, rowBox := range boxes.ChildrenOf(group) {
 			for _, child := range boxes.ChildrenOf(rowBox) {
-				if cell, ok := child.(*boxes.TableCellBox); ok {
+				if cell, ok := child.(*boxes.TableCellBox); ok && cell.GridX < maxTableColumns {
 					grid[row][cell.GridX] = cell
 				}
 			}
