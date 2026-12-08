@@ -119,6 +119,11 @@ func FuzzBitmapTables(f *testing.F) {
 			if bitmap == nil {
 				bitmap = strike.compose(g, "fuzz")
 			}
+			// The image of a Type 3 glyph has as many bytes as its width
+			// and height say, or none when there are no pixels to draw.
+			if want := g.height * g.stride; len(bitmap) != want && len(bitmap) != 0 {
+				t.Fatalf("glyph %d: %d bytes of image, want %d", gid, len(bitmap), want)
+			}
 			allocated += len(bitmap)
 		}
 		if allocated > 1<<30 {
