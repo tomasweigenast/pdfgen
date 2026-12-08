@@ -550,3 +550,22 @@ func TestMeasuresAreSharedByTheStylesOfADocument(t *testing.T) {
 		t.Errorf("ex = %v and %v, want 0.7998", a, b)
 	}
 }
+
+func TestTabSizeIsBounded(t *testing.T) {
+	for _, tc := range []struct {
+		css  string
+		want linebreak.TabSize
+	}{
+		{"tab-size: 4", linebreak.TabSize{Spaces: 4}},
+		{"tab-size: 99999999999", linebreak.TabSize{Spaces: maxTabSpaces}},
+		{"tab-size: 9223372036854775807", linebreak.TabSize{Spaces: maxTabSpaces}},
+		{"tab-size: -5", linebreak.TabSize{IsLength: true}},
+		{"tab-size: 1e300px", linebreak.TabSize{Length: maxTabLength, IsLength: true}},
+		{"tab-size: 12px", linebreak.TabSize{Length: 12, IsLength: true}},
+	} {
+		s := family(t, tc.css)[0]
+		if got := s.tabSize(); got != tc.want {
+			t.Errorf("%s: tabSize() = %+v, want %+v", tc.css, got, tc.want)
+		}
+	}
+}
