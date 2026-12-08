@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"image/jpeg"
+	"math"
 	"runtime"
 	"testing"
 )
@@ -59,15 +60,20 @@ func TestProgressiveJPEGDecodeCost(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			var before, after runtime.MemStats
-			runtime.GC()
-			runtime.ReadMemStats(&before)
-			_, err = jpeg.Decode(bytes.NewReader(data))
-			runtime.ReadMemStats(&after)
-			if err == nil {
-				t.Fatal("the scan decoded")
+			// TotalAlloc counts the whole process: other goroutines can only
+			// add to it, so the least of a few runs is the decoder's.
+			allocated := int64(math.MaxInt64)
+			for range 3 {
+				var before, after runtime.MemStats
+				runtime.GC()
+				runtime.ReadMemStats(&before)
+				_, err = jpeg.Decode(bytes.NewReader(data))
+				runtime.ReadMemStats(&after)
+				if err == nil {
+					t.Fatal("the scan decoded")
+				}
+				allocated = min(allocated, int64(after.TotalAlloc-before.TotalAlloc))
 			}
-			allocated := int64(after.TotalAlloc - before.TotalAlloc)
 			// The samples made from the image come on top of what the decoder
 			// takes.
 			if estimate := jpegDecodeCost(info); estimate < allocated {
