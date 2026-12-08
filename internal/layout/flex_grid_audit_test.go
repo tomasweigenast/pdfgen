@@ -1,0 +1,100 @@
+package layout_test
+
+import (
+	"fmt"
+	"math"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/tomasweigenast/pdfgen/internal/boxes"
+	"github.com/tomasweigenast/pdfgen/internal/testutil/boxtest"
+)
+
+// renderWithin lays out a document and fails the test when it takes longer
+// than limit, which is how a loop that makes no progress shows up.
+func renderWithin(t *testing.T, limit time.Duration, source string) []*boxes.PageBox {
+	t.Helper()
+	type result struct{ pages []*boxes.PageBox }
+	done := make(chan result, 1)
+	go func() {
+		done <- result{boxtest.RenderPages(t, `<style>@page{size:200px 200px}</style>`+source)}
+	}()
+	select {
+	case r := <-done:
+		return r.pages
+	case <-time.After(limit):
+		t.Fatalf("layout did not finish in %v", limit)
+		return nil
+	}
+}
+
+// assertFiniteGeometry walks the boxes and fails on a position or a size that
+// is NaN or infinite.
+func assertFiniteGeometry(t *testing.T, box boxes.Box) {
+	t.Helper()
+	b := box.Base()
+	for name, v := range map[string]float64{
+		"x": b.PositionX, "y": b.PositionY, "width": b.Width.Or(0), "height": b.Height.Or(0),
+	} {
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			t.Fatalf("%v has a non-finite %s: %v", box, name, v)
+		}
+	}
+	for _, c := range boxes.ChildrenOf(box) {
+		assertFiniteGeometry(t, c)
+	}
+}
+
+func TestGridSpanOfNamedLineTerminates(t *testing.T) {
+	for _, flow := range []string{"row", "row dense", "column", "column dense"} {
+		t.Run(flow, func(t *testing.T) {
+			renderWithin(t, 20*time.Second, fmt.Sprintf(
+				`<div style="display:grid;grid-auto-flow:%s"><div style="grid-row:span foo;grid-column:1">a</div>`+
+					`<div style="grid-column:span foo;grid-row:1">b</div><div>c</div></div>`, flow))
+		})
+	}
+}
+
+func TestGridImplicitTracksAreCapped(t *testing.T) {
+	// 400 items that each span 10000 rows would add four million implicit
+	// tracks.
+	items := strings.Repeat(`<div style="grid-row:span 10000">a</div>`, 400)
+	pages := renderWithin(t, 20*time.Second, `<div style="display:grid">`+items+`</div>`)
+	for _, p := range pages {
+		assertFiniteGeometry(t, p)
+	}
+}
+
+func TestGridImplicitColumnsAreCapped(t *testing.T) {
+	items := strings.Repeat(`<div style="grid-column:span 10000">a</div>`, 400)
+	renderWithin(t, 20*time.Second, `<div style="display:grid;grid-auto-flow:column">`+items+`</div>`)
+}
+
+func TestGridPlacementWorkIsBounded(t *testing.T) {
+	for name, style := range map[string]string{
+		"dense":  `grid-auto-flow:row dense`,
+		"sparse": ``,
+	} {
+		t.Run(name, func(t *testing.T) {
+			items := strings.Repeat(`<div style="grid-column:1;grid-row:span 3">a</div>`, 1500)
+			renderWithin(t, 20*time.Second, `<div style="display:grid;grid-auto-rows:0;`+style+`">`+items+`</div>`)
+		})
+	}
+}
+
+func TestGridRepeatCountIsCapped(t *testing.T) {
+	for name, template := range map[string]string{
+		"tracks": `repeat(100000000, 1px)`,
+		"nested": `repeat(100000, repeat(100000, 1px))`,
+		"names":  `repeat(100000, repeat(100000, [a]))`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			pages := renderWithin(t, 20*time.Second,
+				`<div style="display:grid;grid-template-columns:`+template+`"><div>x</div><div>y</div></div>`)
+			for _, p := range pages {
+				assertFiniteGeometry(t, p)
+			}
+		})
+	}
+}
