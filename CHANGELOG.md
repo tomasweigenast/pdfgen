@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.7.0](https://github.com/tomasweigenast/pdfgen/compare/v0.6.0...v0.7.0) (2026-12-08)
+
+
+### Features
+
+* break Southeast Asian text by dictionary, per-rendering loggers and closer font fallback ([a0c5958](https://github.com/tomasweigenast/pdfgen/commit/a0c5958c396acacff56b5767274ec63694f19739))
+* break Thai, Lao, Khmer and Burmese text between dictionary words ([40d94ab](https://github.com/tomasweigenast/pdfgen/commit/40d94ab92331a5a59d86d4b8c77fd9c95fcde0fc))
+* let each rendering send its warnings to its own logger ([8b93797](https://github.com/tomasweigenast/pdfgen/commit/8b93797c1badf01261d15a0f7d453d23021edcd0))
+
+
+### Bug Fixes
+
+* apply font style and exact optical size to variable font axes ([b0025e9](https://github.com/tomasweigenast/pdfgen/commit/b0025e9be1c2e1f444a14326f54aa9d9b9b5628e))
+* avoid three PDF/A validation failures ([9eb3f37](https://github.com/tomasweigenast/pdfgen/commit/9eb3f375cba8d400b41fc42839332b6295437a31))
+* choose fallback fonts by language and script before coverage ([9b71680](https://github.com/tomasweigenast/pdfgen/commit/9b7168045cd34b482012aa91493dae2544899a44))
+
+
+### Performance Improvements
+
+* remember the closest installed face of each family and aspect ([00e89dc](https://github.com/tomasweigenast/pdfgen/commit/00e89dc03ddd0ed9f87c0ed094efd12b467edd1b))
+* reuse line breaking buffers within a paragraph ([a9e1026](https://github.com/tomasweigenast/pdfgen/commit/a9e102678920a0c0d630048c5ace9dcec8152ecc))
+
 ## [0.6.0](https://github.com/tomasweigenast/pdfgen/compare/v0.5.0...v0.6.0) (2026-12-07)
 
 
