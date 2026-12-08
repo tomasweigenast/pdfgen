@@ -13,7 +13,9 @@ func init() {
 // be expressed in PDF: feOffset moves the element and feBlend sets the
 // blend mode used to draw it. Other primitives are ignored.
 func applyFilterPrimitives(s *SVG, node, filter *Node, fontSize float64) {
-	for _, child := range filter.Children() {
+	primitives := filter.Children()
+	s.charge(len(primitives), segmentsPerUnit)
+	for _, child := range primitives {
 		switch child.Tag() {
 		case "feOffset":
 			var dx, dy float64

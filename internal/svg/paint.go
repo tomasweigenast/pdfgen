@@ -6,6 +6,13 @@ import (
 	"strings"
 )
 
+// maxDashArrayLength is the number of lengths of a stroke-dasharray beyond
+// which the drawing of the document stops. Every shape that inherits the
+// array writes it to the content stream, so a long one would multiply the
+// size of the stream by the number of shapes; real dash patterns have a few
+// lengths.
+const maxDashArrayLength = 1024
+
 var paintURLPattern = regexp.MustCompile(`(url\(.+\)) *(.*)`)
 
 // Paint returns the paint server id and the color of the fill or stroke
@@ -70,6 +77,9 @@ func (s *SVG) setGraphicalState(node *Node, fontSize float64, context *Node) (fi
 	var dashArray []float64
 	for _, value := range strings.Fields(normalize(node.Get("stroke-dasharray", ""))) {
 		if value != "none" {
+			if len(dashArray) == maxDashArrayLength {
+				fail("stroke-dasharray with more than %d lengths", maxDashArrayLength)
+			}
 			dashArray = append(dashArray, s.length(value, fontSize))
 		}
 	}
