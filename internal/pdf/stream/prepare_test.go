@@ -82,3 +82,31 @@ func TestPreparingLeavesNoGoroutines(t *testing.T) {
 		t.Errorf("%d goroutines after Embed, %d before", after, before)
 	}
 }
+
+// panickingImage panics while it is prepared, and while it is embedded too,
+// as an image whose decoding fails that way does.
+type panickingImage struct{ testImage }
+
+func (*panickingImage) Prepare(*slog.Logger, float64) error { panic("prepare failed") }
+
+func (*panickingImage) Embed(*slog.Logger, *writer.PDF, bool, float64) (writer.Ref, error) {
+	panic("embed failed")
+}
+
+// A panic while an image is prepared in parallel reaches the goroutine that
+// embeds the images, where the caller can recover from it, instead of ending
+// the program.
+func TestPanicWhilePreparingReachesTheCaller(t *testing.T) {
+	res := stream.NewResources(nil)
+	page := stream.New(res, stream.Options{})
+	page.AddImage(&panickingImage{testImage{id: "p"}}, false, 1)
+	page.AddImage(&testImage{id: "ok"}, false, 1)
+	defer func() {
+		if r := recover(); r != "embed failed" {
+			t.Errorf("recovered %v, want the panic of Embed", r)
+		}
+	}()
+	pdf := writer.New()
+	_ = res.Embed(pdf, pdf.Reserve())
+	t.Error("embedding did not panic")
+}
