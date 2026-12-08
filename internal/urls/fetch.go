@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -91,8 +92,9 @@ const UserAgent = "pdfgen"
 // DefaultFetcher fetches file:, http:, https: and data: URLs. Other schemes,
 // FTP included, are rejected with an error.
 type DefaultFetcher struct {
-	// Timeout bounds connecting and waiting for the response headers. Zero
-	// or less means no limit.
+	// Timeout bounds connecting, waiting for the response headers and
+	// each wait for more of the body, like a socket timeout: a body that
+	// keeps arriving may take longer in total. Zero or less means no limit.
 	Timeout time.Duration
 	// TLSConfig configures HTTPS connections; nil uses the defaults.
 	TLSConfig *tls.Config
@@ -191,8 +193,10 @@ func (f *DefaultFetcher) fetch(ctx context.Context, url string, headers http.Hea
 }
 
 func (f *DefaultFetcher) fetchHTTP(ctx context.Context, url string, headers http.Header) (*Response, error) {
+	ctx, cancel := context.WithCancel(ctx)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
+		cancel()
 		return nil, err
 	}
 	req.Header.Set("User-Agent", UserAgent)
@@ -206,14 +210,16 @@ func (f *DefaultFetcher) fetchHTTP(ctx context.Context, url string, headers http
 
 	resp, err := f.httpClient().Do(req)
 	if err != nil {
+		cancel()
 		return nil, err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		resp.Body.Close()
+		cancel()
 		return nil, &HTTPError{Status: resp.StatusCode, URL: url}
 	}
 
-	body := decodeBody(resp.Body, resp.Header.Get("Content-Encoding"))
+	body := decodeBody(newIdleBody(resp.Body, f.Timeout, cancel), resp.Header.Get("Content-Encoding"))
 	resp.Header.Del("Content-Encoding")
 	out := &Response{
 		URL:    resp.Request.URL.String(),
@@ -238,6 +244,59 @@ func parseContentType(value string) (mimeType, charset string) {
 	return mt, params["charset"]
 }
 
+// errBodyTimeout is returned when no body bytes arrive within the timeout.
+var errBodyTimeout = errors.New("timed out reading the response body")
+
+// idleBody cancels the request when a read waits longer than timeout, so a
+// server that stalls after the headers cannot hang the caller. Closing it
+// releases the request.
+type idleBody struct {
+	src     io.ReadCloser
+	timeout time.Duration
+	cancel  context.CancelFunc
+	timer   *time.Timer
+	expired atomic.Bool
+}
+
+func newIdleBody(src io.ReadCloser, timeout time.Duration, cancel context.CancelFunc) *idleBody {
+	b := &idleBody{src: src, timeout: timeout, cancel: cancel}
+	if timeout > 0 {
+		b.timer = time.AfterFunc(timeout, func() {
+			b.expired.Store(true)
+			cancel()
+		})
+	}
+	return b
+}
+
+func (b *idleBody) Read(p []byte) (int, error) {
+	if b.timer != nil {
+		b.timer.Reset(b.timeout)
+	}
+	n, err := b.src.Read(p)
+	if err != nil && err != io.EOF && b.expired.Load() {
+		err = errBodyTimeout
+	}
+	return n, err
+}
+
+func (b *idleBody) Close() error {
+	if b.timer != nil {
+		b.timer.Stop()
+	}
+	err := b.src.Close()
+	b.cancel()
+	return err
+}
+
+// maxDecodedBody bounds the decompressed size of a gzip-coded response.
+// Deflate inflates up to about 1000 times, so without it a body of a few
+// megabytes expands to gigabytes in memory. 256 MiB is far above any
+// stylesheet, image or attachment a page uses.
+const maxDecodedBody = 256 << 20
+
+var errBodyTooLarge = fmt.Errorf("decompressed response body is larger than %d bytes", maxDecodedBody)
+
 // decodeBody undoes a gzip content coding. Any other coding is left as is. The
 // decoder starts reading on first use, so an empty body is not an error until
 // it is read.
@@ -253,6 +312,7 @@ type decodedBody struct {
 	open func(io.Reader) (io.Reader, error)
 	r    io.Reader
 	err  error
+	n    int64
 }
 
 func (d *decodedBody) Read(p []byte) (int, error) {
@@ -265,7 +325,14 @@ func (d *decodedBody) Read(p []byte) (int, error) {
 	if d.err != nil {
 		return 0, d.err
 	}
-	return d.r.Read(p)
+	n, err := d.r.Read(p)
+	if d.n += int64(n); d.n > maxDecodedBody {
+		n -= int(d.n - maxDecodedBody)
+		d.n = maxDecodedBody
+		d.err = errBodyTooLarge
+		return n, d.err
+	}
+	return n, err
 }
 
 func (d *decodedBody) Close() error { return d.src.Close() }
