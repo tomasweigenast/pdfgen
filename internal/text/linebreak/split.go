@@ -171,16 +171,18 @@ func splitFirstLine(ctx *Context, text string, style *Style, maxWidth *float64, 
 	var layout *Layout
 	var line *Line
 	var resumeIndex int
+	wordDraft := false
 	fontSize := style.Font.Size
 	if maxWidth != nil && !math.IsInf(*maxWidth, 1) && fontSize != 0 {
 		if fontSize*ratio > *maxWidth {
 			// Very narrow: keep one word, a space and one letter.
 			if i := strings.IndexByte(text, ' '); i >= 0 {
 				shortText = text[:byteOffset(text, utf8.RuneCountInString(text[:i])+2)]
-			} else {
-				// No space: start with a draft, lengthened below until
-				// the line breaks.
+			} else if canBreak {
+				// No space in a word that may be broken anywhere: start
+				// with a draft, lengthened below while it overflows.
 				shortText = text[:byteOffset(text, wordBreakDraft)]
+				wordDraft = true
 			}
 		} else {
 			shortText = text[:byteOffset(text, int(*maxWidth/fontSize*ratio))]
@@ -190,16 +192,21 @@ func splitFirstLine(ctx *Context, text string, style *Style, maxWidth *float64, 
 		// or fewer words, and only its last line is used.
 		layout.reuse = true
 		line, resumeIndex = layout.firstLine()
-		// The whole draft fits: lay out a draft twice as long, until the
-		// line breaks or the draft is the whole text. A word that overflows
-		// the line and may be broken anywhere is broken in step 5, which
-		// needs no more of it.
-		for resumeIndex < 0 && shortText != text {
-			if w, _ := LineSize(line, style); canBreak && w > *maxWidth {
-				break
+		if resumeIndex < 0 && shortText != text {
+			// The whole draft is on the line. A word drafted because it
+			// may be broken anywhere and that overflows is broken in step 5, which
+			// needs no more of it; otherwise lay out the whole text.
+			if w, _ := LineSize(line, style); !wordDraft || w <= *maxWidth {
+				shortText = text
+				layout.SetText(text)
+				line, resumeIndex = layout.firstLine()
 			}
-			shortText = text[:byteOffset(text, 2*utf8.RuneCountInString(shortText)+1)]
-			layout.SetText(shortText)
+		} else if wordDraft && resumeIndex >= 0 && shortText != text &&
+			utf8.RuneCountInString(shortText[resumeIndex:]) <= wordBreakMargin {
+			// The draft of a word broke too close to its end to be the
+			// break of the whole text.
+			shortText = text
+			layout.SetText(text)
 			line, resumeIndex = layout.firstLine()
 		}
 		if resumeIndex >= 0 {

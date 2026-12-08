@@ -212,3 +212,16 @@ func TestLoneSpaceWithWordSpacing(t *testing.T) {
 		t.Errorf("length %d, want 1", r.Length)
 	}
 }
+
+// TestNarrowDraftEndingInSpaces keeps a word that fits on the first line
+// when the start of the text first laid out ends inside a run of spaces.
+func TestNarrowDraftEndingInSpaces(t *testing.T) {
+	ctx := newTestContext(t)
+	style := testStyle()
+	for _, start := range []bool{true, false} {
+		r := SplitFirstLine(ctx, " a     b", style, width(35), 0, start, false)
+		if r.Length != 2 || r.ResumeIndex != 3 {
+			t.Errorf("line start %v: length %d, resume at %d, want 2 and 3", start, r.Length, r.ResumeIndex)
+		}
+	}
+}
