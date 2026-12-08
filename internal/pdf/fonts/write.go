@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"math"
 	"slices"
 	"strings"
 	"unicode/utf16"
@@ -243,7 +242,8 @@ func widthsArray(widths map[uint16]float64) writer.Array {
 // most significant bit of the first byte.
 func cidSet(widths map[uint16]float64) []byte {
 	cids := sortedKeys(widths)
-	set := make([]byte, int(math.Ceil(float64(cids[len(cids)-1]+1)/8)))
+	// The last code may be 0xFFFF: the size is counted in int, not uint16.
+	set := make([]byte, int(cids[len(cids)-1])/8+1)
 	for _, cid := range cids {
 		set[cid/8] |= 0x80 >> (cid % 8)
 	}
