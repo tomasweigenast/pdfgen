@@ -120,7 +120,9 @@ func NewRaster(id string, data []byte, orientation Orientation, opts Options) (*
 			r.pixmap, r.unchanged = passthrough, true
 			return r.finish()
 		}
-	} else {
+	}
+	var screen image.Rectangle
+	if !isJPEG {
 		config, _, err := image.DecodeConfig(bytes.NewReader(data))
 		if err != nil {
 			return nil, err
@@ -128,6 +130,7 @@ func NewRaster(id string, data []byte, orientation Orientation, opts Options) (*
 		if err := checkDecodeCost(config.Width, config.Height, config.ColorModel); err != nil {
 			return nil, err
 		}
+		screen = image.Rect(0, 0, config.Width, config.Height)
 	}
 	img, format, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
@@ -150,6 +153,9 @@ func NewRaster(id string, data []byte, orientation Orientation, opts Options) (*
 			r.pixmap = pm
 			return r.finish()
 		}
+	}
+	if p, ok := img.(*image.Paletted); ok && format == "gif" && p.Rect != screen {
+		img = onScreen(p, screen)
 	}
 	pm := extract(img, format == "png")
 	img = nil // the decoded image can be collected from here on
@@ -474,6 +480,33 @@ func extract(img image.Image, isPNG bool) pixmap {
 		pm.components, pm.samples = 1, gray
 	}
 	return pm
+}
+
+// onScreen returns the first frame of a GIF on its logical screen, when
+// the frame does not cover all of it: the rest of the screen has the
+// transparent color of the frame, or its first color when it has none
+// (GIF89a §20 and §23).
+func onScreen(frame *image.Paletted, screen image.Rectangle) *image.Paletted {
+	var background uint8
+	for i, c := range frame.Palette {
+		// GIF colors are opaque: the decoder makes the transparent one
+		// fully transparent.
+		if _, _, _, a := c.RGBA(); a == 0 {
+			background = uint8(i)
+			break
+		}
+	}
+	out := image.NewPaletted(screen, frame.Palette)
+	if background != 0 {
+		for i := range out.Pix {
+			out.Pix[i] = background
+		}
+	}
+	r := frame.Rect.Intersect(screen)
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		copy(out.Pix[out.PixOffset(r.Min.X, y):], frame.Pix[frame.PixOffset(r.Min.X, y):frame.PixOffset(r.Max.X, y)])
+	}
+	return out
 }
 
 func isOpaque(img image.Image) bool {

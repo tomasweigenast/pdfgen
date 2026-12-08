@@ -78,9 +78,8 @@ func fuzzLoad(t *testing.T, data []byte) {
 		if overBudget {
 			t.Fatalf("decoded a %d×%d image over the budget", config.Width, config.Height)
 		}
-		// The first frame of a GIF may be smaller than its screen.
 		w, h := config.Width, config.Height
-		if (r.width > w || r.height > h) && (r.width > h || r.height > w) {
+		if (r.width != w || r.height != h) && (r.width != h || r.height != w) {
 			t.Fatalf("raster is %d×%d, the header says %d×%d", r.width, r.height, w, h)
 		}
 	}
