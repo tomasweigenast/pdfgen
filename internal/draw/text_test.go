@@ -760,12 +760,108 @@ func TestHugeJustification(t *testing.T) {
 		A B`)
 }
 
+// TestFontVariantCaps renders "Pp" with a font whose caps features (smcp, c2sc,
+// pcap, c2pc, unic and titl) each swap the glyphs for a box of a different
+// size or position, so every font-variant-caps value shows in the pixels. At
+// 10px, one pixel is 100 font units and the baseline is 8px below the top.
 func TestFontVariantCaps(t *testing.T) {
-	for _, name := range []string{
-		"small-caps", "all-small-caps", "petite-caps", "all-petite-caps", "unicase", "titling",
+	for _, tc := range []struct{ value, pixels string }{
+		{"normal", `
+		_BBB______
+		_BBB______
+		_BBB______
+		_BBB______
+		_BBB__BBB_
+		_BBB__BBB_
+		_BBB__BBB_
+		_BBB__BBB_
+		__________
+		__________
+		`},
+		{"small-caps", `
+		_BBB______
+		_BBB______
+		_BBB______
+		_BBB______
+		_BBB______
+		_BBB__BB__
+		_BBB__BB__
+		_BBB__BB__
+		__________
+		__________
+		`},
+		{"all-small-caps", `
+		__________
+		__________
+		__________
+		__________
+		__________
+		______BB__
+		_BB___BB__
+		_BB___BB__
+		__________
+		__________
+		`},
+		{"petite-caps", `
+		_BBB______
+		_BBB______
+		_BBB______
+		_BBB______
+		_BBB______
+		_BBB__B___
+		_BBB__B___
+		_BBB__B___
+		__________
+		__________
+		`},
+		{"all-petite-caps", `
+		__________
+		__________
+		__________
+		__________
+		__________
+		______B___
+		______B___
+		_B____B___
+		__________
+		__________
+		`},
+		{"unicase", `
+		__________
+		__________
+		_BBB______
+		_BBB__BBB_
+		_BBB__BBB_
+		_BBB__BBB_
+		_BBB__BBB_
+		_BBB__BBB_
+		__________
+		__________
+		`},
+		{"titling-caps", `
+		_BBB______
+		_BBB______
+		_BBB______
+		_BBB______
+		_BBB______
+		_BBB__BBB_
+		______BBB_
+		__________
+		__________
+		__________
+		`},
 	} {
-		t.Run(name, func(t *testing.T) {
-			t.Skip("not supported: the expected pixels are the glyph shapes of a system sans font")
+		t.Run(tc.value, func(t *testing.T) {
+			testutil.AssertPixels(t, tc.pixels, `
+				<style>
+					@font-face { font-family: caps; src: url(caps/testcaps.ttf) }
+					@page { size: 10px 10px }
+					p {
+						color: blue; font-family: caps; font-size: 10px;
+						font-variant-caps: `+tc.value+`; line-height: 1
+					}
+				</style>
+				<p>Pp</p>`)
 		})
 	}
 }
