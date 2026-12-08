@@ -18,8 +18,11 @@ type Element struct {
 	children  []*Element
 	index     int
 	namespace string
-	lang      *string
-	classes   []string
+	// lang and classes are filled while the document is built: every
+	// rendering of a document reads its elements, possibly at the same
+	// time, so they are never written afterwards.
+	lang    string
+	classes []string
 }
 
 var _ selector.Element = (*Element)(nil)
@@ -78,24 +81,10 @@ func (e *Element) Get(name string) string {
 func (e *Element) ID() string { return e.Get("id") }
 
 // Classes implements selector.Element.
-func (e *Element) Classes() []string {
-	if e.classes == nil {
-		e.classes = selector.SplitWhitespace(e.Get("class"))
-		if e.classes == nil {
-			e.classes = []string{}
-		}
-	}
-	return e.classes
-}
+func (e *Element) Classes() []string { return e.classes }
 
 // Lang implements selector.Element.
-func (e *Element) Lang() string {
-	if e.lang == nil {
-		l := selector.InheritedLang(e, nil)
-		e.lang = &l
-	}
-	return *e.lang
-}
+func (e *Element) Lang() string { return e.lang }
 
 // Parent implements selector.Element.
 func (e *Element) Parent() selector.Element {
