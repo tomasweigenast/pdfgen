@@ -129,6 +129,9 @@ func Decompress(data []byte) ([]byte, error) {
 	if len(data) < 4 || string(data[:3]) != "wOF" {
 		return data, nil
 	}
+	if err := checkInflation(data); err != nil {
+		return nil, fmt.Errorf("decoding WOFF: %w", err)
+	}
 	switch data[3] {
 	case 'F':
 		out, err := tdfont.ParseWOFF(data)
