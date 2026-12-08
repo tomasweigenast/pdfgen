@@ -13,8 +13,8 @@ import (
 // the examined text and never before a combining mark.
 func FuzzSegment(f *testing.F) {
 	for _, s := range []string{
-		"สวัสดีครับประเทศไทย", "ສະບາຍດີ", "សួស្តីពិភពលោក", "မင်္ဂလာပါ",
-		"ภาษาไทยabcภาษาไทย", "ๆๆๆๆฯฯ", "กัััั", "",
+		"สว\u0e31สด\u0e35คร\u0e31บประเทศไทย", "ສະບາຍດ\u0eb5", "ស\u17bdស\u17d2ត\u17b8ព\u17b7ភពលោក", "မင\u103a\u1039ဂလာပါ",
+		"ภาษาไทยabcภาษาไทย", "ๆๆๆๆฯฯ", "ก\u0e31\u0e31\u0e31\u0e31", "",
 	} {
 		f.Add(s)
 	}

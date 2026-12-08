@@ -13,13 +13,13 @@ import (
 func FuzzSplitFirstLine(f *testing.F) {
 	f.Add("hello world, this is text", 100.0, 0.0, 0.0, uint8(0), uint8(0), int8(8))
 	f.Add("a\tb\tc\nd", 30.0, 1.5, 3.0, uint8(1), uint8(1), int8(4))
-	f.Add("hy­phen­ation in­side", 40.0, 0.0, 0.0, uint8(2), uint8(2), int8(8))
-	f.Add("wonderful hyphenation everywhere", 60.0, 0.0, 0.0, uint8(3), uint8(3), int8(8))
-	f.Add("‫שלום abc ‬الع", 50.0, -2.0, 0.0, uint8(4), uint8(4), int8(-3))
-	f.Add("á́́́ สวัสดีครับ", 0.0, 0.0, 0.0, uint8(5), uint8(5), int8(0))
+	f.Add("hy\u00adphen\u00adation in\u00adside", 40.0, 0.0, 0.0, uint8(2), uint8(2), int8(8))
+	f.Add("wonderful\u00a0hyphenation\u00a0everywhere", 60.0, 0.0, 0.0, uint8(3), uint8(3), int8(8))
+	f.Add("\u202bשלום abc \u202cالع", 50.0, -2.0, 0.0, uint8(4), uint8(4), int8(-3))
+	f.Add("a\u0301\u0301\u0301\u0301 สว\u0e31สด\u0e35คร\u0e31บ", 0.0, 0.0, 0.0, uint8(5), uint8(5), int8(0))
 	f.Add(strings.Repeat("a", 300), 25.0, 0.0, 0.0, uint8(6), uint8(6), int8(2))
 	f.Add("\t\n", math.Inf(1), math.NaN(), math.Inf(-1), uint8(7), uint8(7), int8(127))
-	f.Add("x  y\r\nz w v", -10.0, 1e300, -1e300, uint8(8), uint8(8), int8(1))
+	f.Add("x  y\r\nz\u2028w\u2029v", -10.0, 1e300, -1e300, uint8(8), uint8(8), int8(1))
 	ctx := newTestContext(f)
 	whiteSpaces := []string{"normal", "pre", "nowrap", "pre-wrap", "pre-line", "break-spaces"}
 	f.Fuzz(func(t *testing.T, text string, maxWidth, letterSpacing, wordSpacing float64, mode, wrap uint8, tab int8) {

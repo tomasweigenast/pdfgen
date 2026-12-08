@@ -43,7 +43,7 @@ func TestInvalidTabSizes(t *testing.T) {
 		style.TabSize = ts
 		start := time.Now()
 		r := SplitFirstLine(ctx, "a\tb", style, width(100), 0, true, false)
-		if elapsed := time.Since(start); elapsed > 2*time.Second {
+		if elapsed := time.Since(start); elapsed > 2*timeScale*time.Second {
 			t.Errorf("%+v: took %v", ts, elapsed)
 		}
 		if math.IsNaN(r.Width) || math.IsInf(r.Width, 0) || r.Width < 32 {
@@ -82,7 +82,7 @@ func TestTabAfterAVeryWideLine(t *testing.T) {
 	style.TabSize = TabSize{Length: 1, IsLength: true}
 	start := time.Now()
 	SplitFirstLine(ctx, strings.Repeat("a", 2000)+"\tb", style, nil, 0, true, false)
-	if elapsed := time.Since(start); elapsed > 2*time.Second {
+	if elapsed := time.Since(start); elapsed > 2*timeScale*time.Second {
 		t.Errorf("took %v", elapsed)
 	}
 }
@@ -130,8 +130,8 @@ func TestHyphenationOfLongUnbreakableText(t *testing.T) {
 		width float64
 		set   func(*Style)
 	}{
-		"soft hyphens": {strings.Repeat("ab­", 4000), 30, func(*Style) {}},
-		"no-break spaces": {strings.Repeat("ab ", 8000), 100, func(s *Style) {
+		"soft hyphens": {strings.Repeat("ab\u00ad", 4000), 30, func(*Style) {}},
+		"no-break spaces": {strings.Repeat("ab\u00a0", 8000), 100, func(s *Style) {
 			s.Lang, s.Hyphens = "en", "auto"
 		}},
 	} {
@@ -139,7 +139,7 @@ func TestHyphenationOfLongUnbreakableText(t *testing.T) {
 		c.set(style)
 		start := time.Now()
 		r := SplitFirstLine(ctx, c.text, style, width(c.width), 0, true, false)
-		if elapsed := time.Since(start); elapsed > time.Second {
+		if elapsed := time.Since(start); elapsed > timeScale*time.Second {
 			t.Errorf("%s: took %v", name, elapsed)
 		}
 		if r.ResumeIndex == 0 {
@@ -173,7 +173,7 @@ func TestBreakingALongWordAnywhere(t *testing.T) {
 				}
 				skip += r.ResumeIndex
 			}
-			if elapsed := time.Since(start); elapsed > 3*time.Second {
+			if elapsed := time.Since(start); elapsed > 3*timeScale*time.Second {
 				t.Errorf("width %v: took %v", w, elapsed)
 			}
 			perLine := max(int(w/16), 1)

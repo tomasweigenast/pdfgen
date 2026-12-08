@@ -11,7 +11,7 @@ import (
 // the input is, that it does not grow out of proportion and that the
 // transforms keep what they must.
 func FuzzTransform(f *testing.F) {
-	for _, s := range []string{"hello world", "ijsland ijs", "İstanbul ıi", "άυλος όι", "ΣΑΣ Σ", "ÌÍĨ", "ǆ ǈ ß ﬀ", "á b", "\xff\xfe x", ""} {
+	for _, s := range []string{"hello world", "ijsland ijs", "İstanbul ıi", "άυλος όι", "ΣΑΣ Σ", "ÌÍĨ", "ǆ ǈ ß ﬀ", "a\u0301 b", "\xff\xfe x", ""} {
 		f.Add(s, uint8(0))
 	}
 	langs := []string{"", "en", "tr", "az", "el", "lt", "nl"}
