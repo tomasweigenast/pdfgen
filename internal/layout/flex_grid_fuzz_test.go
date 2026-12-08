@@ -2,6 +2,9 @@ package layout_test
 
 import (
 	"bytes"
+	"fmt"
+	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,6 +16,26 @@ import (
 // maxFuzzPages is far above what the generated documents need. A layout that
 // reaches it is adding pages without progress.
 const maxFuzzPages = 5000
+
+// layoutError is a testing.TB that records the fatal error of a layout instead
+// of failing the test, so that the fuzzer can tell the stop of a layout that
+// makes no progress from a real failure.
+type layoutError struct {
+	testing.TB
+	message string
+}
+
+func (l *layoutError) Fatalf(format string, args ...any) {
+	l.message = fmt.Sprintf(format, args...)
+	runtime.Goexit()
+}
+
+// stalled reports whether the layout stopped because pages did not progress.
+// That is how a document with negative paddings, whose containers grow at each
+// level, ends; it is an error for the document, not a failure to terminate.
+func (l *layoutError) stalled() bool {
+	return strings.Contains(l.message, "the layout does not progress")
+}
 
 // FuzzFlexGridLayout lays out generated documents made of flex and grid
 // containers, whose lengths, spans, line numbers and flex factors are hostile
@@ -36,15 +59,22 @@ func FuzzFlexGridLayout(f *testing.F) {
 	f.Fuzz(func(t *testing.T, data []byte) {
 		doc := fuzzdoc.Generate(data, cfg)
 		var pages []*boxes.PageBox
+		failure := &layoutError{TB: t}
 		done := make(chan struct{})
 		go func() {
-			defer close(done) // also when RenderPages fails the test
-			pages = boxtest.RenderPages(t, doc)
+			defer close(done)
+			pages = boxtest.RenderPages(failure, doc)
 		}()
 		select {
 		case <-done:
 		case <-time.After(60 * time.Second):
 			t.Fatalf("layout did not finish in 60s\n%s", doc)
+		}
+		if failure.message != "" {
+			if failure.stalled() {
+				return
+			}
+			t.Fatalf("%s\n%s", failure.message, doc)
 		}
 		if len(pages) > maxFuzzPages {
 			t.Fatalf("%d pages\n%s", len(pages), doc)

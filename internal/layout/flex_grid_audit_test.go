@@ -134,3 +134,24 @@ func TestWideTreeOfFlexContainersTerminates(t *testing.T) {
 	}
 	renderWithin(t, 60*time.Second, src)
 }
+
+// Nested grids with a padding that is a negative percentage grow at each
+// level. The layout must end, with the error that tells pages do not
+// progress or with pages, and never keep going.
+func TestNestedGridsWithNegativeCalcPaddingTerminate(t *testing.T) {
+	failure := &layoutError{TB: t}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		boxtest.RenderPages(failure, `<style>.a{display:grid;padding:calc(-50% - 7.5px)}</style>`+
+			`<div class="a"><div class="a"><div class="a">word</div></div></div>`)
+	}()
+	select {
+	case <-done:
+	case <-time.After(20 * time.Second):
+		t.Fatal("layout did not finish in 20s")
+	}
+	if failure.message != "" && !failure.stalled() {
+		t.Fatalf("unexpected layout error: %s", failure.message)
+	}
+}
