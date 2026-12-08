@@ -63,6 +63,23 @@ func TestTableWithHugeGridKeepsMemoryBounded(t *testing.T) {
 	}
 }
 
+// Rows of cells that span 1000 columns must cost about as much as rows of
+// plain cells: the grid holds the cells, not a slot for every row of every
+// column.
+func TestTableWideSpansCostAsMuchAsPlainCells(t *testing.T) {
+	const rows = 8000
+	render := func(span string) uint64 {
+		source := "<table>" + strings.Repeat("<tr><td"+span+">x</td></tr>", rows) + "</table>"
+		return allocatedBy(func() { boxtest.RenderPages(t, source) })
+	}
+	plain, wide := render(""), render(" colspan=1000")
+	// A slot per row and column would add 16 kB per row, 128 MiB in all, and
+	// the widths of the columns that each cell spans are 8 kB of garbage.
+	if wide > plain+96<<20 {
+		t.Errorf("rows of colspan=1000 allocated %d MiB, %d MiB for plain rows", wide>>20, plain>>20)
+	}
+}
+
 // hostileTables are tables whose widths and spacings are out of the ordinary.
 // Whatever the layout makes of them, the geometry has to stay finite and the
 // cells inside the table.

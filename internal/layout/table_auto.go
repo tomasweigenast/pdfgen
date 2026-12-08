@@ -35,21 +35,29 @@ type tableWidths struct {
 
 // maxTableColumns is the widest grid a table has. HTML limits one colspan to
 // 1000 columns (HTML Standard §4.9.11), but a row of such cells would still
-// make a grid tens of thousands of columns wide, and the grid has a slot for
-// every row of every column. Cells that start beyond the last column are
+// make a grid tens of thousands of columns wide, and every per-column slice
+// of the widths would grow with it. Cells that start beyond the last column are
 // ignored, and cells that reach beyond it are cut, as for any row that has
 // more columns than the table.
 const maxTableColumns = 1000
 
-// tableGridOf returns the cells of a table by row, with the grid of the
-// table: a cell is in the row and the column where it starts. Slots covered
-// by spanning cells are nil. The grid has at most maxTableColumns columns,
-// and the cells that reach beyond them lose the columns they span there.
-func tableGridOf(t *boxes.TableBox) (grid [][]*boxes.TableCellBox, width int) {
-	height := 0
+// placedCell is a cell with the column where it starts.
+type placedCell struct {
+	cell *boxes.TableCellBox
+	x    int
+}
+
+// tableGridOf returns the cells of a table by row, each with the column where
+// it starts and in order of column, with the width and the height of the grid
+// of the table. Only the cells are held, not the slots that they cover, so
+// the cost is that of the cells and not of rows times columns. The grid has at
+// most maxTableColumns columns, and the cells that reach beyond them lose the
+// columns they span there.
+func tableGridOf(t *boxes.TableBox) (rows [][]placedCell, width, height int) {
 	row := 0
 	for _, group := range t.Children {
 		for _, rowBox := range boxes.ChildrenOf(group) {
+			var placed []placedCell
 			for _, child := range boxes.ChildrenOf(rowBox) {
 				if cell, ok := child.(*boxes.TableCellBox); ok {
 					if cell.GridX >= maxTableColumns {
@@ -58,27 +66,14 @@ func tableGridOf(t *boxes.TableBox) (grid [][]*boxes.TableCellBox, width int) {
 					cell.ColSpan = min(cell.ColSpan, maxTableColumns-cell.GridX)
 					width = max(width, cell.GridX+cell.ColSpan)
 					height = max(height, row+cell.RowSpan)
+					placed = append(placed, placedCell{cell, cell.GridX})
 				}
 			}
+			rows = append(rows, placed)
 			row++
 		}
 	}
-	grid = make([][]*boxes.TableCellBox, height)
-	for y := range grid {
-		grid[y] = make([]*boxes.TableCellBox, width)
-	}
-	row = 0
-	for _, group := range t.Children {
-		for _, rowBox := range boxes.ChildrenOf(group) {
-			for _, child := range boxes.ChildrenOf(rowBox) {
-				if cell, ok := child.(*boxes.TableCellBox); ok && cell.GridX < maxTableColumns {
-					grid[row][cell.GridX] = cell
-				}
-			}
-			row++
-		}
-	}
-	return grid, width
+	return rows, width, height
 }
 
 // percentageContribution returns the percentage that a cell, a column or a
@@ -205,8 +200,7 @@ func tableWidthsOf(ctx *Context, wrapper boxes.Box) tableWidths {
 // the distribution of spacing (css-tables-3 §3 and §4, dbaron's intrinsic table
 // algorithm).
 func computeTableWidths(ctx *Context, wrapper boxes.Box, table *boxes.TableBox) tableWidths {
-	grid, gridWidth := tableGridOf(table)
-	gridHeight := len(grid)
+	rows, gridWidth, gridHeight := tableGridOf(table)
 
 	spacing := 0.0
 	separated := table.Style.BorderCollapse() == "separate"
@@ -239,9 +233,9 @@ func computeTableWidths(ctx *Context, wrapper boxes.Box, table *boxes.TableBox) 
 
 	// columnCells holds the cells of each column, from top to bottom.
 	columnCells := make([][]*boxes.TableCellBox, gridWidth)
-	for x := range gridWidth {
-		for y := range gridHeight {
-			columnCells[x] = append(columnCells[x], grid[y][x])
+	for _, row := range rows {
+		for _, placed := range row {
+			columnCells[placed.x] = append(columnCells[placed.x], placed.cell)
 		}
 	}
 
@@ -292,7 +286,7 @@ func computeTableWidths(ctx *Context, wrapper boxes.Box, table *boxes.TableBox) 
 	// Intermediate percentages for the cells that span several columns: a
 	// column that has no percentage of its own takes the contribution of the
 	// spanning cells that start in it.
-	spans := spanningCellsBySize(grid)
+	spans := spanningCellsBySize(rows, gridWidth)
 	spanSizes := make([]int, 0, len(spanCounts))
 	for span := range spanCounts {
 		spanSizes = append(spanSizes, span)
@@ -445,23 +439,19 @@ type spanningCell struct {
 
 // spanningCellsBySize returns the cells that span several columns, by the
 // number of columns they span less one, and from top to bottom within each.
-func spanningCellsBySize(grid [][]*boxes.TableCellBox) map[int][]spanningCell {
+func spanningCellsBySize(rows [][]placedCell, width int) map[int][]spanningCell {
 	bySize := map[int][]spanningCell{}
-	for _, row := range grid {
-		var last *boxes.TableCellBox
-		from := 0
-		flush := func(to int) {
-			if last != nil && last.ColSpan > 1 {
-				bySize[last.ColSpan-1] = append(bySize[last.ColSpan-1], spanningCell{last, from, to})
+	for _, row := range rows {
+		for i, placed := range row {
+			if placed.cell.ColSpan <= 1 {
+				continue
 			}
-		}
-		for x, cell := range row {
-			if cell != nil {
-				flush(x)
-				last, from = cell, x
+			to := width
+			if i+1 < len(row) {
+				to = row[i+1].x
 			}
+			bySize[placed.cell.ColSpan-1] = append(bySize[placed.cell.ColSpan-1], spanningCell{placed.cell, placed.x, to})
 		}
-		flush(len(row))
 	}
 	return bySize
 }
@@ -608,7 +598,7 @@ func autoTableLayout(ctx *Context, wrapper boxes.Box, cb containingBlock) bool {
 		table.Width = units.F(widths.min)
 	}
 
-	gridWidth := len(widths.columnCells)
+	gridWidth := len(widths.columnMin)
 	if gridWidth == 0 {
 		table.ColumnWidths = nil
 		return true
