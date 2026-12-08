@@ -44,6 +44,11 @@ func main() {
 
 // run executes the command and returns its exit status.
 func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	// Messages quote the URLs of the document; their passwords stay hidden.
+	hidden := newRedactor(stderr)
+	defer hidden.Flush()
+	stderr = hidden
+
 	cfg, err := parseArgs(args)
 	var usage *usageError
 	switch {
