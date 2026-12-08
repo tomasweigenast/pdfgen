@@ -98,11 +98,21 @@ func escapeXML(b *strings.Builder, s string, attr bool) {
 
 // validXMLName reports whether s can be written as an element or attribute
 // name. The HTML parser accepts names that XML does not, and one of them
-// would make the whole fragment unparseable.
+// would make the whole fragment unparseable. A name is an NCName, or two
+// NCNames joined by a colon (Namespaces in XML 1.0 §4, QName).
 func validXMLName(s string) bool {
+	prefix, local, found := strings.Cut(s, ":")
+	if !found {
+		return validNCName(s)
+	}
+	return validNCName(prefix) && validNCName(local)
+}
+
+// validNCName reports whether s is a non-empty XML name without colons.
+func validNCName(s string) bool {
 	for i, r := range s {
 		switch {
-		case r == '_' || r == ':' || unicode.IsLetter(r):
+		case r == '_' || unicode.IsLetter(r):
 		case i > 0 && (r == '-' || r == '.' || unicode.IsDigit(r)):
 		default:
 			return false
