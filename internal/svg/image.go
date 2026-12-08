@@ -99,16 +99,17 @@ func (i *Image) IntrinsicSize(_, fontSize float64) (w, h, ratio units.MaybeFloat
 // Draw draws the document into a w×h box. A document that fails to draw is
 // reported and left out.
 func (i *Image) Draw(s *stream.Stream, w, h float64, _ string) {
-	i.draw(s, w, h, new(int))
+	i.draw(s, w, h, new(int), 0)
 }
 
-// draw draws the document, counting the drawn nodes in visited.
-func (i *Image) draw(s *stream.Stream, w, h float64, visited *int) {
+// draw draws the document, counting the drawn nodes in visited, its root
+// being nested depth nodes deep.
+func (i *Image) draw(s *stream.Stream, w, h float64, visited *int, depth int) {
 	defer func() {
 		if r := recover(); r != nil {
 			logging.Errorf(s.Logger(), "Failed to render SVG image %s", i.baseURL)
 			logging.Debugf(s.Logger(), "Error while rendering SVG image: %v", r)
 		}
 	}()
-	i.svg.draw(s, w, h, i.baseURL, visited)
+	i.svg.draw(s, w, h, i.baseURL, visited, depth)
 }
