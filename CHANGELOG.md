@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.7.1](https://github.com/tomasweigenast/pdfgen/compare/v0.7.0...v0.7.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* correct layout, svg and drawing edge cases ([a638407](https://github.com/tomasweigenast/pdfgen/commit/a63840702592eb2e8ac455f610bced0d6bc7e656))
+* **draw:** correct gradient hints and draw crop marks on top ([ede610b](https://github.com/tomasweigenast/pdfgen/commit/ede610bae55adf092ed11d453e29a68d16217a2c))
+* **layout:** correct flex gaps, split column spans and floated images ([45bdaf0](https://github.com/tomasweigenast/pdfgen/commit/45bdaf0f03682bd83fa2ed7f8da5acff6096a0cb))
+* **layout:** fix grid fragmentation and track sizing ([d206005](https://github.com/tomasweigenast/pdfgen/commit/d206005fa56c02edc21a125ac5a23658b45d9dc8))
+* **layout:** report footnotes with orphans and limit first-line styles ([bf3b6b2](https://github.com/tomasweigenast/pdfgen/commit/bf3b6b23eb0d7f90d9dd1b8a59c2f95e406bf07c))
+* link empty flex and grid items ([d290a7a](https://github.com/tomasweigenast/pdfgen/commit/d290a7a1cd7b800ac2889093d139f039249f8bcb))
+* **svg:** support text-anchor on text chunks and fix marker angles ([fde6a44](https://github.com/tomasweigenast/pdfgen/commit/fde6a4453ac06eec370dfe11e0ad8412d5c30d88))
+* **text:** map rtl ligatures and keep unicode-range faces apart ([e5f4c7b](https://github.com/tomasweigenast/pdfgen/commit/e5f4c7be078eb646ccd74341e7eb57aa48920295))
+
 ## [0.7.0](https://github.com/tomasweigenast/pdfgen/compare/v0.6.0...v0.7.0) (2026-12-08)
 
 
