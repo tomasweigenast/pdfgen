@@ -336,7 +336,7 @@ func (fc *FontConfiguration) instance(base *Face, d Description) *Face {
 	if !base.IsVariable() {
 		return base
 	}
-	vars := base.VariationsFor(d.weight(), d.Size, d.Variations)
+	vars := base.VariationsFor(d.weight(), d.Style, d.Size, d.Variations)
 	key := base.ID + variationsKey(vars)
 	if inst, ok := fc.instances[key]; ok {
 		return inst
