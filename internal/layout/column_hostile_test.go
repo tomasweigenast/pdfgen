@@ -160,3 +160,25 @@ func TestNestedColumnsUpToTheLimit(t *testing.T) {
 		t.Fatalf("inner container has %d children, want 2 columns", len(got))
 	}
 }
+
+// Columns of zero width hold a word each, and splitting the paragraph for
+// each of them read the whole rest of its text: the layout took a time
+// quadratic in the length of the paragraph.
+func TestManyNarrowColumnsAreLinear(t *testing.T) {
+	if raceEnabled {
+		t.Skip("the race detector makes the layout of 4000 columns too slow")
+	}
+	for _, style := range []string{"column-width: 0; column-gap: 0", "column-count: 20000; column-gap: 0"} {
+		t.Run(style, func(t *testing.T) {
+			_, err := paginateWithin(t, 20*time.Second, `
+      <style>
+        @page { size: 200px 200px; margin: 0 }
+        body { margin: 0; font-family: testfont; font-size: 2px; line-height: 2px }
+      </style>
+      <div style="`+style+`"><p>`+strings.Repeat("word ", 4000)+`</p></div>`)
+			if err != nil {
+				t.Fatalf("layout: %v", err)
+			}
+		})
+	}
+}
