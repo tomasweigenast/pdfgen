@@ -108,9 +108,45 @@ func firstLineMetrics(line *Line, text string, layout *Layout, resumeIndex int, 
 // Unless a line is hyphenated, the trailing spaces of a line are left out
 // of its width when spaces collapse.
 func SplitFirstLine(ctx *Context, text string, style *Style, maxWidth *float64, justificationSpacing float64, isLineStart, minimum bool) SplitResult {
-	r := splitFirstLine(ctx, text, style, maxWidth, justificationSpacing, isLineStart, minimum)
+	valid := text
+	if !utf8.ValidString(text) {
+		// Lines are laid out on valid text, each invalid byte replaced by
+		// U+FFFD as when decoding, and the offsets of the result are given
+		// back in the bytes of text.
+		valid = toValidUTF8Bytes(text)
+	}
+	r := splitFirstLine(ctx, valid, style, maxWidth, justificationSpacing, isLineStart, minimum)
 	r.Layout.release()
+	if valid != text {
+		r.Length = sourceOffset(text, r.Length)
+		if r.ResumeIndex >= 0 {
+			r.ResumeIndex = sourceOffset(text, r.ResumeIndex)
+		}
+	}
 	return r
+}
+
+// toValidUTF8Bytes returns text with each invalid byte replaced by U+FFFD.
+func toValidUTF8Bytes(text string) string {
+	var b strings.Builder
+	b.Grow(len(text) + 8)
+	for _, r := range text {
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+// sourceOffset converts a byte offset in toValidUTF8Bytes(text) to the
+// offset of the same character in text.
+func sourceOffset(text string, offset int) int {
+	valid := 0
+	for i, r := range text {
+		if valid >= offset {
+			return i
+		}
+		valid += utf8.RuneLen(r)
+	}
+	return len(text)
 }
 
 func splitFirstLine(ctx *Context, text string, style *Style, maxWidth *float64, justificationSpacing float64, isLineStart, minimum bool) SplitResult {

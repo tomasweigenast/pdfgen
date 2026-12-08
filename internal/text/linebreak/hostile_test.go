@@ -183,3 +183,20 @@ func TestBreakingALongWordAnywhere(t *testing.T) {
 		}
 	}
 }
+
+// TestInvalidUTF8 breaks text holding bytes that are not UTF-8: offsets
+// must index the text as given, not its decoded form.
+func TestInvalidUTF8(t *testing.T) {
+	ctx := newTestContext(t)
+	text := "\xad0 \xad0\xff\xfe abc"
+	for skip := 0; skip < len(text); {
+		r := SplitFirstLine(ctx, text[skip:], testStyle(), width(1), 0, true, false)
+		if r.Length > len(text)-skip || r.ResumeIndex == 0 || r.ResumeIndex > len(text)-skip {
+			t.Fatalf("at %d: length %d, resume %d", skip, r.Length, r.ResumeIndex)
+		}
+		if r.ResumeIndex < 0 {
+			break
+		}
+		skip += r.ResumeIndex
+	}
+}
