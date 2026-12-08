@@ -273,3 +273,16 @@ func fcMatchFamily(t *testing.T, pattern string) string {
 	family, _, _ := strings.Cut(strings.TrimSpace(string(out)), ",")
 	return family
 }
+
+func BenchmarkClosestFaceInALargeIndex(b *testing.B) {
+	fps := make([]fontscan.Footprint, 0, 4000)
+	for i := range 4000 {
+		fps = append(fps, fakeFootprint(fmt.Sprintf("Family %d", i), font.StyleNormal, 400, "a"))
+	}
+	fps = append(fps, fakeFootprint("Times", font.StyleNormal, 400, "a"))
+	fc := withFootprints(fps...)
+	d := Description{Weight: 400}
+	for b.Loop() {
+		fc.closestFace("times", d)
+	}
+}

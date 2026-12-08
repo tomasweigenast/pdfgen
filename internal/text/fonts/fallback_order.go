@@ -84,12 +84,22 @@ func languageVariants(primary language.Language) []language.LangID {
 	return ids
 }
 
+// closestKey identifies a closestFace query.
+type closestKey struct {
+	family string
+	aspect font.Aspect
+}
+
 // closestFace returns the index of the installed face of a family, given
 // by its normalized name, that matches the description best, following CSS
 // Fonts 4 §5.2: stretch first, then style, then weight. It returns -1 when
 // the family is not installed.
 func (fc *FontConfiguration) closestFace(family string, d Description) int {
 	want := d.aspect()
+	key := closestKey{family, want}
+	if i, ok := fc.closest[key]; ok {
+		return i
+	}
 	best := -1
 	var bestStyle, bestWeight, bestStretch float64
 	for i, fp := range fc.footprints {
@@ -101,6 +111,7 @@ func (fc *FontConfiguration) closestFace(family string, d Description) int {
 			best, bestStyle, bestWeight, bestStretch = i, style, weight, stretch
 		}
 	}
+	fc.closest[key] = best
 	return best
 }
 

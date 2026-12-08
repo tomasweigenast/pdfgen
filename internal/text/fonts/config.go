@@ -82,6 +82,9 @@ type FontConfiguration struct {
 	fallbacks map[fallbackKey][]int
 	// generics keeps the installed family each generic family stands for.
 	generics map[string]string
+	// closest keeps the face closestFace picked, by family and aspect:
+	// resolve asks for it for every character it has not seen yet.
+	closest map[closestKey]int
 
 	// metrics and ratios keep the measures of Strut and CharacterRatio.
 	metrics map[string]Metrics
@@ -107,6 +110,7 @@ func NewFontConfiguration(opts ...Option) *FontConfiguration {
 		files:     map[string][]byte{},
 		fallbacks: map[fallbackKey][]int{},
 		generics:  map[string]string{},
+		closest:   map[closestKey]int{},
 		metrics:   map[string]Metrics{},
 		ratios:    map[string]float64{},
 		order:     configurations.Add(1),
