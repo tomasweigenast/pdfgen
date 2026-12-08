@@ -1,7 +1,9 @@
 package writer
 
 import (
+	"bufio"
 	"bytes"
+	"io"
 	"strings"
 	"testing"
 )
@@ -32,5 +34,38 @@ func TestIdentifierKeepsCarriageReturns(t *testing.T) {
 	}
 	if first := got.(rArr)[0].(rStr); !bytes.Equal(first, id) {
 		t.Errorf("/ID[0] reads back %q, want %q", first, id)
+	}
+}
+
+// A classic cross-reference entry holds a ten digit offset, so a file whose
+// objects start past 9999999999 cannot be indexed by the table.
+func TestClassicXrefRejectsOffsetsOfMoreThanTenDigits(t *testing.T) {
+	p := New()
+	p.Add(&Stream{Data: []byte("x")})
+	e := &encoder{w: bufio.NewWriter(io.Discard), objs: p.objects, pos: 9_999_999_999}
+	e.writeClassic()
+	if e.err == nil {
+		t.Fatal("no error for an object at offset 10000000000 or more")
+	}
+
+	e = &encoder{w: bufio.NewWriter(io.Discard), objs: p.objects}
+	e.writeClassic()
+	if e.err != nil {
+		t.Fatalf("small file: %v", e.err)
+	}
+}
+
+// The version goes into the header line unescaped.
+func TestWriteRejectsMalformedVersions(t *testing.T) {
+	for _, v := range []string{"1.7\n%injected", "1.7 ", "x.y", "1", "1.", ".7", "1.7\r", "%PDF-1.7\n", "1.10"} {
+		var buf bytes.Buffer
+		if err := New().Write(&buf, WriteOptions{Version: v}); err == nil {
+			t.Errorf("version %q: no error, wrote %q", v, buf.Bytes()[:min(buf.Len(), 40)])
+		}
+	}
+	for _, v := range []string{"", "1.0", "1.7", "2.0", "1.5"} {
+		if err := New().Write(io.Discard, WriteOptions{Version: v}); err != nil {
+			t.Errorf("version %q: %v", v, err)
+		}
 	}
 }

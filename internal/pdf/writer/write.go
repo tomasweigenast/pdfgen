@@ -38,6 +38,9 @@ func (p *PDF) Write(w io.Writer, o WriteOptions) error {
 	if o.Version == "" {
 		o.Version = defaultVersion
 	}
+	if !validVersion(o.Version) {
+		return fmt.Errorf("writer: invalid PDF version %q", o.Version)
+	}
 	objs := append([]Object(nil), p.objects...)
 	for i, obj := range objs[1:] {
 		if obj == nil {
@@ -66,6 +69,17 @@ func (p *PDF) Write(w io.Writer, o WriteOptions) error {
 	return nil
 }
 
+// validVersion reports whether v is a header version, a digit, a dot and a
+// digit. The text goes into the header line as it is, so nothing else can be
+// allowed, and the digits keep the version comparison of Write meaningful.
+func validVersion(v string) bool {
+	return len(v) == 3 && v[0] >= '0' && v[0] <= '9' && v[1] == '.' && v[2] >= '0' && v[2] <= '9'
+}
+
+// maxClassicOffset is the largest offset a cross-reference table entry holds:
+// ten digits (ISO 32000-1 §7.5.4).
+const maxClassicOffset = 9_999_999_999
+
 type encoder struct {
 	w    *bufio.Writer
 	opts WriteOptions
@@ -85,6 +99,13 @@ func (e *encoder) write(b []byte) {
 	n, err := e.w.Write(b)
 	e.pos += int64(n)
 	e.err = err
+}
+
+// fail records err unless an earlier error is already recorded.
+func (e *encoder) fail(err error) {
+	if e.err == nil {
+		e.err = err
+	}
 }
 
 func (e *encoder) line(s string) { e.write([]byte(s + "\n")) }
@@ -174,6 +195,11 @@ func (e *encoder) writeClassic() {
 		if e.wantID() {
 			h.Write(data)
 		}
+	}
+	// Offsets grow with the object number, so the last one is the largest.
+	if last := offsets[n-1]; last > maxClassicOffset {
+		e.fail(fmt.Errorf("object at offset %d is past what a cross-reference table holds", last))
+		return
 	}
 
 	xref := e.pos
