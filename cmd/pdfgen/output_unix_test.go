@@ -3,8 +3,12 @@
 package main
 
 import (
+	"bytes"
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 )
@@ -69,4 +73,32 @@ func TestOutputToADeviceIsWrittenInPlace(t *testing.T) {
 		t.Errorf("%s is now %v (%v)", os.DevNull, fi, err)
 	}
 	assertFiles(t, dir, "in.html")
+}
+
+// A reader that went away is not a success: the command ends instead of
+// hanging or reporting an exit status of 0.
+func TestClosedStandardOutputEndsTheCommand(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Close() // nobody reads: every write gets EPIPE
+	cmd := exec.Command(binary, "-", "-")
+	cmd.Stdin = strings.NewReader(page)
+	cmd.Stdout = w
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	err = cmd.Run()
+	w.Close()
+	if err == nil {
+		t.Fatal("exit status 0 with nobody reading the output")
+	}
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) {
+		t.Fatalf("run: %v", err)
+	}
+	// Either the shell convention for a broken pipe, or the status 1 of a failed write.
+	if ws, ok := exit.Sys().(syscall.WaitStatus); !(ok && ws.Signaled() && ws.Signal() == syscall.SIGPIPE) && exit.ExitCode() != 1 {
+		t.Errorf("ended with %v, stderr %q", exit, stderr.Bytes())
+	}
 }
