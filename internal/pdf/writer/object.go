@@ -124,8 +124,9 @@ type String struct {
 	hex bool
 }
 
-// Literal returns a literal string holding b. Only backslash and
-// parentheses are escaped (ISO 32000-1 §7.3.4.2).
+// Literal returns a literal string holding b. Backslash, parentheses and
+// carriage return are escaped (ISO 32000-1 §7.3.4.2): a reader would turn an
+// unescaped carriage return, or a CRLF pair, into a single line feed.
 func Literal(b []byte) String { return String{b: b} }
 
 // Hex returns a hexadecimal string holding b.
@@ -168,10 +169,14 @@ func (s String) appendTo(dst []byte, _ bool) []byte {
 	}
 	dst = append(dst, '(')
 	for _, c := range s.b {
-		if c == '\\' || c == '(' || c == ')' {
-			dst = append(dst, '\\')
+		switch c {
+		case '\\', '(', ')':
+			dst = append(dst, '\\', c)
+		case '\r':
+			dst = append(dst, '\\', 'r')
+		default:
+			dst = append(dst, c)
 		}
-		dst = append(dst, c)
 	}
 	return append(dst, ')')
 }
