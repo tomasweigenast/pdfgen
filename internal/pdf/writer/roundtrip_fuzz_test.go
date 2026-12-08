@@ -38,10 +38,15 @@ func objectTree(key, name string, lit []byte, text string, f float64, n int64) (
 		}
 	}
 
-	var real any = f
-	if math.IsNaN(f) || math.IsInf(f, 0) {
-		real = rKeyword(Append(nil, Real(f)))
+	// A reader holds neither NaN nor infinity: they are written as the
+	// closest real.
+	switch {
+	case math.IsNaN(f):
+		f = 0
+	case math.IsInf(f, 0):
+		f = math.Copysign(math.MaxFloat32, f)
 	}
+	var real any = f
 	want := rDict{
 		keys: []rName{rName(key), "After"},
 		vals: []any{

@@ -27,9 +27,9 @@ func TestRealFormatting(t *testing.T) {
 		{0.1 + 0.2, "0.3"},
 		{100.0000004, "100."},
 		{0.999999999, "1."},
-		{math.NaN(), "nan"},
-		{math.Inf(1), "inf"},
-		{math.Inf(-1), "-inf"},
+		{math.NaN(), "0"},
+		{math.Inf(1), "340282346638528859811704183484516925440"},
+		{math.Inf(-1), "-340282346638528859811704183484516925440"},
 	}
 	for _, tt := range tests {
 		if got := serialize(Real(tt.in)); got != tt.want {

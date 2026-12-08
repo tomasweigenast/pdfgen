@@ -77,15 +77,21 @@ func appendObject(dst []byte, o Object, compress bool) []byte {
 // appendReal writes f with up to six decimals and trailing zeros stripped.
 // Values that round to zero keep the sign and a bare decimal point ("0.",
 // "-0."), which readers accept as zero.
+//
+// PDF has no notation for NaN or infinity, and a token such as "nan" would
+// be read as a keyword that ends the object or content stream operand list.
+// NaN is written as zero and an infinity as the largest real a reader is
+// required to hold (ISO 32000-1 Annex C, 3.403e+38).
 func appendReal(dst []byte, f float64) []byte {
 	switch {
 	case math.IsNaN(f):
-		return append(dst, "nan"...)
+		f = 0
 	case math.IsInf(f, 1):
-		return append(dst, "inf"...)
+		f = math.MaxFloat32
 	case math.IsInf(f, -1):
-		return append(dst, "-inf"...)
-	case f == math.Trunc(f):
+		f = -math.MaxFloat32
+	}
+	if f == math.Trunc(f) {
 		if math.Abs(f) < 1<<63 {
 			return strconv.AppendInt(dst, int64(f), 10)
 		}
