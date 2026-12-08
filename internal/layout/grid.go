@@ -15,6 +15,43 @@ import (
 	"github.com/tomasweigenast/pdfgen/internal/units"
 )
 
+// Limits that keep the layout of a grid bounded when a document asks for
+// more than any page can show.
+const (
+	// maxGridTracks is the number of rows, and of columns, that the grid
+	// may have past each of its ends: up to maxGridTracks before the first
+	// line and up to maxGridTracks after the explicit tracks, so that a grid
+	// has at most twice as many tracks along an axis. Items placed past
+	// them are cut.
+	maxGridTracks = 10000
+	// maxPlacementWork bounds the probes of the placement algorithm, each one
+	// counted with the items it compares to. Dense packing of many items into
+	// one column is cubic, and a span of a named line that never resolves
+	// would otherwise make no progress.
+	maxPlacementWork = 5_000_000
+)
+
+// placementBudget counts the work of the placement algorithm and tells when it
+// is spent. Items that are not placed by then are not laid out.
+type placementBudget struct {
+	left   int
+	logger *slog.Logger
+	warned bool
+}
+
+// spend takes n units of work, and reports false once the budget is gone.
+func (b *placementBudget) spend(n int) bool {
+	b.left -= n
+	if b.left >= 0 {
+		return true
+	}
+	if !b.warned {
+		b.warned = true
+		logging.Warnf(b.logger, "The grid has too many items to place; the rest are not laid out")
+	}
+	return false
+}
+
 // gridLine is a line of a grid item as grid-row-start and its siblings give
 // it (CSS Grid 1 §8.3), or as placement builds it. A zero number and an empty
 // ident are absent.
@@ -250,7 +287,10 @@ func rectOf(firstRow bool, first, second, firstSize, secondSize int) gridPlaceme
 // hold the items placed before it, unless dense packing lets it go back to the
 // first free tracks.
 func secondPlacement(firstCoord, firstSize int, firstRow bool, start, end gridLine, tracks [][]string,
-	placed *gridPlacements, dense bool) (coord, size int, ok bool) {
+	placed *gridPlacements, dense bool, budget *placementBudget) (coord, size int, ok bool) {
+	if !budget.spend(len(placed.order) + 1) {
+		return 0, 0, false
+	}
 	occupied := map[int]bool{}
 	placed.each(func(_ int, p gridPlacement) {
 		pos, extent := p.x, p.width
@@ -272,6 +312,9 @@ func secondPlacement(firstCoord, firstSize int, firstRow bool, start, end gridLi
 			maxTrack = maxKey(occupied)
 		}
 		for track := 0; track <= maxTrack+1; track++ {
+			if !budget.spend(1) {
+				return 0, 0, false
+			}
 			if occupied[track] {
 				continue
 			}
@@ -307,6 +350,9 @@ func secondPlacement(firstCoord, firstSize int, firstRow bool, start, end gridLi
 		return placeLines(numberLine(track+1), end, tracks)
 	}
 	for endTrack := track + 1; ; endTrack++ {
+		if !budget.spend(1) {
+			return 0, 0, false
+		}
 		c, s, placeOK := placeLines(start, numberLine(endTrack+1), tracks)
 		if !placeOK {
 			return 0, 0, false
@@ -357,6 +403,27 @@ func (p *gridPlacements) each(fn func(index int, placement gridPlacement)) {
 	}
 }
 
+// clip keeps the placements inside the tracks from x1 to x2 and from y1 to y2.
+// An item that is partly outside is cut to them, and one that is wholly outside
+// is removed.
+func (p *gridPlacements) clip(x1, x2, y1, y2 int) {
+	kept := p.order[:0]
+	for _, index := range p.order {
+		q := p.slots[index]
+		left, right := max(q.x, x1), min(q.x+q.width, x2)
+		top, bottom := max(q.y, y1), min(q.y+q.height, y2)
+		if left >= right || top >= bottom {
+			p.slots[index] = nil
+			continue
+		}
+		if left != q.x || right != q.x+q.width || top != q.y || bottom != q.y+q.height {
+			*q = gridPlacement{x: left, y: top, width: right - left, height: bottom - top}
+		}
+		kept = append(kept, index)
+	}
+	p.order = kept
+}
+
 // overlaps reports whether a rectangle overlaps a placed item.
 func (p *gridPlacements) overlaps(rect gridPlacement) bool {
 	found := false
@@ -374,6 +441,10 @@ func (p *gridPlacements) overlaps(rect gridPlacement) bool {
 type gridTracks struct {
 	lines [][]string
 	sizes []props.TrackSize
+	// steps counts the template items that were expanded, which bounds
+	// repetitions that add no tracks.
+	steps  int
+	capped bool
 }
 
 // addNames adds the names of a line after the last track (CSS Grid 1 §7.2).
@@ -397,6 +468,14 @@ func (t *gridTracks) addTrack(size props.TrackSize) {
 // addItem adds a names or track item of a template, and expands repeat()
 // (CSS Grid 1 §7.2.3). Auto repetitions are not supported and repeat once.
 func (t *gridTracks) addItem(logger *slog.Logger, item props.GridItem) {
+	t.steps++
+	if t.steps > 4*maxGridTracks || len(t.sizes) >= maxGridTracks {
+		if !t.capped {
+			t.capped = true
+			logging.Warnf(logger, "The grid template has too many tracks; the rest are ignored")
+		}
+		return
+	}
 	switch item.Kind {
 	case props.GridLineNames:
 		t.addNames(item.Names)
@@ -408,7 +487,7 @@ func (t *gridTracks) addItem(logger *slog.Logger, item props.GridItem) {
 			logging.Warnf(logger, "\"auto-fit\" and \"auto-fill\" are unsupported in repeat()")
 			count = 1
 		}
-		for range count {
+		for range min(count, 4*maxGridTracks) {
 			for _, sub := range item.Items {
 				t.addItem(logger, sub)
 			}
@@ -437,10 +516,18 @@ func (t *gridTracks) finish() {
 	}
 }
 
-// prependTrack adds an implicit track before the first line.
-func (t *gridTracks) prependTrack(size props.TrackSize) {
-	t.sizes = append([]props.TrackSize{size}, t.sizes...)
-	t.lines = append([][]string{nil}, t.lines...)
+// prependTracks adds n implicit tracks before the first line. The first track
+// that cycle gives is the closest to the explicit grid.
+func (t *gridTracks) prependTracks(n int, cycle *trackCycle) {
+	if n <= 0 {
+		return
+	}
+	sizes := make([]props.TrackSize, n, n+len(t.sizes))
+	for i := n - 1; i >= 0; i-- {
+		sizes[i] = cycle.take()
+	}
+	t.sizes = append(sizes, t.sizes...)
+	t.lines = append(make([][]string, n, n+len(t.lines)), t.lines...)
 }
 
 // appendTrack adds an implicit track after the last line.
@@ -1146,6 +1233,9 @@ func gridLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) Bloc
 		ctx.fail(gridBoxError(box))
 		return BlockResult{}
 	}
+	withinLimit, endCount := chargeFlexGrid(ctx, box)
+	defer endCount()
+	tooDeep := !withinLimit
 	// A grid container establishes a grid formatting context: like flex
 	// items, grid items are each their own formatting context, and floats
 	// inside them never reach the container (CSS Grid 1 §3).
@@ -1239,10 +1329,14 @@ func gridLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) Bloc
 	}
 
 	children := slices.Clone(boxes.ChildrenOf(box))
+	if tooDeep {
+		children = nil
+	}
 	slices.SortStableFunc(children, func(a, b boxes.Box) int {
 		return cmp.Compare(int(a.Base().Style.Order()), int(b.Base().Style.Order()))
 	})
 	placed := newGridPlacements(len(children))
+	budget := placementBudget{left: maxPlacementWork, logger: style.Logger()}
 
 	// Step 1.1: the items with both lines given.
 	for j, child := range children {
@@ -1266,7 +1360,7 @@ func gridLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) Bloc
 			continue
 		}
 		secondStart, secondEnd := gridLinesOf(child.Base().Style, !firstRow)
-		c, s, ok := secondPlacement(coord, size, firstRow, secondStart, secondEnd, secondTracks.interleaved(), placed, dense)
+		c, s, ok := secondPlacement(coord, size, firstRow, secondStart, secondEnd, secondTracks.interleaved(), placed, dense, &budget)
 		if !ok {
 			continue
 		}
@@ -1330,6 +1424,7 @@ func gridLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) Bloc
 	// firstI and firstSize keep the last placement along the first axis, as
 	// the sparse algorithm continues from it for spans.
 	var firstI, firstSize int
+place:
 	for _, j := range remaining {
 		child := children[j]
 		firstStart, firstEnd := gridLinesOf(child.Base().Style, firstRow)
@@ -1341,6 +1436,9 @@ func gridLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) Bloc
 			cursorFirst = implicitFirst1
 			cursorSecond = secondPl
 			for count := cursorFirst; ; count++ {
+				if !budget.spend(len(placed.order) + 1) {
+					break place
+				}
 				firstI, firstSize = placeAdvance(firstStart, firstEnd, count, firstTracks.lines)
 				if firstI < cursorFirst || placed.overlaps(rectOf(firstRow, firstI, secondPl, firstSize, secondSize)) {
 					continue
@@ -1359,6 +1457,9 @@ func gridLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) Bloc
 			}
 			cursorSecond = secondPl
 			for {
+				if !budget.spend(len(placed.order) + 1) {
+					break place
+				}
 				if firstStart.auto {
 					firstI, firstSize = placeAdvance(firstStart, firstEnd, cursorFirst, firstTracks.lines)
 				} else {
@@ -1381,9 +1482,15 @@ func gridLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) Bloc
 			cursorFirst, cursorSecond = implicitFirst1, implicitSecond1
 		}
 		for {
+			if !budget.spend(1) {
+				break place
+			}
 			firstI = cursorFirst
 			found := false
 			for secondCursor := cursorSecond; secondCursor < implicitSecond2; secondCursor++ {
+				if !budget.spend(len(placed.order) + 1) {
+					break place
+				}
 				firstI, firstSize = placeAdvance(firstStart, firstEnd, firstI, firstTracks.lines)
 				second, secondLen := placeAdvance(secondStart, secondEnd, secondCursor, secondTracks.lines)
 				rect := rectOf(firstRow, firstI, second, firstSize, secondLen)
@@ -1413,15 +1520,22 @@ func gridLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) Bloc
 		implicitX1, implicitX2 = implicitSecond1, implicitSecond2
 		implicitY1, implicitY2 = implicitFirst1, implicitFirst2
 	}
-	for range -implicitX1 {
-		columns.prependTrack(autoColumnsBack.take())
+	// The implicit tracks that items ask for are bounded, as are the explicit
+	// ones. Items placed past the last track are cut to it. Without the bound,
+	// the placement of items that span thousands of tracks would add millions
+	// of them.
+	maxX, maxY := max(maxGridTracks, areasColumns), max(maxGridTracks, len(areas))
+	if implicitX1 < -maxGridTracks || implicitX2 > maxX || implicitY1 < -maxGridTracks || implicitY2 > maxY {
+		implicitX1, implicitX2 = max(implicitX1, -maxGridTracks), min(implicitX2, maxX)
+		implicitY1, implicitY2 = max(implicitY1, -maxGridTracks), min(implicitY2, maxY)
+		placed.clip(implicitX1, implicitX2, implicitY1, implicitY2)
+		logging.Warnf(style.Logger(), "The grid has more than %d tracks; the items past them are cut", maxGridTracks)
 	}
+	columns.prependTracks(-implicitX1, &autoColumnsBack)
 	for range implicitX2 - areasColumns {
 		columns.appendTrack(autoColumns.take())
 	}
-	for range -implicitY1 {
-		rows.prependTrack(autoRowsBack.take())
-	}
+	rows.prependTracks(-implicitY1, &autoRowsBack)
 	for range implicitY2 - len(areas) {
 		rows.appendTrack(autoRows.take())
 	}
