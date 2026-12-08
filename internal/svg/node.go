@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"slices"
 	"strings"
 
 	"golang.org/x/text/encoding/ianaindex"
@@ -65,34 +66,29 @@ type element struct {
 	parent   *element
 	children []*element
 	index    int
+	// order is the position of the element in document order, and last
+	// the position of its last descendant, or order without descendants.
+	order, last int
 	// ids, shared by the elements of a parsed document, finds the
 	// elements that contain an id.
 	ids *idIndex
 }
 
-// idIndex records, for each id looked up, the elements that have a
-// descendant with that id.
+// idIndex gives, for each id, the positions in document order of the
+// elements that have it. The descendants of an element are the elements
+// whose position is between its own position and the position of its last
+// descendant, so that finding whether one of them has an id takes a binary
+// search, and the index the size of the document, however deep the
+// elements and however many the ids looked up.
 type idIndex struct {
-	root      *element
-	ancestors map[string]map[*element]bool
+	orders map[string][]int
 }
 
 // contains reports whether a descendant of e, e excluded, has the id.
 func (x *idIndex) contains(e *element, id string) bool {
-	set, ok := x.ancestors[id]
-	if !ok {
-		set = map[*element]bool{}
-		x.root.iter(func(d *element) bool {
-			if v, ok := d.get("id"); ok && v == id {
-				for p := d.parent; p != nil && !set[p]; p = p.parent {
-					set[p] = true
-				}
-			}
-			return true
-		})
-		x.ancestors[id] = set
-	}
-	return set[e]
+	orders := x.orders[id]
+	i, _ := slices.BinarySearch(orders, e.order+1)
+	return i < len(orders) && orders[i] <= e.last
 }
 
 // Tag returns the tag in "{namespace}name" form, or name alone without a
@@ -323,6 +319,8 @@ func parseXML(data []byte) (*element, error) {
 	}
 	d.Entity = map[string]string{}
 	var root, current *element
+	ids := &idIndex{orders: map[string][]int{}}
+	count := 0
 	// Comments and CDATA sections split the text into many tokens: the
 	// pieces of a text are joined once it ends, as appending each one to
 	// the text would copy it again and again.
@@ -360,7 +358,8 @@ func parseXML(data []byte) (*element, error) {
 			if root != nil && current == nil {
 				return nil, errors.New("junk after document element")
 			}
-			e := &element{Space: t.Name.Space, Local: t.Name.Local, parent: current}
+			e := &element{Space: t.Name.Space, Local: t.Name.Local, parent: current, order: count, last: count}
+			count++
 			if name, ok := duplicateAttribute(t.Attr); ok {
 				return nil, fmt.Errorf("duplicate attribute %s", name)
 			}
@@ -373,7 +372,11 @@ func parseXML(data []byte) (*element, error) {
 					key = "{" + a.Name.Space + "}" + key
 				}
 				e.attrs = append(e.attrs, attr{key, a.Value})
+				if key == "id" {
+					ids.orders[a.Value] = append(ids.orders[a.Value], e.order)
+				}
 			}
+			e.ids = ids
 			if current == nil {
 				root = e
 			} else {
@@ -383,6 +386,7 @@ func parseXML(data []byte) (*element, error) {
 			current = e
 		case xml.EndElement:
 			flush()
+			current.last = count - 1
 			current = current.parent
 		case xml.CharData:
 			switch {
@@ -406,8 +410,6 @@ func parseXML(data []byte) (*element, error) {
 	if root == nil {
 		return nil, ErrNoRoot
 	}
-	ids := &idIndex{root: root, ancestors: map[string]map[*element]bool{}}
-	root.iter(func(e *element) bool { e.ids = ids; return true })
 	return root, nil
 }
 
