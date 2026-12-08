@@ -341,3 +341,13 @@ func renderDocument(t *testing.T, source string) *pdf.Document {
 	pdfDoc.ColorProfiles = doc.ColorProfiles
 	return pdfDoc
 }
+
+func TestDebugVariantNamesDestinationAfterElementID(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	out := writePDF(t, `<div id="lipsum">abc</div>`, pdf.Options{Variant: "debug"})
+	for _, want := range []string{"/T (lipsum)", "/Dest (lipsum)"} {
+		if !bytes.Contains(out, []byte(want)) {
+			t.Errorf("PDF lacks %q", want)
+		}
+	}
+}

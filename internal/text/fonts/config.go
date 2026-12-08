@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"crypto/md5"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -218,6 +219,9 @@ func (fc *FontConfiguration) AddFontFace(rule FontFaceRule, fetch Fetcher) error
 			logging.Or(fc.logger()).Debug("Failed to load font", "source", src.Value, "error", err)
 			continue
 		}
+		// Each rule embeds its own font, named after its family, even when
+		// several rules share a file.
+		face.ID += "#" + hex.EncodeToString(digest[:6])
 		fc.register(face, rule)
 		fc.rules[digest] = true
 		return nil

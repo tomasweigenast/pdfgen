@@ -1228,3 +1228,31 @@ func TestGradientBadURL(t *testing.T) {
 		})
 	}
 }
+
+func TestGradientStrokeWidth(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	testutil.AssertPixels(t, `
+        __________
+        __________
+        __________
+        _BBBBBBBB_
+        _BBBBBBBB_
+        _BBBBBBBB_
+        _BBBBBBBB_
+        __________
+        __________
+        __________
+    `, `
+      <style>
+        @page { size: 10px }
+        svg { display: block }
+      </style>
+      <svg width="10px" height="10px" xmlns="http://www.w3.org/2000/svg">
+        <linearGradient id="grad">
+          <stop offset="0" stop-color="blue"/>
+          <stop offset="1" stop-color="blue"/>
+        </linearGradient>
+        <line x1="1" y1="5" x2="9" y2="5" stroke="url(#grad)" stroke-width="4"/>
+      </svg>
+    `)
+}

@@ -60,8 +60,10 @@ func (s *SVG) setGraphicalState(node *Node, fontSize float64, context *Node) (fi
 			c := color(strokeColor)
 			c.Alpha *= opacity
 			s.stream.SetColor(c, true)
-			s.stream.SetLineWidth(strokeWidth)
 			stroke = true
+		}
+		if stroke {
+			s.stream.SetLineWidth(strokeWidth)
 		}
 	}
 

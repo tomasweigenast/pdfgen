@@ -325,3 +325,30 @@ func TestPageLinksAndAnchorsAreCopies(t *testing.T) {
 		t.Errorf("resolved anchors = %+v, want x", got)
 	}
 }
+
+func TestLinksOfEmptyFlexAndGridItems(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	tests := []struct {
+		name   string
+		source string
+		rect   [4]float64
+	}{
+		{"flex", `<body style="width: 200px">
+			<div style="display: flex">
+			  <a href="https://example.org" style="width: 10px; height: 10px">`, [4]float64{0, 0, 10, 10}},
+		{"grid", `<body style="width: 200px">
+			<div style="display: grid">
+			  <a href="https://example.org" style="height: 10px">`, [4]float64{0, 0, 200, 10}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			link := ext("https://example.org", tt.rect)
+			assertLinks(t, tt.source, linkCase{
+				base:     "https://example.org",
+				links:    [][]pdfgen.Link{{link}},
+				anchors:  []map[string][4]float64{{}},
+				resolved: []pdfgen.ResolvedPage{{Links: []pdfgen.Link{link}}},
+			})
+		})
+	}
+}

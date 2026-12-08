@@ -351,3 +351,70 @@ func TestBoundingBoxUseOpacity(t *testing.T) {
       </svg>
     `)
 }
+
+func TestBoundingBoxTextAnchor(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	testutil.AssertPixels(t, `
+        ________
+        __tttt__
+        __tttt__
+        ________
+        __tttt__
+        __tttt__
+        ________
+        __tttt__
+        __tttt__
+        ________
+    `, `
+      <style>
+        @page { size: 8px 10px }
+        svg { display: block }
+      </style>
+      <svg width="8px" height="10px" xmlns="http://www.w3.org/2000/svg">
+        <text x="2" y="3" opacity="0.5" fill="lime"
+              font-family="testfont" font-size="2" text-anchor="start">
+          ab
+        </text>
+        <text x="4" y="6" opacity="0.5" fill="lime"
+              font-family="testfont" font-size="2" text-anchor="middle">
+          ab
+        </text>
+        <text x="6" y="9" opacity="0.5" fill="lime"
+              font-family="testfont" font-size="2" text-anchor="end">
+          ab
+        </text>
+      </svg>
+    `)
+}
+
+func TestBoundingBoxTextAnchorTspan(t *testing.T) {
+	for _, text := range []string{
+		"ab",
+		"<tspan>ab</tspan>",
+		"<tspan><tspan>ab</tspan></tspan>",
+		"a<tspan>b</tspan>",
+		`<tspan x="4">ab</tspan>`,
+		`<tspan y="3">ab</tspan>`,
+	} {
+		t.Run(text, func(t *testing.T) {
+			testutil.AssertNoLogs(t)
+			testutil.AssertPixels(t, `
+        ________
+        __tttt__
+        __tttt__
+        ________
+    `, `
+      <style>
+        @page { size: 8px 4px }
+        svg { display: block }
+      </style>
+      <svg width="8px" height="4px" xmlns="http://www.w3.org/2000/svg">
+        <text x="4" y="3" opacity="0.5" fill="lime"
+              font-family="testfont" font-size="2" text-anchor="middle">
+          `+text+`
+        </text>
+      </svg>
+    `)
+		})
+	}
+}

@@ -1827,3 +1827,133 @@ func TestGridItemsInheritTheGridDirection(t *testing.T) {
 	div := expectChildren(t, article, 1)[0]
 	wantFloat(t, "item x", posX(div)-posX(article), 80)
 }
+
+func TestGridAbsoluteBreakInsideAvoid(t *testing.T) {
+	noLogs(t)
+	_, article := gridPage(t, `
+      <style>
+        @page { size: 5px }
+        body { font: 2px / 1 testfont }
+      </style>
+      <article style="display: grid; position: absolute; break-inside: avoid">
+        <div>a</div><div>b</div><div>c</div>
+      </article>
+    `)
+	wantFloat(t, "article x", posX(article), 0)
+	wantFloat(t, "article y", posY(article), 0)
+	wantFloat(t, "article height", boxHeight(article), 5)
+	expectChildren(t, article, 2)
+}
+
+func TestGridSplitFloatChild(t *testing.T) {
+	noLogs(t)
+	pages := gridPages(t, 2, `
+      <style>
+        @page { size: 4px 5px }
+        body { font: 2px / 1 testfont }
+      </style>
+      <div>a</div>
+      <article style="display: grid; grid-template-columns: 2px 2px">
+        <div><span style="float: right">b</span></div>
+        <div style="break-inside: avoid">c<br>c</div>
+      </article>
+    `)
+	_, body := pageBody(t, pages[0])
+	expectChildren(t, body, 1)
+	_, body = pageBody(t, pages[1])
+	article := expectChildren(t, body, 1)[0]
+	wantFloat(t, "article x", posX(article), 0)
+	wantFloat(t, "article y", posY(article), 0)
+	wantFloat(t, "article height", boxHeight(article), 4)
+	expectChildren(t, article, 2)
+}
+
+func TestGridTrackSizingFunctionColumns(t *testing.T) {
+	for _, tc := range []struct {
+		value string
+		width float64
+	}{
+		{"minmax(auto, auto)", 20},
+		{"minmax(0, auto)", 20},
+		{"minmax(1px, auto)", 20},
+		{"minmax(10px, auto)", 20},
+		{"minmax(auto, 10px)", 10},
+		{"minmax(auto, 30px)", 20},
+		{"minmax(10px, 10px)", 10},
+		{"minmax(30px, 30px)", 30},
+		{"1px", 1},
+		{"30px", 30},
+		{"minmax(0, 1px)", 1},
+	} {
+		t.Run(tc.value, func(t *testing.T) {
+			noLogs(t)
+			_, article := gridPage(t, `
+      <style>
+        @page { size: 20px }
+        body { font: 2px / 1 testfont }
+        article { display: grid; grid-auto-columns: `+tc.value+` }
+      </style>
+      <article style="display: grid">
+        <div>ab</div>
+      </article>
+    `)
+			div := expectChildren(t, article, 1)[0]
+			wantFloat(t, "div width", boxWidth(div), tc.width)
+		})
+	}
+}
+
+func TestGridTrackSizingFunctionRows(t *testing.T) {
+	for _, tc := range []struct {
+		value  string
+		height float64
+	}{
+		{"minmax(auto, auto)", 2},
+		{"minmax(0, auto)", 2},
+		{"minmax(1px, auto)", 2},
+		{"minmax(10px, auto)", 10},
+		{"minmax(auto, 1px)", 1},
+		{"minmax(auto, 10px)", 10},
+		{"minmax(1px, 1px)", 1},
+		{"minmax(10px, 10px)", 10},
+		{"1px", 1},
+		{"10px", 10},
+		{"minmax(0, 1px)", 1},
+	} {
+		t.Run(tc.value, func(t *testing.T) {
+			noLogs(t)
+			_, article := gridPage(t, `
+      <style>
+        @page { size: 20px }
+        body { font: 2px / 1 testfont }
+        article { display: grid; grid-auto-rows: `+tc.value+` }
+      </style>
+      <article style="display: grid">
+        <div>ab</div>
+      </article>
+    `)
+			div := expectChildren(t, article, 1)[0]
+			wantFloat(t, "div height", boxHeight(div), tc.height)
+		})
+	}
+}
+
+func TestGridItemSpanningMinmaxAutoRows(t *testing.T) {
+	noLogs(t)
+	_, article := gridPage(t, `
+      <style>
+        @page { size: 20px }
+        body { font: 2px / 1 testfont }
+        article { display: grid; grid-template-columns: 5px 5px;
+                  grid-auto-rows: minmax(1px, auto) }
+      </style>
+      <article>
+        <div style="grid-row: span 2">a<br>b<br>c<br>d</div>
+        <div>e</div>
+        <div>f</div>
+        <div style="grid-column: 1">g</div>
+      </article>
+    `)
+	children := expectChildren(t, article, 4)
+	wantFloat(t, "div g y", posY(children[3]), 8)
+}

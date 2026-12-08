@@ -24,9 +24,9 @@ type Axis struct {
 
 // Face is a loaded font at one point of its variation space.
 type Face struct {
-	// ID is a stable identifier derived from the font data, the face index
-	// and the variation coordinates. Faces with the same ID embed the same
-	// glyph outlines.
+	// ID is a stable identifier derived from the font data, the face index,
+	// the @font-face rule that provided the font, if any, and the variation
+	// coordinates. Faces with the same ID embed the same glyph outlines.
 	ID string
 
 	// Raw is the sfnt data, after WOFF and WOFF2 decompression. For a

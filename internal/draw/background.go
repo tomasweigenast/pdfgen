@@ -13,9 +13,8 @@ import (
 
 // drawBackground paints the background color and image layers of bg. The
 // painting is clipped to the boxes of the last layer when clipBox is set,
-// and always to the painting area. bleed and marks are the bleed area of a
-// page and its crop marks and crosses.
-func drawBackground(s *stream.Stream, bg *boxes.Background, clipBox bool, bleed *boxes.Sides, marks props.Keywords) {
+// and always to the painting area.
+func drawBackground(s *stream.Stream, bg *boxes.Background, clipBox bool) {
 	if bg == nil || len(bg.Layers) == 0 {
 		return
 	}
@@ -64,9 +63,6 @@ func drawBackground(s *stream.Stream, bg *boxes.Background, clipBox bool, bleed 
 			}
 		}
 		drawBackgroundImage(s, layer, img, rendering)
-	}
-	if bleed != nil && len(marks) > 0 {
-		drawPageMarks(s, last.PaintingArea, *bleed, marks)
 	}
 	s.PopState()
 

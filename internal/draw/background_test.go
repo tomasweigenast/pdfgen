@@ -1620,3 +1620,18 @@ func TestCropAndCrossMarks(t *testing.T) {
 		<body>
 	`)
 }
+
+func TestCropMarksDrawnOnTopOfContent(t *testing.T) {
+	testutil.AssertPixels(t, `
+		KK__KK
+		KB___K
+		______
+		______
+		K____K
+		KK__KK
+	`, `
+		<style>
+		   @page { size: 4px; bleed: 1px; margin: 1px; marks: crop }
+		</style>
+		<div style="width: 2px; height: 2px; background: blue; margin: -2px 0 0 -2px">`)
+}

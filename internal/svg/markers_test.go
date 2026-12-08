@@ -395,3 +395,72 @@ func TestMarkersViewboxStrokeWidth(t *testing.T) {
       </svg>
     `)
 }
+
+func TestMarkersText(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	testutil.AssertPixels(t, `
+        ___________
+        ___________
+        _____RRR___
+        _____RRR___
+        _____RRR___
+        ___________
+        _____RRR___
+        _____RRR___
+        _____RRR___
+        ___________
+        _____RRR___
+        _____RRR___
+        _____RRR___
+    `, `
+      <style>
+        @page { size: 11px 13px }
+        svg { display: block }
+      </style>
+      <svg width="11px" height="13px" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="rectangle">
+            <text fill="red" text-anchor="middle"
+                  font="3px testfont" x="1.5" y="2.25">
+              a
+            </text>
+          </marker>
+        </defs>
+        <path
+          d="M 5 2 v 4 v 4"
+          marker-start="url(#rectangle)"
+          marker-mid="url(#rectangle)"
+          marker-end="url(#rectangle)" />
+      </svg>
+    `)
+}
+
+func TestMarkersCurveDirection(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	testutil.AssertPixels(t, `
+        __________
+        __________
+        __RR______
+        __RR______
+        __RR______
+        __RR______
+        __________
+        __________
+        __________
+        __________
+    `, `
+      <style>
+        @page { size: 10px }
+        svg { display: block }
+      </style>
+      <svg width="10px" height="10px" xmlns="http://www.w3.org/2000/svg">
+        <marker id="rectangle" viewBox="0 0 4 2" refX="2" refY="1"
+          markerUnits="userSpaceOnUse" markerWidth="4" markerHeight="2"
+          orient="auto">
+          <rect width="4" height="2" fill="red"/>
+        </marker>
+        <path d="M 3 4 C 3 8 3 8 8 8" fill="none"
+          marker-start="url(#rectangle)"/>
+      </svg>
+    `)
+}

@@ -300,7 +300,7 @@ func TestReportedSequentialFootnotesOnSecondLine(t *testing.T) {
 func TestFootnoteReportedWithOrphans(t *testing.T) {
 	pages := pagesOf(t, renderPages(t, `
 	  <style>
-		@page { font-family: testfont; size: 20px }
+		@page { size: 20px }
 		body {
 		  font-family: testfont; font-size: 2px; line-height: 1;
 		  orphans: 2; widows: 2;
@@ -328,6 +328,92 @@ func TestFootnoteReportedWithOrphans(t *testing.T) {
 	html, area = pageFootnoteArea(t, pages[1])
 	children(t, child(t, child(t, html)), 2)
 	children(t, area, 1)
+}
+
+// orphanFootnoteStyle lays out 2px lines on 20px pages, 10 lines per page
+// without footnotes, keeping at least two lines of a paragraph together at
+// the end and at the start of a page.
+const orphanFootnoteStyle = `
+	  <style>
+		@page { size: 20px }
+		body { font-family: testfont; font-size: 2px; line-height: 1; orphans: 2; widows: 2 }
+		span { float: footnote }
+	  </style>`
+
+// wantFootnotePages checks that each of the two pages holds a single div
+// with the given number of lines and a footnote area with the given number
+// of footnotes.
+func wantFootnotePages(t *testing.T, pages []*boxes.PageBox, lines, footnotes [2]int) {
+	t.Helper()
+	for i, page := range pages {
+		html, area := pageFootnoteArea(t, page)
+		children(t, child(t, child(t, html)), lines[i])
+		children(t, area, footnotes[i])
+	}
+}
+
+func TestFootnoteOnCurrentLineKeptWithOrphans(t *testing.T) {
+	pages := pagesOf(t, renderPages(t, orphanFootnoteStyle+`
+	  <div>
+		a<br>
+		b<span>1</span><br>
+		c<br>
+		d<br>
+		e<br>
+		f<br>
+		g<br>
+		h
+	  </div>
+	  <div>
+		i<br>
+		j<span>2</span><br>
+		k<br>
+		l<br>
+		m
+	  </div>`), 2)
+	wantFootnotePages(t, pages, [2]int{8, 5}, [2]int{1, 1})
+}
+
+func TestFootnoteOnPreviousLineKeptWithOrphans(t *testing.T) {
+	pages := pagesOf(t, renderPages(t, orphanFootnoteStyle+`
+	  <div>
+		a<br>
+		b<span>1</span><br>
+		c<br>
+		d<br>
+		e<br>
+		f<br>
+		g
+	  </div>
+	  <div>
+		i<span>2</span><br>
+		j<br>
+		k<br>
+		l<br>
+		m
+	  </div>`), 2)
+	wantFootnotePages(t, pages, [2]int{7, 5}, [2]int{1, 1})
+}
+
+func TestFootnotesOnPreviousAndCurrentLinesReportedWithOrphans(t *testing.T) {
+	pages := pagesOf(t, renderPages(t, orphanFootnoteStyle+`
+	  <div>
+		a<br>
+		b<span>1</span><br>
+		c<br>
+		d<br>
+		e<br>
+		f<br>
+		g
+	  </div>
+	  <div>
+		i<span>2</span><br>
+		j<span>3</span><br>
+		k<br>
+		l<span>4</span><br>
+		m
+	  </div>`), 2)
+	wantFootnotePages(t, pages, [2]int{7, 5}, [2]int{1, 3})
 }
 
 func TestFootnoteAreaAfterCall(t *testing.T) {

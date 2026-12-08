@@ -83,7 +83,7 @@ func drawPolyline(s *SVG, node *Node, fontSize float64) {
 		xOld, yOld := x, y
 		x, y, points = point(s, points, fontSize)
 		// The marker angle is computed from swapped coordinates.
-		angle := math.Atan2(x-xOld, y-yOld)
+		angle := math.Atan2(y-yOld, x-xOld)
 		node.Vertices = append(node.Vertices, [2]float64{math.Pi - angle, angle})
 		s.stream.LineTo(x, y)
 		node.Vertices = append(node.Vertices, [2]float64{x, y})

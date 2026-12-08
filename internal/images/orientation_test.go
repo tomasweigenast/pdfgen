@@ -151,7 +151,7 @@ func withExif(t testing.TB, jpegData, tiff []byte) []byte {
 	return append(append(append([]byte{}, jpegData[:2]...), segment...), jpegData[2:]...)
 }
 
-func TestJPEGWithUprightExifIsRecompressed(t *testing.T) {
+func TestJPEGWithUprightExifIsKept(t *testing.T) {
 	plain := readResource(t, "not-optimized.jpg")
 	data := withExif(t, plain, exifTIFF(1))
 
@@ -167,8 +167,8 @@ func TestJPEGWithUprightExifIsRecompressed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if bytes.Equal(fromImage.jpeg, data) {
-		t.Fatal("the JPEG was embedded unchanged")
+	if !bytes.Equal(fromImage.jpeg, data) {
+		t.Fatal("a JPEG whose Exif says it is upright must be embedded unchanged")
 	}
 	if fromImage.width != explicit.width || fromImage.height != explicit.height {
 		t.Errorf("size = %dx%d, want %dx%d", fromImage.width, fromImage.height, explicit.width, explicit.height)
@@ -176,4 +176,20 @@ func TestJPEGWithUprightExifIsRecompressed(t *testing.T) {
 	if got := dictName(embed(t, fromImage, false, 1).obj.Dict, "Filter"); got != "DCTDecode" {
 		t.Errorf("filter = %v", got)
 	}
+}
+
+func TestJPEGWithExifWithoutOrientationIsKept(t *testing.T) {
+	data := withExif(t, readResource(t, "not-optimized.jpg"), exifTIFFWithoutOrientation())
+	r, err := NewRaster("exif", data, OrientationFromImage, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(r.jpeg, data) {
+		t.Error("a JPEG with Exif but no orientation must be embedded unchanged")
+	}
+}
+
+// exifTIFFWithoutOrientation is an Exif block with an empty directory.
+func exifTIFFWithoutOrientation() []byte {
+	return []byte("MM\x00*\x00\x00\x00\x08\x00\x00\x00\x00\x00\x00")
 }

@@ -427,8 +427,8 @@ func TestTextAnchorEndTspanHeadTail(t *testing.T) {
 func TestTextAnchorMiddleEndTspan(t *testing.T) {
 	testutil.AssertNoLogs(t)
 	testutil.AssertPixels(t, `
-        _______BBBBBB_______
-        _______BBBBBB_______
+        ______BBBBBB________
+        ______BBBBBB________
         ____________BBBBBB__
         ____________BBBBBB__
     `, `
@@ -853,6 +853,103 @@ func TestEmojiCOLRTextSvg(t *testing.T) {
       </style>
       <svg width="16px" height="8px" viewBox="0 0 16 8">
         <text x="0" y="5" font-family="testemoji" font-size="4" fill="blue">AEFG</text>
+      </svg>
+    `)
+}
+
+func TestTextAnchorEndTspanX(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	testutil.AssertPixels(t, `
+        ____________BBBBBB__
+        ____________BBBBBB__
+    `, `
+      <style>
+        @page { size: 20px 2px }
+        svg { display: block }
+      </style>
+      <svg width="20px" height="2px" xmlns="http://www.w3.org/2000/svg">
+        <text font-family="testfont" font-size="2" fill="blue" text-anchor="end">
+          <tspan x="18" y="1.5" text-anchor="end">AB</tspan><tspan>C</tspan>
+        </text>
+      </svg>
+    `)
+}
+
+func TestTextAnchorMultiline(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	testutil.AssertPixels(t, `
+        _______BBBB_________
+        _______BBBB_________
+        _____BBBBBB_________
+        _____BBBBBB_________
+    `, `
+      <style>
+        @page { size: 20px 4px }
+        svg { display: block }
+      </style>
+      <svg width="20px" height="4px" xmlns="http://www.w3.org/2000/svg">
+        <text font-family="testfont" font-size="2" fill="blue" text-anchor="middle">
+          <tspan x="10" y="1.5">ab</tspan>
+          <tspan x="8" y="3.5">cde</tspan>
+        </text>
+      </svg>
+    `)
+}
+
+func TestTextAnchorMultilineSmaller(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	testutil.AssertPixels(t, `
+        ____BBBBBB__________
+        ____BBBBBB__________
+        ________BBBB________
+        ________BBBB________
+    `, `
+      <style>
+        @page { size: 20px 4px }
+        svg { display: block }
+      </style>
+      <svg width="20px" height="4px" xmlns="http://www.w3.org/2000/svg">
+        <text font-family="testfont" font-size="2" fill="blue" text-anchor="middle">
+          <tspan x="8" y="1.5">cde</tspan>
+          <tspan x="10" y="3.5">ab</tspan>
+        </text>
+      </svg>
+    `)
+}
+
+func TestTextAnchorMultilineTextAfter(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	testutil.AssertPixels(t, `
+        __BBBBBB____________
+        __BBBBBB____________
+        ________BBBBBB______
+        ________BBBBBB______
+    `, `
+      <style>
+        @page { size: 20px 4px }
+        svg { display: block }
+      </style>
+      <svg width="20px" height="4px" xmlns="http://www.w3.org/2000/svg">
+        <text font-family="testfont" font-size="2" fill="blue">
+          <tspan x="10" y="1.5" text-anchor="end">ab</tspan>c
+          <tspan x="8" y="3.5">cde</tspan>
+        </text>
+      </svg>
+    `)
+}
+
+func TestTextEmptyTspan(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	testutil.AssertPixels(t, `
+        ____________________
+        ____________________
+    `, `
+      <style>
+        @page { size: 20px 2px }
+        svg { display: block }
+      </style>
+      <svg width="20px" height="4px" xmlns="http://www.w3.org/2000/svg">
+        <tspan></tspan>
       </svg>
     `)
 }

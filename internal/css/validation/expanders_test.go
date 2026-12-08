@@ -408,6 +408,8 @@ func TestFont(t *testing.T) {
 		{"small-caps italic 700 condensed normal large serif", "invalid"},
 		{"normal normal normal normal", "invalid"},
 		{"normal normal normal italic", "invalid"},
+		{"italic normal", "invalid"},
+		{"normal", "invalid"},
 		{"caption", "System fonts"},
 	}
 	for _, tt := range invalid {
@@ -553,7 +555,7 @@ func TestLineClamp(t *testing.T) {
 	for _, tt := range tests {
 		assertExpands(t, "line-clamp: "+tt.rule, tt.want)
 	}
-	for _, rule := range []string{"none none none", "1px", `0 "…"`, "1px 2px"} {
+	for _, rule := range []string{"none none none", "1px", `0 "…"`, "0", "1px 2px"} {
 		assertExpansionInvalid(t, "line-clamp: "+rule)
 	}
 }

@@ -604,7 +604,10 @@ func blockContainerLayout(ctx *Context, box, _ boxes.Box, opts blockOptions) Blo
 	}
 
 	firstLine, firstLetter := opts.FirstLineStyle, opts.FirstLetterStyle
-	if b.FirstLineStyle != nil {
+	// CSS Pseudo-Elements 4 §2.1: ::first-line is the first formatted line
+	// of the element, so a fragment continuing on another page does not get
+	// it.
+	if isStart && b.FirstLineStyle != nil {
 		firstLine = overlayStyle(firstLine, b.FirstLineStyle)
 	}
 	if b.FirstLetterStyle != nil {
@@ -1037,21 +1040,29 @@ func (f *containerFlow) lineboxLayout(index int, child boxes.Box, newChildren *[
 			needed = max(0, needed)
 
 			// If the line could not end the page before but can now, report
-			// footnotes first and see whether the line then fits.
+			// the footnotes called by the previous lines of the box first and
+			// see whether the line then fits. Only those footnotes are
+			// reported: the ones of other boxes do not make room for the
+			// widows and orphans of this one. The footnotes of the line itself
+			// are laid out below, like those of any line that fits.
 			report := !ctx.InColumn && canBreakNow && !couldBreakBefore
+			var footnotes []boxes.Box
+			if report {
+				footnotes = linesFootnotes(*newChildren, ctx.CurrentPageFootnotes)
+			}
 			reported := 0
-			fitsAfterReport := false
-			for report && len(ctx.CurrentPageFootnotes) != 0 {
-				ctx.reportFootnote(ctx.CurrentPageFootnotes[len(ctx.CurrentPageFootnotes)-1])
+			for report && len(footnotes) != 0 {
+				footnote := footnotes[len(footnotes)-1]
+				footnotes = footnotes[:len(footnotes)-1]
+				ctx.reportFootnote(footnote)
 				reported++
 				if !ctx.OverflowsPage(f.bottomSpace, newPositionY+offsetY) {
-					*newChildren = append(*newChildren, line)
 					result.stop = true
-					fitsAfterReport = true
+					overflow = false
 					break
 				}
 			}
-			if !fitsAfterReport {
+			if overflow {
 				result.abort, result.stop, resumeAt = f.breakLine(line, newChildren, needed, index, skipStack, resumeAt)
 			}
 
@@ -1060,6 +1071,8 @@ func (f *containerFlow) lineboxLayout(index int, child boxes.Box, newChildren *[
 			if reported >= 2 {
 				slices.Reverse(ctx.ReportedFootnotes[max(0, len(ctx.ReportedFootnotes)-reported):])
 			}
+		}
+		if overflow {
 			break
 		} else if f.pageIsEmpty && ctx.OverflowsPage(f.bottomSpace, newPositionY) {
 			// The page is empty and the box too high for it: the top margin

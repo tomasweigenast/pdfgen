@@ -78,7 +78,7 @@ func parseColorStopsAndHints(parts [][]syntax.Node) ([]props.ColorStop, []props.
 			continue
 		}
 		if previousWasColorStop {
-			hints = append(hints, percentLength(fiftyPercent))
+			hints = append(hints, props.LengthKeyword("auto"))
 		}
 		stop, err := parseColorStop(tokens)
 		if err != nil {

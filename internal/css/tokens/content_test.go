@@ -3,6 +3,7 @@ package tokens
 import (
 	"testing"
 
+	"github.com/tomasweigenast/pdfgen/internal/css/props"
 	"github.com/tomasweigenast/pdfgen/internal/css/syntax"
 )
 
@@ -163,5 +164,22 @@ func TestTokenTextExtraction(t *testing.T) {
 		if got := valueOfNode(tt.token); got != tt.want {
 			t.Errorf("valueOfNode(%s) = %q, want %q", tt.token.Serialize(), got, tt.want)
 		}
+	}
+}
+
+func TestGradientImplicitHintsAreAuto(t *testing.T) {
+	img, ok, err := GetImage(parseOne(t, `linear-gradient(red, 25%, blue, green)`), "https://example.com/")
+	if err != nil || !ok || img.Linear == nil {
+		t.Fatalf("GetImage = %v, %v", ok, err)
+	}
+	g := img.Linear.Gradient
+	if len(g.ColorStops) != 3 || len(g.ColorHints) != 2 {
+		t.Fatalf("got %d stops and %d hints, want 3 and 2", len(g.ColorStops), len(g.ColorHints))
+	}
+	if g.ColorHints[0].Keyword != "" {
+		t.Errorf("explicit hint = %#v, want a length", g.ColorHints[0])
+	}
+	if want := props.LengthKeyword("auto"); g.ColorHints[1] != want {
+		t.Errorf("implicit hint = %#v, want %#v", g.ColorHints[1], want)
 	}
 }

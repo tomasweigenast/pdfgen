@@ -601,15 +601,16 @@ func flexLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) Bloc
 			positionMain += freeSpace / (count + 1)
 		}
 
-		// The gap is flipped on every line of a right-to-left row, so the
-		// lines after the first one keep the flipped gap.
+		// Items advance leftwards in a right-to-left row; the gap is
+		// flipped per use so it does not flip back on every other line.
+		gap := mainGap
 		if rtl && row {
-			mainGap *= -1
+			gap = -gap
 		}
 		for i, item := range l.items {
 			cbase := item.box.Base()
 			if i > 0 {
-				positionMain += mainGap
+				positionMain += gap
 			}
 			if row {
 				cbase.PositionX = positionMain

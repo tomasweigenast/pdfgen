@@ -27,7 +27,7 @@ func floatsNear(got, want []float64) bool {
 }
 
 func TestProcessColorStops(t *testing.T) {
-	half := percent(50)
+	half := props.LengthKeyword("auto")
 	none := (*props.Length)(nil)
 	px := func(v float64) *props.Length { return lengthPtr(props.Px(v)) }
 	tests := []struct {
@@ -42,16 +42,20 @@ func TestProcessColorStops(t *testing.T) {
 		{"missing positions are spread evenly", 90, []*props.Length{none, none, none, none}, []props.Length{half, half, half},
 			[]float64{0, 30, 60, 90}, []float64{1, 1, 1}},
 		{"percentages resolve against the vector", 200, []*props.Length{lengthPtr(percent(10)), lengthPtr(percent(60))}, []props.Length{half},
-			[]float64{20, 120}, []float64{math.Log(0.5) / math.Log(0.8)}},
+			[]float64{20, 120}, []float64{1}},
 		{"decreasing positions are raised", 100, []*props.Length{px(50), px(20), none, px(10)}, []props.Length{half, half, half},
-			[]float64{50, 50, 50, 50}, []float64{1, 1, 1}},
+			[]float64{50, 50, 50, 50}, []float64{0, 0, 0}},
 		{"missing position between two set ones", 100, []*props.Length{px(10), none, px(30)}, []props.Length{half, half},
 			[]float64{10, 20, 30}, []float64{1, 1}},
 		{"hint at the quarter", 100, []*props.Length{none, none}, []props.Length{percent(25)}, []float64{0, 100}, []float64{0.5}},
 		{"hint before the segment is a step", 100, []*props.Length{none, none}, []props.Length{props.Px(-5)}, []float64{0, 100}, []float64{0}},
-		{"hint after the segment is a step", 100, []*props.Length{none, none}, []props.Length{percent(100)}, []float64{0, 100}, []float64{1 << 32}},
-		{"hints inside and before narrow segments are linear", 100, []*props.Length{px(0), px(10), px(100)}, []props.Length{percent(5), percent(5)},
-			[]float64{0, 10, 100}, []float64{1, 1}},
+		{"hint after the segment is a step", 100, []*props.Length{none, none}, []props.Length{percent(100)}, []float64{0, 100}, []float64{1 << 16}},
+		{"hint at the start of a segment is a step", 100, []*props.Length{px(0), px(10), px(100)}, []props.Length{percent(5), percent(5)},
+			[]float64{0, 10, 100}, []float64{1, 0}},
+		{"explicit hint keeps its place among missing positions", 100, []*props.Length{none, none, none}, []props.Length{percent(10), half},
+			[]float64{0, 40, 100}, []float64{math.Log(0.5) / math.Log(10.0/40), 1}},
+		{"hint in a degenerate segment is a step", 100, []*props.Length{px(100), px(100)}, []props.Length{props.Px(50)}, []float64{100, 100}, []float64{0}},
+		{"explicit hint between equal positions", 100, []*props.Length{px(0), px(0), px(50)}, []props.Length{props.Px(0), props.Px(25)}, []float64{0, 0, 50}, []float64{0, 1}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

@@ -11,7 +11,7 @@ import (
 
 // maxHint is the exponent of a PDF interpolation function that stands for a
 // hint at the end of its segment, kept small enough to stay finite.
-const maxHint = 1 << 32
+const maxHint = 1 << 16
 
 // resolveLength returns the absolute value of l in px, percentages being
 // relative to ref. It reports false for keywords and for lengths that cannot
@@ -34,79 +34,81 @@ func resolveLength(logger *slog.Logger, l props.Length, ref float64) (float64, b
 	return 0, false
 }
 
-// processColorStops gives the color stops positions along a gradient vector
-// of the given length (CSS Images 3 §3.4.3), and turns the hints into the
-// exponents of PDF interpolation functions (ISO 32000-1 §7.10.3). Unset
-// positions are nil. Positions are returned in px.
+// processColorStops gives the color stops and hints positions along a
+// gradient vector of the given length (CSS Images 3 §3.4.3), and turns the
+// hints into the exponents of PDF interpolation functions (ISO 32000-1
+// §7.10.3). Unset positions are nil, and so are the hints that are keywords:
+// both are placed halfway between their neighbors, as hints are positions of
+// the same sequence as the stops. Stop positions are returned in px.
 func processColorStops(logger *slog.Logger, vectorLength float64, positions []*props.Length, hints []props.Length) ([]float64, []float64) {
-	resolved := make([]float64, len(positions))
-	for i, p := range positions {
-		resolved[i] = math.NaN()
-		if p == nil {
+	// stops interleaves positions and hints: p0, h0, p1, h1, ..., pn.
+	stops := make([]float64, 2*len(positions)-1)
+	for i := range stops {
+		stops[i] = math.NaN()
+		var l *props.Length
+		if i%2 == 0 {
+			l = positions[i/2]
+		} else if i/2 < len(hints) {
+			l = &hints[i/2]
+		}
+		if l == nil {
 			continue
 		}
-		if v, ok := resolveLength(logger, *p, vectorLength); ok {
-			resolved[i] = v
+		if v, ok := resolveLength(logger, *l, vectorLength); ok {
+			stops[i] = v
 		}
 	}
-	hintFractions := make([]float64, len(hints))
-	for i, h := range hints {
-		v, ok := resolveLength(logger, h, vectorLength)
-		if !ok {
-			v = vectorLength / 2
-		}
-		hintFractions[i] = v / vectorLength
+
+	if math.IsNaN(stops[0]) {
+		stops[0] = 0
+	}
+	if last := len(stops) - 1; math.IsNaN(stops[last]) {
+		stops[last] = vectorLength
 	}
 
-	if math.IsNaN(resolved[0]) {
-		resolved[0] = 0
-	}
-	if last := len(resolved) - 1; math.IsNaN(resolved[last]) {
-		resolved[last] = vectorLength
-	}
-
-	previous := resolved[0]
-	for i, p := range resolved {
+	previous := stops[0]
+	for i, p := range stops {
 		if math.IsNaN(p) {
 			continue
 		}
 		if p < previous {
-			resolved[i] = previous
+			stops[i] = previous
 		} else {
 			previous = p
 		}
 	}
 
 	previousSet := 0
-	for i := 1; i < len(resolved); i++ {
-		if math.IsNaN(resolved[i]) {
+	for i := 1; i < len(stops); i++ {
+		if math.IsNaN(stops[i]) {
 			continue
 		}
-		base := resolved[previousSet]
-		increment := (resolved[i] - base) / float64(i-previousSet)
-		for j := previousSet + 1; j < i; j++ {
-			resolved[j] = base + float64(j)*increment
+		base := stops[previousSet]
+		increment := (stops[i] - base) / float64(i-previousSet)
+		for j := 1; j < i-previousSet; j++ {
+			stops[previousSet+j] = base + float64(j)*increment
 		}
 		previousSet = i
 	}
 
-	pdfHints := make([]float64, len(hintFractions))
-	for i, hint := range hintFractions {
+	pdfHints := make([]float64, len(positions)-1)
+	for i := range pdfHints {
+		before, hint, after := stops[2*i], stops[2*i+1], stops[2*i+2]
 		switch {
-		case hint <= 0:
-			hint = 0
-		case hint >= 1:
-			hint = maxHint
+		case hint == before:
+			pdfHints[i] = 0
+		case hint == after:
+			pdfHints[i] = maxHint
+		case before == after:
+			pdfHints[i] = 1
 		default:
-			before := resolved[i] / vectorLength
-			after := resolved[i+1] / vectorLength
-			if before == after || hint >= after || hint <= before {
-				hint = 1
-			} else {
-				hint = math.Min(maxHint, math.Log(0.5)/math.Log((hint-before)/(after-before)))
-			}
+			pdfHints[i] = math.Log(0.5) / math.Log((hint-before)/(after-before))
 		}
-		pdfHints[i] = hint
+	}
+
+	resolved := make([]float64, len(positions))
+	for i := range resolved {
+		resolved[i] = stops[2*i]
 	}
 	return resolved, pdfHints
 }

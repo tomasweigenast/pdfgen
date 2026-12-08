@@ -203,6 +203,9 @@ func validateBlockEllipsis(token syntax.Node) props.Value {
 
 func validateMaxLines(token syntax.Node) props.Value {
 	if n, ok := tk.GetNumber(token, false, true); ok {
+		if n.Value < 1 {
+			return nil
+		}
 		return props.IntOrKeyword{N: tk.Int(n.Value)}
 	}
 	if tk.GetKeyword(token) == "none" {

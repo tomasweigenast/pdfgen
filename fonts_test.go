@@ -75,6 +75,62 @@ func TestRightToLeftToUnicode(t *testing.T) {
 	}
 }
 
+// The lam-alef ligature of a right-to-left run maps to its characters in
+// visual order, as text extraction reverses the text of right-to-left runs.
+func TestRightToLeftLigatureToUnicode(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	h, err := pdfgen.HTMLFromReader(
+		bytes.NewReader([]byte(`<div style="font-family: DejaVu Sans, sans">لا`)),
+		pdfgen.WithEncoding("utf-8"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pdf := writeFakePDF(t, h, pdfgen.Options{})
+	if !bytes.Contains(pdf, []byte("<06270644>")) {
+		t.Errorf("ToUnicode does not map the ligature to <06270644>:\n%s", fontBFChar.FindAll(pdf, -1))
+	}
+}
+
+var fontName = regexp.MustCompile(`/FontName\s*/[A-Z]{6}\+([^\s/]+)`)
+
+// Two @font-face rules of a family split by unicode-range are two fonts,
+// each embedded for the characters of its range, even when they share a file.
+func TestFontFacesSplitByUnicodeRange(t *testing.T) {
+	for _, test := range []struct {
+		name, family, src string
+	}{
+		{"same file", "unicode-range", "testfont.otf"},
+		{"different files", "unicode-range-diff", "testfont.woff"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			testutil.AssertNoLogs(t)
+			h := fakeHTML(t, `<html><head><style>
+        @font-face {
+          src: url(testfont.otf);
+          font-family: `+test.family+`;
+          unicode-range: u+0040-005F;
+        }
+        @font-face {
+          src: url(`+test.src+`);
+          font-family: `+test.family+`;
+          unicode-range: u+0060-007E;
+        }
+        html { font-family: `+test.family+` }
+      </style></head><body>Aa</body></html>`, pdfgen.WithBaseURL(testutil.ResourceURL(t, "x")))
+			pdf := writeFakePDF(t, h, pdfgen.Options{})
+			if got := bytes.Count(pdf, []byte("/FontName")); got != 2 {
+				t.Errorf("%d /FontName entries, want 2", got)
+			}
+			// Neither letter falls back to another family.
+			for _, m := range fontName.FindAllSubmatch(pdf, -1) {
+				if string(m[1]) != test.family {
+					t.Errorf("font %s embedded, want only %s", m[1], test.family)
+				}
+			}
+		})
+	}
+}
+
 func TestFontOptionsGrowTheFile(t *testing.T) {
 	// The document of the command line test, with a font that has hints so
 	// that the sizes do not depend on the default font of the system.

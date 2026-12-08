@@ -35,7 +35,7 @@ func TestLinearGradientBuiltFromStops(t *testing.T) {
 		p := props.Px(px)
 		return props.ColorStop{Color: props.Color{Color: c}, Position: &p}
 	}
-	half := props.Length{Dimension: props.Dimension{Value: 50, Unit: "%"}}
+	half := props.LengthKeyword("auto")
 	g := NewLinearGradient(&props.LinearGradient{
 		Gradient:      props.Gradient{ColorStops: []props.ColorStop{stop(red, 0), stop(blue, 20)}, ColorHints: []props.Length{half}},
 		DirectionType: "angle",
