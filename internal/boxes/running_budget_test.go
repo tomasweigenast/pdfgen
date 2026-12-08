@@ -90,3 +90,28 @@ func TestRunningCopiesShareTheSpanBudget(t *testing.T) {
 		t.Errorf("no warning about columns: %v", logs.Messages())
 	}
 }
+
+func TestReprocessedTablesAreChargedOnce(t *testing.T) {
+	logs := testutil.CaptureLogs(t)
+	d := boxtest.NewDocument(t, `<style>.f{float:footnote}</style><p>x<span class=f>`+
+		`<table style="border-collapse:collapse"><tr><td colspan=600>a</td></tr>`+
+		strings.Repeat(`<tr></tr>`, 500)+`</table></span>`, boxtest.Options{})
+	d.Build(t)
+	if len(d.Builder.Footnotes) != 1 {
+		t.Fatalf("%d footnotes, want 1", len(d.Builder.Footnotes))
+	}
+	footnote := d.Builder.Footnotes[0]
+	for pass := range 3 {
+		// Layout lays a new copy of the footnote area out on each pass.
+		area := boxes.AnonymousFrom(boxes.KindBlock, footnote, []boxes.Box{footnote})
+		laid := boxes.CreateAnonymousBoxes(area.DeepCopy())
+		for b := range boxes.Descendants(laid, true) {
+			if tb, ok := b.(*boxes.TableBox); ok && tb.CollapsedBorderGrid == nil {
+				t.Fatalf("pass %d: border-collapse lost", pass)
+			}
+		}
+	}
+	if hasMessage(logs.Messages(), "border-collapse") {
+		t.Errorf("unexpected warning: %v", logs.Messages())
+	}
+}

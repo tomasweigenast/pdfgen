@@ -267,6 +267,11 @@ func (b *Builder) runningElementCopy(running Box, keyword string, c contentList)
 	base.Style = base.Style.Copy()
 	base.Style.Set(props.PropPosition, props.Positioning{Keyword: "relative"})
 	b.chargeSpannedColumns(box)
+	for d := range Descendants(box, true) {
+		if t, ok := d.(TableLike); ok {
+			t.TableBase().perCopy = true
+		}
+	}
 	if keyword == "all-once" {
 		return box
 	}

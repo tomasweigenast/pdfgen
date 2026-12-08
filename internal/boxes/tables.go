@@ -30,6 +30,24 @@ func anonymousTableBoxes(box Box) Box {
 	return m.anonymousTableBoxes(box)
 }
 
+// collapsedFits reports whether the collapsed border grid of table fits in
+// the budget. Layout makes the anonymous boxes of footnotes again from the
+// same boxes on each pass, so a table is charged once for its element,
+// unless it is in a copy of a running element: each page keeps its own.
+func (m *tableModel) collapsedFits(table *TableBox, width, height, boxes int) bool {
+	el := table.Element
+	if el != nil && !table.perCopy {
+		if fits, ok := m.budget.collapsed[el]; ok {
+			return fits
+		}
+	}
+	fits := collapsedGridFits(width, height, boxes, &m.budget.collapsedSpare)
+	if el != nil && !table.perCopy {
+		m.budget.collapsed[el] = fits
+	}
+	return fits
+}
+
 // tableModel applies the table model to a box tree, with the budget of the
 // tree, which boxes built from elements carry.
 type tableModel struct {
@@ -263,7 +281,7 @@ func (m *tableModel) wrapTable(box TableLike, children []Box) Box {
 	table.Style = table.Style.Copy()
 	table.ColumnGroups = groups
 	if table.Style.BorderCollapse() == "collapse" {
-		if collapsedGridFits(gridWidth, gridHeight, cells+gridHeight+columnsOf(groups), &m.budget.collapsedSpare) {
+		if m.collapsedFits(table, gridWidth, gridHeight, cells+gridHeight+columnsOf(groups)) {
 			table.CollapsedBorderGrid = CollapseTableBorders(table, gridWidth, gridHeight)
 		} else {
 			logging.Warnf(table.Style.Logger(), "Table grid of %d×%d too large for its %d cells, border-collapse ignored", gridWidth, gridHeight, cells)
