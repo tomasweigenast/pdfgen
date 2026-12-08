@@ -97,7 +97,10 @@ func (g *LinearGradient) layout(logger *slog.Logger, width, height float64) grad
 
 	if g.repeating {
 		// CSS Images 3 §3.6: an empty range paints the average color.
-		if first == last || !(float64(len(positions))*vectorLength/(last-first) <= maxRepeatedStops) {
+		// The stops are repeated from wherever they are to both ends of
+		// the vector, which they may be far from.
+		periods := 1 + (math.Max(last, vectorLength)-math.Min(first, 0))/(last-first)
+		if first == last || !(float64(len(positions))*periods <= maxRepeatedStops) {
 			return solidLayout(gradientAverageColor(colors, positions))
 		}
 		colors, positions, hints, first, last = repeatLinear(colors, positions, hints, first, last, vectorLength)

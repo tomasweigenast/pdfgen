@@ -115,3 +115,16 @@ func TestGradientCoordinatesAreFinite(t *testing.T) {
 		}
 	}
 }
+
+// The stops of a repeating linear gradient may lie far from the box, and are
+// repeated all the way to it.
+func TestRepeatingLinearGradientFarFromTheBox(t *testing.T) {
+	for _, css := range []string{
+		"repeating-linear-gradient(red 3000px, blue 3000.05px)",
+		"repeating-linear-gradient(red -3000.05px, blue -3000px)",
+	} {
+		if l := gradientLayoutFor(t, css); len(l.colors) > maxRepeatedStops {
+			t.Errorf("%s: %d stops, want at most %d", css, len(l.colors), maxRepeatedStops)
+		}
+	}
+}
