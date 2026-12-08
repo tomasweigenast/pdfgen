@@ -323,6 +323,18 @@ func parseXML(data []byte) (*element, error) {
 	}
 	d.Entity = map[string]string{}
 	var root, current *element
+	// Comments and CDATA sections split the text into many tokens: the
+	// pieces of a text are joined once it ends, as appending each one to
+	// the text would copy it again and again.
+	var text strings.Builder
+	var textOwner *string
+	flush := func() {
+		if textOwner != nil {
+			*textOwner += text.String()
+		}
+		text.Reset()
+		textOwner = nil
+	}
 	for {
 		tok, err := d.Token()
 		if err == io.EOF {
@@ -344,6 +356,7 @@ func parseXML(data []byte) (*element, error) {
 				}
 			}
 		case xml.StartElement:
+			flush()
 			if root != nil && current == nil {
 				return nil, errors.New("junk after document element")
 			}
@@ -369,6 +382,7 @@ func parseXML(data []byte) (*element, error) {
 			}
 			current = e
 		case xml.EndElement:
+			flush()
 			current = current.parent
 		case xml.CharData:
 			switch {
@@ -376,11 +390,16 @@ func parseXML(data []byte) (*element, error) {
 				if len(bytes.TrimSpace(t)) > 0 {
 					return nil, errors.New("text outside of the document element")
 				}
-			case len(current.children) == 0:
-				current.Text += string(t)
 			default:
-				last := current.children[len(current.children)-1]
-				last.Tail += string(t)
+				owner := &current.Text
+				if len(current.children) > 0 {
+					owner = &current.children[len(current.children)-1].Tail
+				}
+				if owner != textOwner {
+					flush()
+					textOwner = owner
+				}
+				text.Write(t)
 			}
 		}
 	}
