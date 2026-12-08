@@ -195,8 +195,10 @@ func convert(cfg *config, stdin io.Reader, stdout io.Writer) error {
 func newFetcher(cfg *config) (*pdfgen.DefaultFetcher, error) {
 	f := pdfgen.NewDefaultFetcher()
 	if cfg.timeoutSet {
-		// Larger values would overflow the duration.
-		f.Timeout = time.Duration(min(cfg.timeout, math.MaxInt64/int(time.Second))) * time.Second
+		// Larger values would overflow the duration. The arithmetic is in
+		// int64: an int may have 32 bits, and the constant would not fit.
+		const maxSeconds = math.MaxInt64 / int64(time.Second)
+		f.Timeout = time.Duration(min(int64(cfg.timeout), maxSeconds)) * time.Second
 		if cfg.timeout <= 0 {
 			// No time at all: requests fail at once. Zero or less would
 			// mean no limit to the fetcher.
