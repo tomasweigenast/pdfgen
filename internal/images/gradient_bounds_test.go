@@ -98,6 +98,7 @@ func TestHintExponentsAreBounded(t *testing.T) {
 func TestGradientCoordinatesAreFinite(t *testing.T) {
 	for _, css := range []string{
 		"linear-gradient(red 1e400px, blue)",
+		"linear-gradient(1e400deg, red, blue)",
 		"linear-gradient(red -1e400px, blue 1e400px)",
 		"linear-gradient(red -1e308px, blue 1e308px)",
 		"repeating-linear-gradient(red -1e308px, blue 1e308px)",

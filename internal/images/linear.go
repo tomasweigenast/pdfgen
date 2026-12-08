@@ -8,6 +8,7 @@ import (
 
 	"github.com/tomasweigenast/pdfgen/internal/css/props"
 	"github.com/tomasweigenast/pdfgen/internal/css/syntax"
+	"github.com/tomasweigenast/pdfgen/internal/logging"
 	"github.com/tomasweigenast/pdfgen/internal/pdf/stream"
 )
 
@@ -69,7 +70,14 @@ func (g *LinearGradient) layout(logger *slog.Logger, width, height float64) grad
 		dx = factorX * height / diagonal
 		dy = factorY * width / diagonal
 	} else {
-		dx, dy = math.Sin(g.angle), -math.Cos(g.angle)
+		angle := g.angle
+		if math.IsInf(angle, 0) || math.IsNaN(angle) {
+			// An angle too large for a float64 ("1e400deg") has no
+			// direction: use the default one, to bottom.
+			logging.Warnf(logger, "Infinite gradient angle, using the default instead")
+			angle = math.Pi
+		}
+		dx, dy = math.Sin(angle), -math.Cos(angle)
 	}
 	dx, dy = roundTo9(dx), roundTo9(dy)
 
