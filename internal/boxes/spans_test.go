@@ -90,3 +90,22 @@ func hasMessage(messages []string, part string) bool {
 	}
 	return false
 }
+
+// The copies of a column repeated by span share nothing: columns have no
+// children (CSS 2.1 §17.2.1 rule 1.1), even before the table model runs,
+// as in running elements.
+func TestRepeatedColumnsShareNoChildren(t *testing.T) {
+	root := boxtest.Parse(t, `<style>col::before { content: "x" }</style><table><col span=3><tr><td>a</table>`)
+	n := 0
+	for d := range boxes.Descendants(root, true) {
+		if d.Kind() == boxes.KindTableColumn {
+			n++
+			if len(boxes.ChildrenOf(d)) != 0 {
+				t.Errorf("column %v has children %v", d, boxes.ChildrenOf(d))
+			}
+		}
+	}
+	if n != 3 {
+		t.Errorf("%d columns, want 3", n)
+	}
+}

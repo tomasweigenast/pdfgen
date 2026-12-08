@@ -464,6 +464,9 @@ func (b *Builder) handleElement(el *html.Element, box Parent) []Box {
 	case html.KindCol:
 		// A column with span is repeated (CSS 2.1 §17.2).
 		if col, ok := box.(*TableColumnBox); ok && col.Span() > 1 {
+			// Columns have no children (CSS 2.1 §17.2.1 rule 1.1): the
+			// copies would share them.
+			col.Children = nil
 			columns := make([]Box, b.spanBudget().take(col.Span(), col.Style))
 			for i := range columns {
 				columns[i] = col.Copy()
