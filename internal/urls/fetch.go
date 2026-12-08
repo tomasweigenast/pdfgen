@@ -18,7 +18,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -119,7 +118,9 @@ type DefaultFetcher struct {
 	// resolution, so that it also holds for redirects and for names that
 	// resolve differently from one lookup to the next. When a proxy is
 	// configured in the environment, the proxy is what is dialled and
-	// checked, not the final host.
+	// checked, not the final host, and a proxy on a private address makes
+	// every HTTP fetch fail. It does not restrict file: URLs; use
+	// AllowedProtocols for that.
 	BlockPrivateNetworks bool
 
 	once   sync.Once
@@ -184,21 +185,61 @@ func (f *DefaultFetcher) protocolAllowed(scheme string) bool {
 	})
 }
 
-// sharedAddressSpace is the carrier-grade NAT range of RFC 6598, internal to
-// the provider network like the private ranges.
-var sharedAddressSpace = netip.MustParsePrefix("100.64.0.0/10")
+// blockedV4 lists the IPv4 ranges, besides loopback, private, link-local,
+// multicast and unspecified, that are not public unicast: "this network"
+// (RFC 1122), shared address space (RFC 6598), IETF protocol assignments
+// (RFC 6890), benchmarking (RFC 2544) and reserved, broadcast included
+// (RFC 1112).
+var blockedV4 = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"),
+	netip.MustParsePrefix("100.64.0.0/10"),
+	netip.MustParsePrefix("192.0.0.0/24"),
+	netip.MustParsePrefix("198.18.0.0/15"),
+	netip.MustParsePrefix("240.0.0.0/4"),
+}
+
+var (
+	// IPv6 ranges that carry an IPv4 address, which is what the packets
+	// reach: NAT64 (RFC 6052, RFC 8215), 6to4 (RFC 3056) and IPv4-compatible
+	// addresses (RFC 4291 §2.5.5.1).
+	nat64     = netip.MustParsePrefix("64:ff9b::/96")
+	nat64104  = netip.MustParsePrefix("64:ff9b:1::/48")
+	sixToFour = netip.MustParsePrefix("2002::/16")
+	v4Compat  = netip.MustParsePrefix("::/96")
+	// Teredo (RFC 4380) hides its IPv4 server and client addresses, so it
+	// is refused whole.
+	teredo = netip.MustParsePrefix("2001::/32")
+)
+
+// embeddedIPv4 returns the IPv4 address that an IPv6 address of a
+// translation or tunnelling range stands for.
+func embeddedIPv4(ip netip.Addr) (netip.Addr, bool) {
+	b := ip.As16()
+	switch {
+	case nat64.Contains(ip), nat64104.Contains(ip), v4Compat.Contains(ip) && !ip.IsUnspecified() && !ip.IsLoopback():
+		return netip.AddrFrom4([4]byte(b[12:16])), true
+	case sixToFour.Contains(ip):
+		return netip.AddrFrom4([4]byte(b[2:6])), true
+	}
+	return netip.Addr{}, false
+}
 
 // blockedAddress returns an error when address, an IP and port as dialled,
-// is not a public unicast address. An IPv4 address mapped into IPv6 is
-// judged as IPv4.
+// is not a public unicast address. IPv4 addresses mapped into or embedded
+// in IPv6 are judged as IPv4.
 func blockedAddress(address string) error {
 	ap, err := netip.ParseAddrPort(address)
 	if err != nil {
 		return fmt.Errorf("refusing to connect to %s: not an IP address", address)
 	}
 	ip := ap.Addr().Unmap()
-	if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsUnspecified() ||
-		ip.IsMulticast() || sharedAddressSpace.Contains(ip) || ip.Is4() && ip.As4()[0] == 0 {
+	if v4, ok := embeddedIPv4(ip); ok {
+		ip = v4
+	}
+	blocked := ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsUnspecified() ||
+		ip.IsMulticast() || teredo.Contains(ip) ||
+		slices.ContainsFunc(blockedV4, func(p netip.Prefix) bool { return p.Contains(ip) })
+	if blocked {
 		return fmt.Errorf("refusing to connect to %s: private network address", address)
 	}
 	return nil
@@ -293,34 +334,61 @@ func parseContentType(value string) (mimeType, charset string) {
 var errBodyTimeout = errors.New("timed out reading the response body")
 
 // idleBody cancels the request when a read waits longer than timeout, so a
-// server that stalls after the headers cannot hang the caller. Closing it
-// releases the request.
+// server that stalls after the headers cannot hang the caller. Only the time
+// spent inside Read counts: a caller may pause between reads for as long as
+// it likes. Closing it releases the request.
 type idleBody struct {
 	src     io.ReadCloser
 	timeout time.Duration
 	cancel  context.CancelFunc
 	timer   *time.Timer
-	expired atomic.Bool
+
+	mu      sync.Mutex
+	reading bool
+	expired bool
 }
 
 func newIdleBody(src io.ReadCloser, timeout time.Duration, cancel context.CancelFunc) *idleBody {
 	b := &idleBody{src: src, timeout: timeout, cancel: cancel}
 	if timeout > 0 {
-		b.timer = time.AfterFunc(timeout, func() {
-			b.expired.Store(true)
-			cancel()
-		})
+		b.timer = time.AfterFunc(timeout, b.expire)
+		b.timer.Stop()
 	}
 	return b
 }
 
-func (b *idleBody) Read(p []byte) (int, error) {
-	if b.timer != nil {
-		b.timer.Reset(b.timeout)
+// expire cancels the request if a read is still waiting; a timer that
+// fires just after the read returned does nothing.
+func (b *idleBody) expire() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.reading {
+		b.expired = true
+		b.cancel()
 	}
+}
+
+func (b *idleBody) setReading(reading bool) {
+	b.mu.Lock()
+	b.reading = reading
+	b.mu.Unlock()
+}
+
+func (b *idleBody) Read(p []byte) (int, error) {
+	if b.timer == nil {
+		return b.src.Read(p)
+	}
+	b.setReading(true)
+	b.timer.Reset(b.timeout)
 	n, err := b.src.Read(p)
-	if err != nil && err != io.EOF && b.expired.Load() {
-		err = errBodyTimeout
+	b.timer.Stop()
+	b.setReading(false)
+	if err != nil && err != io.EOF {
+		b.mu.Lock()
+		if b.expired {
+			err = errBodyTimeout
+		}
+		b.mu.Unlock()
 	}
 	return n, err
 }
@@ -334,13 +402,14 @@ func (b *idleBody) Close() error {
 	return err
 }
 
-// maxDecodedBody bounds the decompressed size of a gzip-coded response.
+// maxDecodedBody bounds the decompressed size of a gzip-coded response. It
+// is a variable only so that tests can lower it.
 // Deflate inflates up to about 1000 times, so without it a body of a few
 // megabytes expands to gigabytes in memory. 256 MiB is far above any
 // stylesheet, image or attachment a page uses.
-const maxDecodedBody = 256 << 20
+var maxDecodedBody int64 = 256 << 20
 
-var errBodyTooLarge = fmt.Errorf("decompressed response body is larger than %d bytes", maxDecodedBody)
+var errBodyTooLarge = errors.New("decompressed response body is too large")
 
 // decodeBody undoes a gzip content coding. Any other coding is left as is. The
 // decoder starts reading on first use, so an empty body is not an error until
@@ -425,10 +494,13 @@ func fetchFile(url string) (*Response, error) {
 }
 
 // isUNCPath reports whether a Windows path names a network share or a
-// device namespace (\\server\share, \\?\..., \\.\...), with either kind of
-// slash.
+// device namespace (\\server\share, \\?\..., \\.\..., \??\...), with either
+// kind of slash.
 func isUNCPath(path string) bool {
-	return strings.HasPrefix(strings.ReplaceAll(path, "/", `\`), `\\`)
+	p := strings.ReplaceAll(path, "/", `\`)
+	// \??\ is passed through as an NT object path, where \??\UNC\ is a
+	// share as well.
+	return strings.HasPrefix(p, `\\`) || strings.HasPrefix(p, `\??\`)
 }
 
 // fetchData decodes a data: URL (RFC 2397). Percent escapes are decoded even

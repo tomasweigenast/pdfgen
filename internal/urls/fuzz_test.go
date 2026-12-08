@@ -48,7 +48,7 @@ func FuzzJoin(f *testing.F) {
 		{"file:///tmp/dir/", "img.png"}, {"https://h/a?q", "?r"}, {"http://h", "#f"},
 		{"http://h/a/b", "../../../../x"}, {"http://[::1/", "x"}, {"data:,x", "y"},
 		{"file:///C:/dir/a.html", "b/./c/.."}, {"mailto:a@b", "x"}, {" \thttp://h/a", "b"},
-		{"http://h/a", "https:x"}, {"http://h/é", "ü%zz"}, {"custom:a/b", "c"},
+		{"http://h/a", "https:x"}, {"http://h/é", "ü%zz"}, {"custom:a/b", "c"}, {"http://h/a", " https:x"},
 	} {
 		f.Add(s[0], s[1])
 	}
@@ -58,9 +58,10 @@ func FuzzJoin(f *testing.F) {
 			t.Fatalf("Join = %q, resolve = %q, %v", got, joined, err)
 		}
 		// Resolving against an absolute hierarchical base gives an absolute
-		// URL, unless the reference is returned untouched.
+		// URL, unless the reference has a scheme of its own and is returned
+		// as is.
 		if err == nil && Scheme(base) != "" && base == strings.TrimSpace(base) && usesRelative(Scheme(base)) &&
-			joined != ref && !IsAbsolute(joined) {
+			!(joined == ref && hasOwnScheme(ref)) && !IsAbsolute(joined) {
 			t.Fatalf("Join(%q, %q) = %q is not absolute", base, ref, joined)
 		}
 		if len(joined) > len(base)+len(ref)+4 {
@@ -118,4 +119,9 @@ func FuzzGetLink(f *testing.F) {
 			t.Fatalf("kind %d", link.Kind)
 		}
 	})
+}
+
+func hasOwnScheme(ref string) bool {
+	r, err := split(ref)
+	return err == nil && r.scheme != ""
 }

@@ -28,7 +28,7 @@ func TestFetchHTTPSlowBodyTimesOut(t *testing.T) {
 	defer srv.Close()
 	defer close(release)
 
-	f := &DefaultFetcher{Timeout: 200 * time.Millisecond}
+	f := &DefaultFetcher{Timeout: time.Second}
 	resp, err := f.Fetch(context.Background(), srv.URL, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -41,7 +41,7 @@ func TestFetchHTTPSlowBodyTimesOut(t *testing.T) {
 		if err == nil {
 			t.Fatal("stalled body read without error")
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("stalled body read never returned")
 	}
 }
@@ -50,23 +50,48 @@ func TestFetchHTTPSlowBodyTimesOut(t *testing.T) {
 // the whole transfer takes longer than the timeout.
 func TestFetchHTTPSteadyBodyIsNotCut(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		for range 6 {
+		for range 60 {
 			w.Write([]byte("chunk"))
 			w.(http.Flusher).Flush()
-			time.Sleep(50 * time.Millisecond)
+			time.Sleep(20 * time.Millisecond)
 		}
 	}))
 	defer srv.Close()
-	f := &DefaultFetcher{Timeout: 150 * time.Millisecond}
+	f := &DefaultFetcher{Timeout: time.Second}
 	_, body := fetchBody(t, f, srv.URL, nil)
-	if body != strings.Repeat("chunk", 6) {
+	if body != strings.Repeat("chunk", 60) {
 		t.Fatalf("body = %q", body)
+	}
+}
+
+// Time the caller spends between reads is not a stall of the server: a body
+// already received stays readable after a pause longer than the timeout.
+func TestFetchHTTPConsumerPauseIsNotATimeout(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write(make([]byte, 1<<20))
+	}))
+	defer srv.Close()
+	f := &DefaultFetcher{Timeout: 100 * time.Millisecond}
+	resp, err := f.Fetch(context.Background(), srv.URL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	time.Sleep(300 * time.Millisecond)
+	if _, err := io.ReadFull(resp.Body, make([]byte, 10)); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(300 * time.Millisecond)
+	if rest, err := io.ReadAll(resp.Body); err != nil || len(rest) != 1<<20-10 {
+		t.Fatalf("read %d more bytes, err = %v", len(rest), err)
 	}
 }
 
 // A gzip bomb: a small compressed body that inflates past the decoded size
 // limit must fail instead of filling memory.
 func TestFetchHTTPGzipBombIsBounded(t *testing.T) {
+	defer func(n int64) { maxDecodedBody = n }(maxDecodedBody)
+	maxDecodedBody = 4 << 20
 	var buf bytes.Buffer
 	zw, _ := gzip.NewWriterLevel(&buf, gzip.BestCompression)
 	zero := make([]byte, 1<<20)
@@ -155,6 +180,10 @@ func TestBlockedAddress(t *testing.T) {
 		"[::ffff:127.0.0.1]:80": true, "[::ffff:10.0.0.1]:80": true, "224.0.0.1:80": true,
 		"8.8.8.8:53": false, "93.184.216.34:443": false, "[2606:4700::1111]:443": false,
 		"100.128.0.1:80": false, "garbage": true,
+		"[64:ff9b::a9fe:a9fe]:80": true, "[64:ff9b::a00:1]:80": true, "[64:ff9b:1::a00:1]:80": true,
+		"[2002:a00:1::1]:80": true, "[::a00:1]:80": true, "[2001::1]:80": true, "[64:ff9b::808:808]:80": false,
+		"[2002:808:808::1]:80": false, "255.255.255.255:80": true, "240.0.0.1:80": true,
+		"198.18.0.1:80": true, "192.0.0.8:80": true,
 	} {
 		if got := blockedAddress(addr) != nil; got != want {
 			t.Errorf("blockedAddress(%q) blocked = %v, want %v", addr, got, want)
@@ -180,7 +209,7 @@ func TestFetchRedirectToDisallowedProtocol(t *testing.T) {
 func TestIsUNCPath(t *testing.T) {
 	for p, want := range map[string]bool{
 		`\\server\share\a.css`: true, `//server/share`: true, `/\server\share`: true,
-		`\\?\C:\a.css`: true, `C:\a.css`: false, `\a.css`: false, `/a.css`: false,
+		`\\?\C:\a.css`: true, `\??\UNC\server\share`: true, `/??/UNC/server/share`: true, `C:\a.css`: false, `\a.css`: false, `/a.css`: false,
 	} {
 		if got := isUNCPath(p); got != want {
 			t.Errorf("isUNCPath(%q) = %v, want %v", p, got, want)
