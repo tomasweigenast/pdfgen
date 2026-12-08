@@ -79,7 +79,9 @@ func paginateWithin(t *testing.T, limit time.Duration, source string, configure 
 
 // maxTestAllocation is the memory that paginateWithin lets a layout
 // allocate before it fails the test: the documents of these tests are
-// small, and a layout that needs more is out of bounds.
+// small, and a layout that needs more is out of bounds. The count is that of
+// the whole process, which holds as the tests of the package do not run in
+// parallel: a test that calls t.Parallel must not use paginateWithin.
 const maxTestAllocation = 1 << 30
 
 // allocatedBytes returns the memory allocated by the process so far,
