@@ -2,6 +2,7 @@ package logging
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"strings"
@@ -72,9 +73,42 @@ func (h *lineHandler) Handle(_ context.Context, r slog.Record) error {
 		write(a)
 	}
 	r.Attrs(write)
-	b.WriteByte('\n')
-	h.out.write(b.String())
+	h.out.write(escapeControls(b.String()) + "\n")
 	return nil
+}
+
+// escapeControls replaces the characters that would end the line or act on
+// the terminal that shows it with \x and \u escapes: the line breaks and
+// control characters, including the escape sequences of terminals, and the
+// Unicode line and paragraph separators. Messages quote what the document
+// holds, which an attacker may choose. Tabs stay.
+func escapeControls(s string) string {
+	clean := true
+	for _, r := range s {
+		if mustEscape(r) {
+			clean = false
+			break
+		}
+	}
+	if clean {
+		return s
+	}
+	var b strings.Builder
+	for _, r := range s {
+		switch {
+		case !mustEscape(r):
+			b.WriteRune(r)
+		case r < 0x100:
+			fmt.Fprintf(&b, `\x%02x`, r)
+		default:
+			fmt.Fprintf(&b, `\u%04x`, r)
+		}
+	}
+	return b.String()
+}
+
+func mustEscape(r rune) bool {
+	return r < 0x20 && r != '\t' || r >= 0x7f && r < 0xa0 || r == 0x2028 || r == 0x2029
 }
 
 func (h *lineHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
