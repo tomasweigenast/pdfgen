@@ -1,6 +1,6 @@
 ---
 name: bc-plan
-description: Use when the user asks to plan a milestone/stage and split it into sub-stages (to run in parallel, to save context, or to assign models). Writes a better-code plan (.plan/<name>/plan.yml + one self-contained prompt per sub-stage) that `bc plan` executes in per-stage git worktrees, with per-stage model/backend, review/tests and a final merge.
+description: Use when the user asks to plan a milestone/stage and split it into sub-stages (to run in parallel, to save context, or to assign models). Writes a better-code plan (plan.yml + one self-contained prompt per sub-stage, stored through `bc plan new|put`) that `bc plan` executes in per-stage git worktrees, with per-stage model/backend, review/tests and a final merge.
 ---
 
 # Planning multi-stage work for `bc plan`
@@ -13,7 +13,25 @@ Read the relevant code/docs (bounded reads; see `bc-read`). Classify the scope a
 already done / built but not wired / missing. Record open decisions with a provisional
 answer so nothing blocks; the final gate confirms them with the user.
 
-## 2. Write `.plan/<name>/`
+## 2. Write the plan sources
+bc stores the plan sources (under `~/.better-code`, outside the repo). **Never write them
+yourself**: no plan files in `~/.better-code`, in a `.plan/` dir or anywhere in the repo (a hook
+denies `plan.yml` and `~/.better-code`). The repo's own docs (e.g. a `.plan/` with decisions or
+reports) are project records, not execution plans: stages may update them if the plan says so. Pass each file to bc on stdin with a heredoc:
+
+```sh
+bc plan put <name> README.md <<'EOF'
+...
+EOF
+bc plan put <name> M9.1-api-base.md <<'EOF'
+...
+EOF
+bc plan new <name> <<'EOF'      # plan.yml, last
+...
+EOF
+```
+`bc plan show <name> [file]` prints a stored file, `bc plan show -l <name>` lists them.
+
 - `README.md`: the audit, the split, decisions, risks.
 - One prompt per sub-stage, e.g. `M9.1-api-base.md`. Each prompt is **self-contained**: the
   executing agent starts with no context. Include goal, files/packages it owns, files it must
@@ -32,7 +50,13 @@ defaults:
   backend: claude               # headless only: claude | opencode | cmd | ... (bc backends ls)
   model: sonnet
   effort: medium
-  checks: [review, tests]       # run after each stage; [] = none
+  checks: [review, tests]       # run after each stage, in series; [] = none
+  # steps: replaces checks when you need parallel steps or custom agents.
+  # Each item is a group run in series; a list inside runs in parallel.
+  #   steps:
+  #     - [review, tests]                                  # both at once
+  #     - {name: docs, prompt: "Check README matches the CLI flags"}   # custom agent (read-only)
+  #     - {name: bench, prompt: "Run the benchmarks, FALLA if slower", edits: true, model: haiku}
   on_done: auto                 # auto: continue when checks pass | ask: wait for the user's OK
   max_rounds: 2                 # fix rounds when a check finds RISK / failing tests
   permission_mode: auto         # session stages only (claude --permission-mode); default auto,
@@ -72,7 +96,17 @@ stages:
 merge:
   order: [M9.1, M9.5, M9.2, wave2-check, M9.8]
   instructions: "Optional extra instructions for the final merge."
+  # branch: plan/M9               # with pr: where the stages are merged (default plan/<id>)
+  # pr_base: main                 # with pr: the PR's base (default: the branch checked out then)
+finish: [commit, merge, tests, clean]   # the default; see "Finish steps"
 ```
+
+### Finish steps
+`finish` lists what happens once every stage is done: `commit` (each stage on its branch,
+after approval), `merge`, `tests`, `push`, `pr`, `clean`. Default `[commit, merge, tests, clean]`;
+`[]` does nothing. `merge` needs `commit`; `push` and `pr` need `merge` (`pr` implies `push`).
+Without `commit` no stage may depend on another. Only add `push`/`pr` when the user asked for
+them. The user can change them in the dashboard (plan settings) until the stages are done.
 
 ### Commits
 Give every task stage a `commit` with a Conventional Commits `message` (no AI attribution).
@@ -85,6 +119,12 @@ If a stage is too big for one commit message to describe, split the stage, not t
 When a stage legitimately spans several concerns, use a multi-line message (`message: |`)
 with a summary line and a short body.
 
+### Notes between stages
+Stages and their checks talk through bc, never through files: `bc note add --kind info|handoff
+[--to <stage>] "<one-line title>"` (detail on stdin), `bc note ls`, `bc note get <id>`; checks end
+with `bc result ok|fail "<summary>"`. bc already tells every stage this; in a stage prompt just
+say what it must hand off (e.g. "leave a handoff note for M9.2 with the router's API").
+
 ## 3. Choosing the split
 - **Waves without shared files**: stages in the same wave must not edit the same files, or
   their branches will conflict when a later stage merges them. Put shared scaffolding in an
@@ -94,17 +134,17 @@ with a summary line and a short body.
 - **Model by risk**: `opus` for foundations, cross-cutting design and the final gate;
   `sonnet` + `medium` for bounded implementation; `headless` + a cheap backend
   (`opencode`, `cmd`) for mechanical work (ports, test tables, renames, docs).
-- **Checks placement**: per-stage `checks` for risky stages; `checks: []` plus a
+- **Checks placement**: per-stage `checks` (or `steps`, for parallel/custom ones) for risky stages; `checks: []` plus a
   `checkpoint` after a wave when stages are small and independent (one review of the
   integrated result is cheaper than N reviews).
 - **Gate**: end with a stage (or checkpoint) that verifies the whole milestone and confirms
   the provisional decisions with the user (`on_done: ask`).
 
 ## 4. Validate, register and hand off
-Run `bc plan validate .plan/<name>/plan.yml` and fix any error it reports. Then register it
+Run `bc plan validate <name>` and fix any error it reports. Then register it
 with better-code, **without starting it**, so it shows up in the dashboard and `bc plan ls`:
 ```sh
-bc plan submit .plan/<name>/plan.yml
+bc plan submit <name>
 ```
 Show the user the validate table (waves, agents, checks, merge order). If you revise the plan
 before it starts, run `bc plan submit` again: it replaces the registered plan.
@@ -113,9 +153,12 @@ Only when the user asks to run it (or they press "Start plan" in the dashboard):
 ```sh
 bc plan start <name>
 ```
-The current session (`$BC_SESSION_ID`) receives the merge request when every stage is done.
+The current session (`$BC_SESSION_ID`) receives the finish steps when every stage is done.
 Follow progress with `bc plan status <plan>`, `bc plan logs <plan> <stage> -f`, and
 `bc attach <session>` for session stages. Approve/reject with
 `bc plan approve|reject <plan> <stage>`, retry with `bc plan retry <plan> <stage>`.
-When asked to merge: merge the listed branches in order with `git merge --no-ff`, resolve
-conflicts, run tests and build, never push/tag, then `bc plan clean <plan>`.
+When handed the finish steps: do them in order and report each one with
+`bc plan step <plan> <step> done|failed|skipped [--note text]` (the PR url as `--note`). bc
+checks a reported merge in git. Merge the listed branches in order with `git merge --no-ff`,
+resolve conflicts, never push or tag unless `push`/`pr` are among the steps, and finish with
+`bc plan clean <plan>` when `clean` is. `bc plan handoff <plan> [--session id]` resends them.
