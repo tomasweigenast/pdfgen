@@ -67,25 +67,36 @@ func drawLine(s *stream.Stream, x1, y1, x2, y2, thickness float64, style props.K
 	s.Stroke()
 }
 
+// maxWaveCurves is the most curves of a wave decoration. A wave advances by
+// its thickness, so a thin one along a long line would take as many curves as
+// the line is long over the thickness. Past the bound the curves get longer,
+// which is not visible at such thicknesses.
+const maxWaveCurves = 1 << 12
+
 // drawWave builds the path of a wave of the given thickness along y, clipped
 // to its own height, from x1 to x2.
 func drawWave(s *stream.Stream, x1, y, x2, thickness, offset float64) {
 	radius := 0.75 * thickness
-	// A wave without thickness would never advance.
-	if !(radius > 0) {
+	x := x1 - offset
+	// A wave without thickness would never advance, and one that has no end
+	// would never finish.
+	if !(radius > 0) || !finite(radius, x, x2, y) {
 		return
+	}
+	period := 2 * radius
+	if (x2-x)/period > maxWaveCurves {
+		period = (x2 - x) / maxWaveCurves
 	}
 	s.Rectangle(x1, y-2*radius, x2-x1, 4*radius)
 	s.Clip(false)
 	s.EndPath()
 
 	up := 1.0
-	x := x1 - offset
 	s.MoveTo(x, y)
 	s.SetLineWidth(thickness)
 	for x < x2 {
-		s.CurveTo(x+radius/2, y+up*radius, x+3*radius/2, y+up*radius, x+2*radius, y)
-		x += 2 * radius
+		s.CurveTo(x+period/4, y+up*radius, x+3*period/4, y+up*radius, x+period, y)
+		x += period
 		up = -up
 	}
 }
