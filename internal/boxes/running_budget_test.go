@@ -71,3 +71,22 @@ func TestSeveralTablesShareTheCollapsedGridBudget(t *testing.T) {
 		t.Errorf("%d tables kept the collapsed border grid, want 1", grids)
 	}
 }
+func TestRunningCopiesShareTheSpanBudget(t *testing.T) {
+	logs := testutil.CaptureLogs(t)
+	b, running := runningBox(t, `<style>.h{position:running(hdr)}</style>
+		<div class=h><table>`+strings.Repeat(`<col span=1000>`, 40)+`<tr><td>a</table></div><p>x`)
+	for page := range 20 {
+		columns := 0
+		for d := range boxes.Descendants(b.RunningElementCopy(running), true) {
+			if d.Kind() == boxes.KindTableColumn {
+				columns++
+			}
+		}
+		if columns > 40 {
+			t.Fatalf("page %d: %d columns, want at most 40", page, columns)
+		}
+	}
+	if !hasMessage(logs.Messages(), "Too many table columns") {
+		t.Errorf("no warning about columns: %v", logs.Messages())
+	}
+}

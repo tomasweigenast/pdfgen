@@ -266,6 +266,7 @@ func (b *Builder) runningElementCopy(running Box, keyword string, c contentList)
 	base := box.Base()
 	base.Style = base.Style.Copy()
 	base.Style.Set(props.PropPosition, props.Positioning{Keyword: "relative"})
+	b.chargeSpannedColumns(box)
 	if keyword == "all-once" {
 		return box
 	}
@@ -281,6 +282,38 @@ func (b *Builder) runningElementCopy(running Box, keyword string, c contentList)
 		p.ParentBase().Children = b.ContentToBoxes(d.Base().Style, d, c.quoteDepth, c.counterValues, c.page, c.pageCtx)
 	}
 	return box
+}
+
+// chargeSpannedColumns takes the columns that span attributes repeated in
+// a copy of a running element from the budget of the tree, as each page
+// shows a copy of their own. Past the budget, the repeated columns are
+// removed, as if their span was 1.
+func (b *Builder) chargeSpannedColumns(box Box) {
+	budget := b.spanBudget()
+	for d := range Descendants(box, true) {
+		p, ok := d.(Parent)
+		if !ok {
+			continue
+		}
+		children := p.ParentBase().Children
+		kept := children[:0:0]
+		for i, child := range children {
+			if i > 0 && isRepeatedColumn(children[i-1], child) && !budget.takeCopies(1, child.Base().Style) {
+				continue
+			}
+			kept = append(kept, child)
+		}
+		if len(kept) != len(children) {
+			p.ParentBase().Children = kept
+		}
+	}
+}
+
+// isRepeatedColumn reports whether column is a copy of previous made by its
+// span attribute.
+func isRepeatedColumn(previous, column Box) bool {
+	return column.Kind() == KindTableColumn && previous.Kind() == KindTableColumn &&
+		column.Base().Element != nil && column.Base().Element == previous.Base().Element
 }
 
 func arg(item props.ContentItem, i int) string {
