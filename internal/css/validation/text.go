@@ -84,11 +84,18 @@ func validateTextDecorationThickness(token syntax.Node) props.Value {
 	return nil
 }
 
+// maxTabSizeSpaces bounds tab-size given as a number of spaces: layout
+// measures a run of that many spaces, so tab-size: 100000000 took minutes
+// and gigabytes. Wider tabs can still be given as a length.
+const maxTabSizeSpaces = 1000
+
 // validateTabSize validates tab-size: a number of characters or a length
-// (CSS Text 3 §7.2).
+// (CSS Text 3 §7.2). Negative integers, which the grammar excludes, are
+// kept as zero spaces, which gives the same tabs as the former behavior
+// without asking layout for a negative number of spaces.
 func validateTabSize(token syntax.Node) props.Value {
 	if n, ok := token.(*syntax.NumberToken); ok && n.IsInteger && n.IntValue != 0 {
-		return props.LengthNumber(float64(n.IntValue))
+		return props.LengthNumber(float64(min(max(n.IntValue, 0), maxTabSizeSpaces)))
 	}
 	if l, ok := tk.GetLength(token, false, false); ok {
 		return l

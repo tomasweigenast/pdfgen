@@ -438,11 +438,20 @@ func parseCounterPad(tokens []syntax.Node, baseURL string) (CounterPad, bool, er
 	return pad, haveWidth && haveSymbol, nil
 }
 
+// maxCounterPad bounds the width of the pad descriptor of @counter-style:
+// every marker of the style repeats the pad symbol up to that many times,
+// so pad: 2000000000 "0" exhausted memory. CSS Counter Styles 3 §3.5 sets
+// no maximum; real styles pad to a few digits. The bound applies to the
+// bytes of padding, width times the length of the symbol, so a long symbol
+// gets a smaller width.
+const maxCounterPad = 1000
+
 func counterPad(tokens []syntax.Node, baseURL string) (any, error) {
 	pad, ok, err := parseCounterPad(tokens, baseURL)
 	if err != nil || !ok {
 		return nil, err
 	}
+	pad.Width = min(pad.Width, maxCounterPad/max(1, len(pad.Symbol.Value)))
 	return pad, nil
 }
 
