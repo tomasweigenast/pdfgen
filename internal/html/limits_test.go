@@ -2,8 +2,10 @@ package html
 
 import (
 	"encoding/xml"
+	"fmt"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Spans size the table grid and the number of column boxes, so a huge value
@@ -47,5 +49,23 @@ func TestSVGMarkupDropsInvalidElementNames(t *testing.T) {
 	}
 	if !strings.Contains(markup, `<rect width="1"/>`) || strings.Contains(markup, "circle") {
 		t.Errorf("markup = %s", markup)
+	}
+}
+
+// Deduplicating keywords must stay linear: a quadratic scan took 40 s for
+// the 100 000 keywords of a 700 kB meta element.
+func TestManyKeywordsAreLinear(t *testing.T) {
+	var b strings.Builder
+	for i := range 100000 {
+		fmt.Fprintf(&b, "k%d, k%d,", i, i)
+	}
+	doc := parseWithBase(t, `<meta name=keywords content="`+b.String()+`"><meta name=keywords content="k7, new">`)
+	start := time.Now()
+	m := doc.Metadata(nil)
+	if elapsed := time.Since(start); elapsed > 5*time.Second {
+		t.Errorf("Metadata took %v", elapsed)
+	}
+	if len(m.Keywords) != 100002 || m.Keywords[0] != "k0" || m.Keywords[100000] != "" || m.Keywords[100001] != "new" {
+		t.Errorf("%d keywords, last %q", len(m.Keywords), m.Keywords[len(m.Keywords)-1])
 	}
 }

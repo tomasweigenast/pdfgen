@@ -50,6 +50,9 @@ type Attachment struct {
 // attachments without a usable href are reported and skipped.
 func (d *Document) Metadata(logger *slog.Logger) *Metadata {
 	m := &Metadata{Custom: map[string]string{}}
+	// seen holds Keywords, so that deduplicating them stays linear in
+	// their number.
+	seen := map[string]bool{}
 	if v, ok := d.Root.Lookup("lang"); ok {
 		m.Lang = &v
 	}
@@ -64,7 +67,7 @@ func (d *Document) Metadata(logger *slog.Logger) *Metadata {
 				m.Title = &title
 			}
 		case "meta":
-			m.addMeta(logger, e)
+			m.addMeta(logger, e, seen)
 		case "link":
 			if e.HasLinkType("attachment") {
 				m.addAttachment(logger, d, e)
@@ -74,14 +77,15 @@ func (d *Document) Metadata(logger *slog.Logger) *Metadata {
 	return m
 }
 
-func (m *Metadata) addMeta(logger *slog.Logger, e *Element) {
+func (m *Metadata) addMeta(logger *slog.Logger, e *Element, seen map[string]bool) {
 	name := syntax.AsciiLower(e.Get("name"))
 	content := e.Get("content")
 	switch name {
 	case "keywords":
 		for _, keyword := range strings.Split(content, ",") {
 			keyword = strings.Trim(keyword, asciiWhitespace)
-			if !contains(m.Keywords, keyword) {
+			if !seen[keyword] {
+				seen[keyword] = true
 				m.Keywords = append(m.Keywords, keyword)
 			}
 		}
@@ -119,15 +123,6 @@ func (m *Metadata) addAttachment(logger *slog.Logger, d *Document, e *Element) {
 		return
 	}
 	m.Attachments = append(m.Attachments, Attachment{URL: url, Description: e.Get("title")})
-}
-
-func contains(list []string, s string) bool {
-	for _, v := range list {
-		if v == s {
-			return true
-		}
-	}
-	return false
 }
 
 // w3cDate matches the date and time formats of the W3C profile of ISO 8601
