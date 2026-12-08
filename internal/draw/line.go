@@ -1,6 +1,8 @@
 package draw
 
 import (
+	"math"
+
 	"github.com/tomasweigenast/pdfgen/internal/css/props"
 	"github.com/tomasweigenast/pdfgen/internal/css/syntax"
 	"github.com/tomasweigenast/pdfgen/internal/pdf/stream"
@@ -22,6 +24,10 @@ func drawLine(s *stream.Stream, x1, y1, x2, y2, thickness float64, style props.K
 	// thinnest the reader can draw, but one of dashes of zero has no dashes.
 	if !(thickness >= 0) || !finite(x1, y1, x2, y2, thickness) || thickness == 0 && (style == "dashed" || style == "dotted") {
 		return
+	}
+	// Too many dashes are as slow to draw as paths: draw the line solid.
+	if (style == "dashed" || style == "dotted") && !dashesFit(style, thickness, math.Abs(x2-x1)+math.Abs(y2-y1)) {
+		style = "solid"
 	}
 	// shifted draws the segment moved by d across its direction.
 	shifted := func(d float64) {
@@ -100,9 +106,13 @@ func drawWave(s *stream.Stream, x1, y, x2, thickness, offset float64) {
 	up := 1.0
 	s.MoveTo(x, y)
 	s.SetLineWidth(thickness)
-	for x < x2 {
+	// Count the curves instead of advancing x until it reaches x2: far from
+	// the origin x+period can equal x, which would never end.
+	n := int(math.Min(math.Ceil((x2-x)/period), maxWaveCurves))
+	start := x
+	for i := 0; i < n; i++ {
+		x = start + float64(i)*period
 		s.CurveTo(x+period/4, y+up*radius, x+3*period/4, y+up*radius, x+period, y)
-		x += period
 		up = -up
 	}
 }
