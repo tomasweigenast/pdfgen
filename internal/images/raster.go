@@ -68,8 +68,7 @@ var _ stream.Preparer = (*Raster)(nil)
 
 // NewRaster decodes an image file. id names the image's XObject, so it must
 // be unique per distinct image. A JPEG file is kept as it is unless the
-// orientation (including the presence of Exif data when it comes from the
-// image) or the options ask for a change; anything else is decoded.
+// orientation or the options ask for a change; anything else is decoded.
 func NewRaster(id string, data []byte, orientation Orientation, opts Options) (*Raster, error) {
 	// A cached raster outlives the rendering: it keeps no logger.
 	logger := opts.Logger
@@ -79,20 +78,17 @@ func NewRaster(id string, data []byte, orientation Orientation, opts Options) (*
 	isJPEG := bytes.HasPrefix(data, []byte{0xff, 0xd8})
 
 	angle, flip := orientation.Angle, orientation.Flip
-	// Applying the orientation of a JPEG that has an Exif block always
-	// produces a new image, even when the block says it is upright, so the
-	// file is recompressed instead of embedded as it is.
-	transformed := false
 	if orientation.FromImage {
 		angle, flip = 0, false
 		if tiff, ok := exif.Find(data); ok {
 			if v, ok := exif.Orientation(tiff); ok {
 				angle, flip = exifTransform(v)
 			}
-			transformed = isJPEG
 		}
 	}
-	transformed = transformed || angle != 0 || flip
+	// A file whose Exif block says it is upright is embedded as it is: only
+	// an actual rotation or flip justifies recompressing a JPEG.
+	transformed := angle != 0 || flip
 
 	var passthrough pixmap
 	if isJPEG {

@@ -67,7 +67,7 @@ func newGradient(g props.Gradient, current syntax.Color) gradient {
 	}
 	out.hints = append(out.hints, g.ColorHints...)
 	for len(out.hints) < len(out.colors)-1 {
-		out.hints = append(out.hints, props.Length{Dimension: props.Dimension{Value: 50, Unit: "%"}})
+		out.hints = append(out.hints, props.LengthKeyword("auto"))
 	}
 	return out
 }

@@ -12,13 +12,18 @@ var noEllipsis = props.KeywordOrString{Keyword: "none"}
 // of the page and whose unit is the CSS pixel.
 func DrawPage(s *stream.Stream, page *boxes.PageBox) {
 	ctx := FromPage(page)
-	bleed := page.Bleed()
 
-	drawBackground(s, ctx.Box.Base().Background, false, &bleed, page.Style.Marks())
+	drawBackground(s, ctx.Box.Base().Background, false)
 	setMaskBorder(s, page)
-	drawBackground(s, page.CanvasBackground, false, nil, nil)
+	drawBackground(s, page.CanvasBackground, false)
 	drawBorder(s, page)
 	drawStackingContext(s, ctx)
+	// Marks are last so that overflowing content cannot hide them.
+	if bleed := page.Bleed(); bleed != (boxes.Sides{}) {
+		if marks := page.Style.Marks(); len(marks) > 0 {
+			drawPageMarks(s, page.BleedArea(), bleed, marks)
+		}
+	}
 }
 
 // drawStackingContext paints a stacking context in the order of CSS 2.1
@@ -60,7 +65,7 @@ func drawStackingContext(s *stream.Stream, ctx *StackingContext) {
 		boxes.KindFlex, boxes.KindInlineFlex, boxes.KindGrid, boxes.KindInlineGrid,
 		boxes.KindBlockReplaced, boxes.KindInlineReplaced:
 		setMaskBorder(out, box)
-		drawBackground(out, base.Background, true, nil, nil)
+		drawBackground(out, base.Background, true)
 		drawBorder(out, box)
 	}
 
@@ -79,7 +84,7 @@ func drawStackingContext(s *stream.Stream, ctx *StackingContext) {
 		if _, ok := block.(boxes.TableLike); ok {
 			drawTable(out, block)
 		} else {
-			drawBackground(out, block.Base().Background, true, nil, nil)
+			drawBackground(out, block.Base().Background, true)
 			drawBorder(out, block)
 		}
 	}
@@ -144,7 +149,7 @@ func drawInlineLevel(s *stream.Stream, box boxes.Box, offsetX float64,
 
 	base := box.Base()
 	setMaskBorder(s, box)
-	drawBackground(s, base.Background, true, nil, nil)
+	drawBackground(s, base.Background, true)
 	drawBorder(s, box)
 
 	switch box.Kind() {

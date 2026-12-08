@@ -1,6 +1,7 @@
 package draw_test
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/tomasweigenast/pdfgen/internal/testutil"
@@ -533,6 +534,61 @@ func TestPageBackgroundGradients(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			testutil.AssertPixels(t, tc.pixels, tc.html)
+		})
+	}
+}
+
+func TestGradientPositions(t *testing.T) {
+	style := `<style>@page { size: 10px 1px; background: linear-gradient(to right, %s) }`
+	html := func(stops string) string { return fmt.Sprintf(style, stops) }
+	testutil.AssertSameRenderings(t, 0,
+		html("blue, red, pink, green"),
+		html("blue, red 33.3333%, pink, green"),
+		html("blue, red 33.3333%, pink 66.6667%, green"),
+		html("blue 0.0001%, red, pink, green 99.9999%"),
+		html("blue 0.0001%, red 33.3333%, pink, green 99.9999%"),
+		html("blue 0.0001%, red 33.3333%, pink 66.6666%, green 99.9999%"),
+	)
+}
+
+func TestGradientHints(t *testing.T) {
+	style := `<style>@page { size: 9px 1px; background: linear-gradient(to right, %s) }`
+	html := func(stops string) string { return fmt.Sprintf(style, stops) }
+	testutil.AssertSameRenderings(t, 3,
+		html("blue, red, green"),
+		html("blue, 25%, red, 75%, green"),
+		html("blue 0.0001%, red, green"),
+		html("blue, red, green 99.9999%"),
+		html("blue, red 50.00001%, green"),
+		html("blue 0.0001%, 24.9999%, red 50.00001%, 75.0001%, green 99.9999%"),
+	)
+}
+
+func TestGradientHintsAndPositions(t *testing.T) {
+	style := `<style>@page { size: 9px 1px; background: linear-gradient(to right, %s) }`
+	html := func(stops string) string { return fmt.Sprintf(style, stops) }
+	testutil.AssertSameRenderings(t, 0,
+		html("blue, 10%, red, 60%, green"),
+		html("blue, 10%, red 35%, 60%, green"),
+		html("blue 0%, 10%, red, 60%, green 100%"),
+	)
+}
+
+func TestGradientDegenerate(t *testing.T) {
+	for _, gradient := range []string{
+		"blue, 100%, red",
+		"blue, 110%, red",
+		"red, 0, blue",
+		"blue, 100%, red, green",
+	} {
+		t.Run(gradient, func(t *testing.T) {
+			testutil.AssertPixels(t, `zBBBBBBBz`, fmt.Sprintf(`
+				<style>
+				  @page {
+				    size: 9px 1px;
+				    background: linear-gradient(to right, %s)
+				  }
+				</style>`, gradient))
 		})
 	}
 }

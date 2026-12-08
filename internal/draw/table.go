@@ -10,21 +10,21 @@ func drawTable(s *stream.Stream, t boxes.Box) {
 	table := t.(boxes.TableLike).TableBase()
 	collapse := table.Style.BorderCollapse() == "collapse"
 
-	drawBackground(s, table.Background, true, nil, nil)
+	drawBackground(s, table.Background, true)
 	for _, group := range table.ColumnGroups {
-		drawBackground(s, group.Background, true, nil, nil)
+		drawBackground(s, group.Background, true)
 		for _, column := range group.Children {
-			drawBackground(s, column.Base().Background, true, nil, nil)
+			drawBackground(s, column.Base().Background, true)
 		}
 	}
 	for _, rg := range table.Children {
-		drawBackground(s, rg.Base().Background, true, nil, nil)
+		drawBackground(s, rg.Base().Background, true)
 		for _, r := range boxes.ChildrenOf(rg) {
-			drawBackground(s, r.Base().Background, true, nil, nil)
+			drawBackground(s, r.Base().Background, true)
 			for _, c := range boxes.ChildrenOf(r) {
 				cell := c.(*boxes.TableCellBox)
 				if collapse || cell.Style.EmptyCells() == "show" || !cell.Empty {
-					drawBackground(s, cell.Background, true, nil, nil)
+					drawBackground(s, cell.Background, true)
 				}
 			}
 		}
