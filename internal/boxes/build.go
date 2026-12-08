@@ -199,6 +199,12 @@ func (b *Builder) ElementToBox(el *html.Element, state *State) []Box {
 		return nil
 	}
 
+	if style.Float() == "footnote" && el == el.Document().Root {
+		// The root element cannot leave the flow: its box stays the
+		// block-level box of the root (CSS Display 3 §2.7), which layout
+		// requires.
+		style.Set(props.PropFloat, props.Keyword("none"))
+	}
 	if style.Float() == "footnote" {
 		if style.FootnoteDisplay() == "block" {
 			style.Set(props.PropDisplay, props.Display{"block", "flow"})

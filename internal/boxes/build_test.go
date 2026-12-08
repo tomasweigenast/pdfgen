@@ -850,3 +850,18 @@ func TestDisplayNoneRoot(t *testing.T) {
 		})
 	}
 }
+
+// The root element cannot be taken out of the flow as a footnote: it keeps
+// the block-level box that the root always has (CSS Display 3 §2.7).
+func TestRootFootnoteStaysBlockLevel(t *testing.T) {
+	for _, css := range []string{
+		"html{float:footnote}",
+		"html{float:footnote;footnote-display:compact}",
+		"html{float:footnote;footnote-display:inline}",
+	} {
+		root := boxtest.ParseAll(t, "<style>"+css+"</style><p>a")
+		if _, ok := root.(*boxes.BlockBox); !ok {
+			t.Errorf("%s: root is %v, want a block", css, root)
+		}
+	}
+}
