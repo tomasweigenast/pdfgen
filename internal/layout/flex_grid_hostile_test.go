@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tomasweigenast/pdfgen/internal/layout"
 	"github.com/tomasweigenast/pdfgen/internal/testutil/boxtest"
 )
 
@@ -70,7 +71,7 @@ func TestFlexGapThatOverflowsTerminates(t *testing.T) {
 			}()
 			select {
 			case <-done:
-			case <-time.After(20 * time.Second * raceSlowdown):
+			case <-time.After(20 * time.Second * layout.RaceSlowdown):
 				t.Fatal("layout did not finish in time")
 			}
 			if failure.message != "" && !failure.stalled() {

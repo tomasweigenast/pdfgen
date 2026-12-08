@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/tomasweigenast/pdfgen/internal/boxes"
+	"github.com/tomasweigenast/pdfgen/internal/layout"
 	"github.com/tomasweigenast/pdfgen/internal/testutil/boxtest"
 	"github.com/tomasweigenast/pdfgen/internal/testutil/fuzzdoc"
 )
@@ -74,7 +75,7 @@ func FuzzFlexGridLayout(f *testing.F) {
 		}()
 		select {
 		case <-done:
-		case <-time.After(60 * time.Second * raceSlowdown):
+		case <-time.After(60 * time.Second * layout.RaceSlowdown):
 			t.Fatalf("layout did not finish in 60s\n%s", doc)
 		}
 		if failure.message != "" {

@@ -43,33 +43,39 @@ type flexLine struct {
 	lowerBaseline float64
 }
 
-// flexGridLayoutBase and flexGridLayoutsPerContainer set the number of flex and
-// grid container layouts that one outermost container may cause: the base plus
-// a share for each container inside it. A layout counts for every probe of the
-// sizes of its items. Each container lays its items out several times, so
-// nested containers multiply the work: the cost of a chain of containers grows
-// with the power of its depth, and a wide tree of them has no practical end.
-// Past the limit, containers keep their box and lose their items. The base is a
-// variable only so that tests can lower it.
-var flexGridLayoutBase = 20000
+// flexGridWorkBase and flexGridWorkPerItem set the work that one outermost flex
+// or grid container may cause: the base plus a share for each container and
+// item inside it. A container layout costs one unit for itself and one for each
+// of its items, and counts every probe of the sizes of its items. Each
+// container lays its items out several times, so nested containers multiply
+// the work: the cost of a chain of containers grows with the power of its
+// depth. The limit is linear in the size of the document, so only the
+// multiplication by depth reaches it. Past the limit, containers keep their box
+// and lose their items. The base is a variable only so that tests can lower it.
+var flexGridWorkBase = 10000
 
-const flexGridLayoutsPerContainer = 3
+const flexGridWorkPerItem = 16
 
 // flexGridWork holds, for each layout that is inside a flex or grid container,
-// the layouts that its outermost container has made and may make.
+// the work that its outermost container has caused and may cause.
 var flexGridWork sync.Map // *Context -> *flexGridCount
 
-type flexGridCount struct{ made, limit int }
+type flexGridCount struct {
+	made, limit int
+	warned      bool
+}
 
-// countFlexGrid returns the number of flex and grid containers in a box.
-func countFlexGrid(box boxes.Box) int {
+// flexGridCost returns the number of flex and grid containers in a box plus
+// the number of their items.
+func flexGridCost(box boxes.Box) int {
 	n := 0
+	children := boxes.ChildrenOf(box)
 	switch box.Kind() {
 	case boxes.KindFlex, boxes.KindInlineFlex, boxes.KindGrid, boxes.KindInlineGrid:
-		n++
+		n += 1 + len(children)
 	}
-	for _, child := range boxes.ChildrenOf(box) {
-		n += countFlexGrid(child)
+	for _, child := range children {
+		n += flexGridCost(child)
 	}
 	return n
 }
@@ -88,10 +94,11 @@ func flexGridDepth(ctx *Context) int {
 
 // chargeFlexGrid counts the layout of a flex or grid container against the
 // limit of its outermost container. It reports whether the container may keep
-// its items, and returns the function to defer for it to end the count.
+// its items, and returns the function to defer for it to end the count. It
+// warns once for each outermost container that goes past the limit.
 func chargeFlexGrid(ctx *Context, box boxes.Box) (ok bool, done func()) {
 	if flexGridDepth(ctx) == 0 {
-		count := &flexGridCount{limit: flexGridLayoutBase + flexGridLayoutsPerContainer*countFlexGrid(box)}
+		count := &flexGridCount{limit: flexGridWorkBase + flexGridWorkPerItem*flexGridCost(box)}
 		flexGridWork.Store(ctx, count)
 		return true, func() { flexGridWork.Delete(ctx) }
 	}
@@ -100,8 +107,15 @@ func chargeFlexGrid(ctx *Context, box boxes.Box) (ok bool, done func()) {
 		return true, func() {}
 	}
 	count := value.(*flexGridCount)
-	count.made++
-	return count.made <= count.limit, func() {}
+	count.made += 1 + len(boxes.ChildrenOf(box))
+	if count.made <= count.limit {
+		return true, func() {}
+	}
+	if !count.warned {
+		count.warned = true
+		logging.Warnf(box.Base().Style.Logger(), "Too many nested flex and grid containers: some have no items")
+	}
+	return false, func() {}
 }
 
 // flexLayout lays out a flex container and its items in fragments, as
@@ -117,9 +131,6 @@ func flexLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) Bloc
 	withinLimit, endCount := chargeFlexGrid(ctx, box)
 	defer endCount()
 	tooDeep := !withinLimit
-	if tooDeep {
-		logging.Warnf(box.Base().Style.Logger(), "Too many nested flex and grid containers: some have no items")
-	}
 	ctx.CreateFlexBFC(box)
 	b := box.Base()
 	style := b.Style

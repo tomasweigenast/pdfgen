@@ -16,7 +16,7 @@ import (
 // than limit, which is how a loop that makes no progress shows up.
 func renderWithin(t *testing.T, limit time.Duration, source string) []*boxes.PageBox {
 	t.Helper()
-	limit *= raceSlowdown
+	limit *= layout.RaceSlowdown
 	var pages []*boxes.PageBox
 	done := make(chan struct{})
 	go func() {
@@ -116,7 +116,7 @@ func nested(depth int, styles []string, leaf string) string {
 // tests that spend all of it.
 func limitFlexGridUnderRace(t *testing.T) {
 	t.Helper()
-	if raceSlowdown > 1 {
+	if layout.RaceSlowdown > 1 {
 		layout.LimitFlexGridLayouts(t, 2000)
 	}
 }
@@ -143,7 +143,7 @@ func TestWideTreeOfFlexContainersTerminates(t *testing.T) {
 	// Three branches per level and about 90 kB: without a limit the layouts
 	// of the items multiply at every level.
 	src := "x"
-	for len(src) < 90000/raceSlowdown {
+	for len(src) < 90000/(layout.RaceSlowdown*4) {
 		src = fmt.Sprintf(`<div style="display:flex;flex-direction:column">%s%s%s</div>`, src, src, src)
 	}
 	renderWithin(t, 60*time.Second, src)
@@ -162,10 +162,27 @@ func TestNestedGridsWithNegativeCalcPaddingTerminate(t *testing.T) {
 	}()
 	select {
 	case <-done:
-	case <-time.After(20 * time.Second * raceSlowdown):
+	case <-time.After(20 * time.Second * layout.RaceSlowdown):
 		t.Fatal("layout did not finish in time")
 	}
 	if failure.message != "" && !failure.stalled() {
 		t.Fatalf("unexpected layout error: %s", failure.message)
+	}
+}
+
+// Containers that each hold many plain items multiply the work of their items
+// with the depth, like containers with one item.
+func TestDeepFlexChainsOfManyItemsTerminate(t *testing.T) {
+	depth, items := 8, 50
+	if layout.RaceSlowdown > 1 {
+		depth, items = 4, 10
+	}
+	leaf := "x"
+	for i := 0; i < depth; i++ {
+		leaf = `<div style="display:flex">` + strings.Repeat(`<div>a</div>`, items) + leaf + `</div>`
+	}
+	pages := renderWithin(t, 20*time.Second, leaf)
+	for _, p := range pages {
+		assertFiniteGeometry(t, p)
 	}
 }

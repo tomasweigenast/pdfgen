@@ -18,8 +18,11 @@ import (
 // Limits that keep the layout of a grid bounded when a document asks for
 // more than any page can show.
 const (
-	// maxGridTracks is the largest number of rows, and of columns, of a
-	// grid. Items placed past the last track are not laid out.
+	// maxGridTracks is the number of rows, and of columns, that the grid
+	// may have past each of its ends: up to maxGridTracks before the first
+	// line and up to maxGridTracks after the explicit tracks, so that a grid
+	// has at most twice as many tracks along an axis. Items placed past
+	// them are cut.
 	maxGridTracks = 10000
 	// maxPlacementWork bounds the probes of the placement algorithm, each one
 	// counted with the items it compares to. Dense packing of many items into
@@ -1233,9 +1236,6 @@ func gridLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) Bloc
 	withinLimit, endCount := chargeFlexGrid(ctx, box)
 	defer endCount()
 	tooDeep := !withinLimit
-	if tooDeep {
-		logging.Warnf(box.Base().Style.Logger(), "Too many nested flex and grid containers: some have no items")
-	}
 	// A grid container establishes a grid formatting context: like flex
 	// items, grid items are each their own formatting context, and floats
 	// inside them never reach the container (CSS Grid 1 §3).
