@@ -483,6 +483,13 @@ var fontSizeKeywords = []props.Keyword{"xx-small", "x-small", "small", "medium",
 // computeFontSize resolves keywords, percentages and font-relative units
 // against the font size of the parent (CSS Fonts 4 §2.5).
 func computeFontSize(ctx props.ComputeContext, id props.PropID, v props.Value) props.Value {
+	if size, ok := fontSize(ctx, id, v).(props.Pixels); ok {
+		return props.Pixels(clampPixels(float64(size)))
+	}
+	return v
+}
+
+func fontSize(ctx props.ComputeContext, id props.PropID, v props.Value) props.Value {
 	l, ok := v.(props.Length)
 	if !ok {
 		return v
@@ -610,12 +617,17 @@ func computeGridAuto(ctx props.ComputeContext, id props.PropID, v props.Value) p
 // percentages into lengths (CSS 2.1 §10.8.1).
 func computeLineHeight(ctx props.ComputeContext, id props.PropID, v props.Value) props.Value {
 	l, ok := v.(props.Length)
-	if !ok || l.Keyword == "normal" || l.Calc != nil || l.Dimension.Unit == "" {
+	if !ok || l.Keyword == "normal" || l.Calc != nil {
 		return v
+	}
+	if l.Dimension.Unit == "" {
+		// A number multiplies the font size, so it is limited like a length.
+		l.Dimension.Value = clampPixels(l.Dimension.Value)
+		return l
 	}
 	if l.Dimension.Unit == "%" {
 		fontSize := pixelsOf(ctx.Get(props.PropFontSize))
-		return props.Px(l.Dimension.Value / 100 * fontSize)
+		return props.Px(clampPixels(l.Dimension.Value / 100 * fontSize))
 	}
 	return length(ctx, id, l)
 }

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"slices"
 	"strings"
 
 	"github.com/tomasweigenast/pdfgen/internal/css/counters"
@@ -18,6 +19,31 @@ import (
 	"github.com/tomasweigenast/pdfgen/internal/logging"
 	"github.com/tomasweigenast/pdfgen/internal/text/fonts"
 	"github.com/tomasweigenast/pdfgen/internal/urls"
+)
+
+// Limits on what a stylesheet can make the loader do. Imports are followed
+// without any other check, so a sheet importing itself, or each sheet
+// importing several others, would load forever or exponentially often; and
+// every layer name is kept, with each of its parents, in a list that is
+// searched linearly.
+const (
+	// maxImportDepth is the most stylesheets that can be nested through @import;
+	// an import that is redirected counts for both its URLs.
+	maxImportDepth = 16
+	// maxImports is the most imported stylesheets that one environment
+	// loads, counting repeated imports of the same sheet.
+	maxImports = 256
+	// maxLayers is the most cascade layers an environment keeps, parents of
+	// sublayers included.
+	maxLayers = 1024
+	// maxLayerDepth is the most names a layer path can have.
+	maxLayerDepth = 32
+	// maxStylesheetSize is the largest stylesheet read, in bytes. A server
+	// that never ends the response would otherwise fill the memory.
+	maxStylesheetSize = 16 << 20
+	// maxFontFileSize is the largest font file read for an @font-face rule;
+	// the largest CJK collections are about 130 MB.
+	maxFontFileSize = 256 << 20
 )
 
 // supportedPseudoElements are the pseudo-elements rules can style; rules
@@ -52,7 +78,9 @@ type Environment struct {
 	// logging.Logger.
 	Logger *slog.Logger
 
-	fatal error
+	fatal        error
+	imports      int
+	profileLoads int
 }
 
 // logger returns the logger of env, which may be nil.
@@ -97,6 +125,9 @@ type Stylesheet struct {
 	pageRules *[]PageRule
 	layers    *[]string
 	selectors int
+	// importStack holds the addresses of the stylesheets being loaded, the
+	// one that imports first, to find @import cycles.
+	importStack []string
 }
 
 // PageRules returns the @page rules of the stylesheet, margin rules
@@ -169,11 +200,20 @@ func loadStylesheet(url string, env *Environment, checkType bool, into *Styleshe
 		logging.Errorf(env.logger(), "Unsupported stylesheet type %s for %s", resp.MIMEType, resp.URL)
 		return s, nil
 	}
-	data, err := io.ReadAll(resp.Body)
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxStylesheetSize+1))
+	if err == nil && len(data) > maxStylesheetSize {
+		err = errors.New("stylesheet too large")
+	}
 	if err != nil {
 		return nil, &urls.FetchError{URL: url, Err: err}
 	}
 	rules, _ := syntax.ParseStylesheetBytes(data, resp.Encoding, nil, false, false)
+	depth := len(s.importStack)
+	s.importStack = append(s.importStack, url)
+	if resp.URL != url {
+		s.importStack = append(s.importStack, resp.URL)
+	}
+	defer func() { s.importStack = s.importStack[:depth] }()
 	baseURL := s.BaseURL
 	s.BaseURL = resp.URL
 	s.preprocess(rules, false, layer, layered)
@@ -339,7 +379,11 @@ func (s *Stylesheet) importRule(rule *syntax.AtRule, layer string, layered bool)
 			if layered {
 				newLayer = layer + "." + newLayer
 			}
-			addLayer(newLayer, s.layers)
+			if !addLayer(newLayer, s.layers) {
+				logging.Warnf(s.env.logger(), "Too many cascade layers or layers nested too deeply in %s, the whole @import rule was ignored at %d:%d.",
+					logging.Repr(newLayer), line, column)
+				return
+			}
 		}
 	}
 
@@ -351,6 +395,21 @@ func (s *Stylesheet) importRule(rule *syntax.AtRule, layer string, layered bool)
 	if !media.Evaluate(query, s.env.mediaType()) {
 		return
 	}
+	switch {
+	case len(s.importStack) >= maxImportDepth:
+		logging.Warnf(s.env.logger(), "@import rules nested more than %d deep, the whole @import rule for %s was ignored at %d:%d.",
+			maxImportDepth, logging.Repr(url), line, column)
+		return
+	case slices.Contains(s.importStack, url):
+		logging.Warnf(s.env.logger(), "@import cycle, the whole @import rule for %s was ignored at %d:%d.",
+			logging.Repr(url), line, column)
+		return
+	case s.env.imports >= maxImports:
+		logging.Warnf(s.env.logger(), "More than %d stylesheets imported, the whole @import rule for %s was ignored at %d:%d.",
+			maxImports, logging.Repr(url), line, column)
+		return
+	}
+	s.env.imports++
 	if _, err := loadStylesheet(url, s.env, false, s, newLayer, newLayered); err != nil {
 		if !s.env.check(err) {
 			logging.Errorf(s.env.logger(), "Failed to load stylesheet at %s : %s", url, err)
@@ -484,7 +543,7 @@ func FontFaceRule(descriptors map[string]any) fonts.FontFaceRule {
 
 // fetchBytes reads a resource such as a font file with the fetcher.
 func (env *Environment) fetchBytes(url string) ([]byte, error) {
-	return env.fetchAtMost(url, -1)
+	return env.fetchAtMost(url, maxFontFileSize)
 }
 
 // fetchAtMost reads a resource and fails when it is longer than limit bytes;
@@ -556,7 +615,21 @@ func (s *Stylesheet) colorProfile(rule *syntax.AtRule) {
 			logging.Repr(prelude), line, column)
 		return
 	}
-	data, err := s.env.fetchAtMost(src.Target, maxProfileSize)
+	limit := int64(maxProfileSize)
+	if profiles := s.env.ColorProfiles; profiles != nil {
+		if old := profiles.Get(name); old != nil {
+			limit = min(limit, int64(maxProfilesSize-profiles.bytes+len(old.Content)))
+		} else {
+			limit = min(limit, int64(maxProfilesSize-profiles.bytes))
+		}
+	}
+	if s.env.profileLoads >= maxProfileLoads || limit <= 0 {
+		logging.Warnf(s.env.logger(), "Too many or too large color profiles, the whole @color-profile rule for %s was ignored at %d:%d.",
+			logging.Repr(strings.TrimSpace(prelude)), line, column)
+		return
+	}
+	s.env.profileLoads++
+	data, err := s.env.fetchAtMost(src.Target, limit)
 	var profile *ColorProfile
 	if err == nil {
 		profile, err = NewColorProfile(data, src.Target, intent, components)
@@ -670,7 +743,10 @@ func (s *Stylesheet) layerRule(rule *syntax.AtRule, layer string, layered bool) 
 			return
 		}
 		for _, name := range names {
-			addLayer(name, s.layers)
+			if !addLayer(name, s.layers) {
+				s.layerLimit(name, line, column)
+				return
+			}
 		}
 		return
 	}
@@ -684,9 +760,19 @@ func (s *Stylesheet) layerRule(rule *syntax.AtRule, layer string, layered bool) 
 			name = layer + "." + name
 		}
 	}
-	addLayer(name, s.layers)
+	if !addLayer(name, s.layers) {
+		s.layerLimit(name, line, column)
+		return
+	}
 	if rule.Content == nil {
 		return
 	}
 	s.preprocess(syntax.ParseRuleList(rule.Content, false, false), true, name, true)
+}
+
+// layerLimit reports a layer that was not added because of maxLayers or
+// maxLayerDepth.
+func (s *Stylesheet) layerLimit(name string, line, column int) {
+	logging.Warnf(s.env.logger(), "Too many cascade layers or layers nested too deeply in %s, the whole @layer rule was ignored at %d:%d.",
+		logging.Repr(name), line, column)
 }

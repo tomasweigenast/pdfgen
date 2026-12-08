@@ -7,15 +7,29 @@ import (
 )
 
 // addLayer adds a layer and its parents to the layer order, a sublayer
-// coming just before the layer that contains it (CSS Cascade 5 §6.4.3).
-func addLayer(layer string, layers *[]string) {
-	index, found := 0, false
-	full := ""
-	for _, part := range strings.Split(layer, ".") {
-		if full != "" {
-			full += "."
+// coming just before the layer that contains it (CSS Cascade 5 §6.4.3). It
+// returns false, leaving the order as it was, when the layer path is deeper
+// than maxLayerDepth or the new layers would make more than maxLayers.
+func addLayer(layer string, layers *[]string) bool {
+	if strings.Count(layer, ".")+1 > maxLayerDepth {
+		return false
+	}
+	missing := 0
+	for end := 0; end <= len(layer); end++ {
+		if (end == len(layer) || layer[end] == '.') && indexOf(*layers, layer[:end]) < 0 {
+			missing++
 		}
-		full += part
+	}
+	if len(*layers)+missing > maxLayers {
+		return false
+	}
+
+	index, found := 0, false
+	for end := 0; end <= len(layer); end++ {
+		if end != len(layer) && layer[end] != '.' {
+			continue
+		}
+		full := layer[:end]
 		if i := indexOf(*layers, full); i >= 0 {
 			index, found = i, true
 			continue
@@ -28,6 +42,7 @@ func addLayer(layer string, layers *[]string) {
 			index--
 		}
 	}
+	return true
 }
 
 // insert inserts s before position i, a negative position counting from

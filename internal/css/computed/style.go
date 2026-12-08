@@ -9,6 +9,7 @@ import (
 	"github.com/tomasweigenast/pdfgen/internal/css/props"
 	"github.com/tomasweigenast/pdfgen/internal/css/syntax"
 	"github.com/tomasweigenast/pdfgen/internal/css/validation"
+	"github.com/tomasweigenast/pdfgen/internal/logging"
 	"github.com/tomasweigenast/pdfgen/internal/text/linebreak"
 )
 
@@ -393,7 +394,15 @@ func (s *Style) compute(id props.PropID) props.Value {
 	}
 
 	if pending, ok := value.(*props.Pending); ok {
-		solved, err := validation.Solve(s.Logger(), pending, s.substitute(pending.Tokens), wanted, s.baseURL)
+		tokens, ok := s.substitute(pending.Tokens)
+		var solved props.Value
+		var err error
+		if ok {
+			solved, err = validation.Solve(s.Logger(), pending, tokens, wanted, s.baseURL)
+		} else {
+			err = errVarTooLong
+			logging.Warnf(s.Logger(), "Ignored property %s: its value is more than %d tokens once var() is substituted", wanted, maxVarTokens)
+		}
 		if err != nil {
 			if id.Inherited() && parent != nil {
 				value = parent.Get(id)
@@ -535,9 +544,14 @@ func (s *Style) Custom(name string) props.Tokens {
 		// The property is invalid while its own value is resolved, which
 		// breaks dependency cycles.
 		s.setCustom(name, nil)
-		tokens := s.substitute(v.Tokens)
+		tokens, ok := s.substitute(v.Tokens)
 		delete(s.custom, name)
-		if solved, err := validation.Solve(s.Logger(), v, tokens, name, s.baseURL); err == nil {
+		if ok && s.ctx != nil {
+			ok = s.ctx.keepVarTokens(deepLen(tokens, maxContextVarTokens+1))
+		}
+		if !ok {
+			logging.Warnf(s.Logger(), "Ignored custom property %s: its value is too large once var() is substituted", logging.Repr(name))
+		} else if solved, err := validation.Solve(s.Logger(), v, tokens, name, s.baseURL); err == nil {
 			result, _ = solved.(props.Tokens)
 		}
 	case props.Tokens:
@@ -554,15 +568,20 @@ func (s *Style) Custom(name string) props.Tokens {
 }
 
 // substitute replaces the var() references of tokens by the values of the
-// custom properties.
-func (s *Style) substitute(tokens []syntax.Node) []syntax.Node {
+// custom properties. It is false when the result would be longer than
+// maxVarTokens.
+func (s *Style) substitute(tokens []syntax.Node) ([]syntax.Node, bool) {
+	budget := &varBudget{left: maxVarTokens}
 	var out []syntax.Node
 	for _, t := range tokens {
-		if resolved, ok := s.resolveVar(t, 0); ok {
+		if resolved, ok := s.resolveVar(t, 0, budget); ok {
 			out = append(out, resolved...)
 		} else {
 			out = append(out, t)
 		}
+		if budget.spent {
+			return nil, false
+		}
 	}
-	return out
+	return out, true
 }
