@@ -1,7 +1,6 @@
 package fonts
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -65,27 +64,22 @@ func NewFace(data []byte, index int) (*Face, error) {
 	if err != nil {
 		return nil, err
 	}
-	loaders, err := opentype.NewLoaders(bytes.NewReader(raw))
+	ld, err := loadFace(raw, index)
 	if err != nil {
 		return nil, fmt.Errorf("parsing font: %w", err)
 	}
-	if index < 0 || index >= len(loaders) {
-		return nil, fmt.Errorf("font index %d out of range (%d faces)", index, len(loaders))
-	}
-	if colr, err := loaders[index].RawTable(colrTag); err == nil && !colrSane(colr) {
+	if colr, err := ld.RawTable(colrTag); err == nil && !colrSane(colr) {
 		// The table is dropped before it is parsed, which could take
 		// forever. Raw keeps the original data for hashing and embedding.
-		hidden, err := opentype.NewLoaders(bytes.NewReader(withoutTable(raw, index, "COLR")))
-		if err != nil {
+		if ld, err = loadFace(withoutTable(raw, index, "COLR"), index); err != nil {
 			return nil, fmt.Errorf("parsing font: %w", err)
 		}
-		loaders = hidden
 	}
-	gt, err := font.NewFont(loaders[index])
+	gt, err := font.NewFont(ld)
 	if err != nil {
 		return nil, fmt.Errorf("loading font: %w", err)
 	}
-	return newFace(raw, index, loaders[index], gt), nil
+	return newFace(raw, index, ld, gt), nil
 }
 
 func newFace(raw []byte, index int, ld *opentype.Loader, gt *font.Font) *Face {
