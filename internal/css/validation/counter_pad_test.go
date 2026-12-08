@@ -1,6 +1,7 @@
 package validation
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/tomasweigenast/pdfgen/internal/css/syntax"
@@ -11,6 +12,9 @@ func TestCounterPadBounded(t *testing.T) {
 		`pad: 2000000000 "0"`:           maxCounterPad,
 		`pad: "0" 99999999999999999999`: maxCounterPad,
 		`pad: 3 "0"`:                    3,
+		// The padding, not only the width, is bounded.
+		`pad: 1000 "` + strings.Repeat("x", 20000) + `"`: 0,
+		`pad: 1000 "abcd"`: maxCounterPad / 4,
 	} {
 		got := PreprocessDescriptors(nil, "counter-style", "", syntax.ParseBlocksContents(css, false, false))
 		if len(got) != 1 || got[0].Value.(CounterPad).Width != want {
