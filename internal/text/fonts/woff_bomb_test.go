@@ -13,7 +13,7 @@ import (
 
 // bombSize is how much the hostile streams below expand to, far more than
 // the sizes their headers declare.
-const bombSize = 512 << 20
+const bombSize = 128 << 20
 
 func zeros(n int64) io.Reader { return io.LimitReader(zeroReader{}, n) }
 
@@ -26,7 +26,7 @@ func (zeroReader) Read(p []byte) (int, error) { clear(p); return len(p), nil }
 // zlib stream inflates to bombSize bytes.
 func woffBomb(t *testing.T) []byte {
 	var comp bytes.Buffer
-	zw, _ := zlib.NewWriterLevel(&comp, zlib.BestCompression)
+	zw, _ := zlib.NewWriterLevel(&comp, zlib.DefaultCompression)
 	if _, err := io.Copy(zw, zeros(bombSize)); err != nil {
 		t.Fatal(err)
 	}
