@@ -638,7 +638,7 @@ func distributeExtraSpace(ctx *Context, useMax bool, kind affectedKind, contrib 
 			} else {
 				item := entry.box.DeepCopy()
 				item.Base().PositionX, item.Base().PositionY = 0, 0
-				laid := blockLevelLayout(ctx, item, entry.parent, blockOptions{BottomSpace: math.Inf(-1)})
+				laid := gridItemLayout(ctx, item, entry.parent, blockOptions{BottomSpace: math.Inf(-1)}, false)
 				if laid.Box != nil {
 					space = laid.Box.Base().MarginHeight()
 				}
@@ -659,22 +659,32 @@ func distributeExtraSpace(ctx *Context, useMax bool, kind affectedKind, contrib 
 				}
 			}
 			increases := make([]float64, len(sizes))
-			spread := func(numbers []int) {
+			spread := func(numbers []int, beyondLimits bool) {
 				each := space / float64(max(len(numbers), 1))
 				for _, t := range numbers {
 					inc := each
 					size := sizeAt(sizes[t], useMax)
-					if limit := sizes[t].growth; size+inc >= limit {
+					limit := sizes[t].growth
+					if beyondLimits {
+						limit = math.Inf(1)
+					}
+					if size+inc >= limit {
 						inc -= size + inc - limit
 					}
 					space -= inc
 					increases[t] = inc
 				}
 			}
-			spread(affectedNums)
+			spread(affectedNums, false)
 			// Step 2.3: the rest goes to the tracks that are not affected.
 			if space != 0 && len(affectedNums) != 0 {
-				spread(unaffectedNums)
+				spread(unaffectedNums, false)
+			}
+			// Step 2.4: what is still left goes to the affected tracks, beyond
+			// their limits. Only the simple case is handled: the spec narrows
+			// the tracks by their sizing functions first.
+			if space != 0 {
+				spread(affectedNums, true)
 			}
 			// Step 2.5: each track plans the largest increase that an item asks.
 			for k, extra := range increases {
@@ -745,6 +755,7 @@ func resolveTracks(ctx *Context, box boxes.Box, fns []trackSizing, boxSize units
 		if len(indexes) == 0 {
 			continue
 		}
+		var minSize, maxSize float64
 		if !horizontal {
 			height := 0.0
 			for _, index := range indexes {
@@ -756,33 +767,33 @@ func resolveTracks(ctx *Context, box boxes.Box, fns []trackSizing, boxSize units
 				parent.Base().PositionX, parent.Base().PositionY = 0, 0
 				parent.Base().Width = units.F(width)
 				parent.Base().Height = units.F(height)
-				laid := blockLevelLayout(ctx, item, parent, blockOptions{BottomSpace: math.Inf(-1)})
+				laid := gridItemLayout(ctx, item, parent, blockOptions{BottomSpace: math.Inf(-1)}, false)
 				if laid.Box != nil {
 					height = max(height, laid.Box.Base().MarginHeight())
 				}
 			}
-			if fn.min.kind == sizingMinContent || fn.min.kind == sizingAuto {
-				sizes[i].base = height
-			}
-			// The row sizing matches max-content growth limits to nothing, so
-			// they keep their base size here.
-			if fn.max.kind == sizingMinContent {
-				sizes[i].growth = height
-			}
-			sizes[i].growth = max(sizes[i].base, sizes[i].growth)
-			continue
+			// The rows have no intrinsic contributions yet: the laid out
+			// height of the items stands for both of them.
+			minSize, maxSize = height, height
+		} else {
+			minSize = max(0, maxOver(children, indexes, minContentOuter(ctx)))
+			maxSize = max(0, maxOver(children, indexes, maxContentOuter(ctx)))
 		}
 		switch fn.min.kind {
-		case sizingMinContent, sizingAuto:
-			sizes[i].base = max(0, maxOver(children, indexes, minContentOuter(ctx)))
+		case sizingMinContent:
+			sizes[i].base = minSize
 		case sizingMaxContent:
-			sizes[i].base = max(0, maxOver(children, indexes, maxContentOuter(ctx)))
+			sizes[i].base = maxSize
+		case sizingAuto:
+			// The minimum contribution of an item is clamped by a definite
+			// maximum of its track (CSS Grid 1 §6.6).
+			sizes[i].base = min(minSize, sizes[i].growth)
 		}
 		switch fn.max.kind {
 		case sizingMinContent:
-			sizes[i].growth = maxOver(children, indexes, minContentOuter(ctx))
-		case sizingAuto, sizingMaxContent:
-			sizes[i].growth = maxOver(children, indexes, maxContentOuter(ctx))
+			sizes[i].growth = minSize
+		case sizingAuto, sizingMaxContent, sizingFitContent:
+			sizes[i].growth = maxSize
 		}
 		sizes[i].growth = max(sizes[i].base, sizes[i].growth)
 	}
@@ -828,12 +839,13 @@ func resolveTracks(ctx *Context, box boxes.Box, fns []trackSizing, boxSize units
 	}
 
 	// Step 1.3: maximize the tracks with the free space of the grid box.
-	hasFree := !boxSize.Auto
-	var freeSpace float64
-	if hasFree {
+	// An auto-sized grid box is not under a min-content constraint here, so
+	// its free space is infinite and the tracks reach their growth limits.
+	freeSpace := math.Inf(1)
+	if !boxSize.Auto {
 		freeSpace = boxSize.V - sumBases(sizes) - float64(len(sizes)-1)*gap
 	}
-	if hasFree && freeSpace > 0 {
+	if freeSpace > 0 && len(sizes) != 0 {
 		distributed := freeSpace / float64(len(sizes))
 		for i := range sizes {
 			base := sizes[i].base
@@ -851,9 +863,9 @@ func resolveTracks(ctx *Context, box boxes.Box, fns []trackSizing, boxSize units
 	inflexible := map[int]bool{}
 	var flexFraction float64
 	switch {
-	case hasFree && freeSpace <= 0:
+	case freeSpace <= 0:
 		flexFraction = 0
-	case hasFree:
+	case !math.IsInf(freeSpace, 1):
 		stop := false
 		var hypothetical float64
 		for !stop {
@@ -896,9 +908,7 @@ func resolveTracks(ctx *Context, box boxes.Box, fns []trackSizing, boxSize units
 			continue
 		}
 		if flexFraction*fn.max.fr > sizes[i].base {
-			if hasFree {
-				freeSpace -= flexFraction * fn.max.fr
-			}
+			freeSpace -= flexFraction * fn.max.fr
 			sizes[i].base = flexFraction * fn.max.fr
 		}
 	}
@@ -906,10 +916,12 @@ func resolveTracks(ctx *Context, box boxes.Box, fns []trackSizing, boxSize units
 	// Step 1.5: stretch the auto tracks with the free space.
 	stretch := (horizontal && anyKeyword(style.JustifyContent(), "normal", "stretch")) ||
 		(!horizontal && anyKeyword(style.AlignContent(), "normal", "stretch"))
-	if stretch && hasFree && freeSpace > 0 {
+	if stretch && freeSpace > 0 && !math.IsInf(freeSpace, 1) {
 		var autoTracks []int
 		for i, fn := range fns {
-			if fn.min.kind == sizingAuto {
+			// Auto tracks are the ones with an auto maximum (CSS Grid 1
+			// §12.6, "auto" track sizing function).
+			if fn.max.kind == sizingAuto {
 				autoTracks = append(autoTracks, i)
 			}
 		}
@@ -1134,7 +1146,10 @@ func gridLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) Bloc
 		ctx.fail(gridBoxError(box))
 		return BlockResult{}
 	}
-	ctx.CreateBFC(box, nil)
+	// A grid container establishes a grid formatting context: like flex
+	// items, grid items are each their own formatting context, and floats
+	// inside them never reach the container (CSS Grid 1 §3).
+	ctx.CreateFlexBFC(box)
 	b := box.Base()
 	style := b.Style
 	if len(opts.SkipStack) != 0 {
@@ -1602,7 +1617,7 @@ func (g *gridFragment) run() BlockResult {
 			parent.Base().PositionX, parent.Base().PositionY = 0, 0
 			parent.Base().Width = units.F(width)
 			parent.Base().Height = units.F(0)
-			laid := blockLevelLayout(ctx, c, parent, blockOptions{BottomSpace: math.Inf(-1), SkipStack: childSkip})
+			laid := gridItemLayout(ctx, c, parent, blockOptions{BottomSpace: math.Inf(-1), SkipStack: childSkip}, false)
 			advance := spanHeight
 			if laid.Box != nil {
 				advance -= laid.Box.Base().MarginHeight()
@@ -1670,13 +1685,15 @@ func (g *gridFragment) run() BlockResult {
 		}
 		resumeRow = i
 		hasResumeRow = true
-		if style.BreakInside() == "avoid" && !pageIsEmpty {
-			ctx.FinishBFC(box)
+		// Only an item on a page that was not empty can move: an unbreakable
+		// grid alone on its page is rendered and overflows.
+		if style.BreakInside() == "avoid" && !g.pageIsEmpty {
+			ctx.FinishBFC(nil)
 			return BlockResult{NextPage: PageBreak{Break: "any"}}
 		}
 		if rb := g.breaks[i]; rb != nil && rb.inside == "avoid" && !pageIsEmpty {
 			if resumeRow == 0 {
-				ctx.FinishBFC(box)
+				ctx.FinishBFC(nil)
 				return BlockResult{NextPage: PageBreak{Break: "any"}}
 			}
 			addPageChildren(resumeRow)
@@ -1779,12 +1796,12 @@ func (g *gridFragment) run() BlockResult {
 		parent.Base().PositionY = c.Base().PositionY
 		parent.Base().Width = units.F(width)
 		parent.Base().Height = units.F(height)
-		laid := blockLevelLayout(ctx, c, parent, blockOptions{
+		laid := gridItemLayout(ctx, c, parent, blockOptions{
 			BottomSpace: bottomSpace,
 			SkipStack:   childSkip,
 			PageIsEmpty: pageIsEmpty,
 			Positioned:  g.positioned,
-		})
+		}, true)
 		newChild := laid.Box
 		if newChild == nil {
 			resumeSet(&resumeAt, y, index, nil)
@@ -1855,7 +1872,7 @@ func (g *gridFragment) run() BlockResult {
 
 	// Abort the whole fragment when no item fits.
 	if len(thisPage) != 0 && len(newChildren) == 0 {
-		ctx.FinishBFC(box)
+		ctx.FinishBFC(nil)
 		return BlockResult{NextPage: nextPage}
 	}
 
@@ -1888,7 +1905,7 @@ func (g *gridFragment) run() BlockResult {
 	}
 
 	if len(resumeAt) == 0 {
-		ctx.FinishBFC(newBox)
+		ctx.FinishBFC(nil)
 		return BlockResult{Box: newBox, ResumeAt: resumeAt, NextPage: nextPage, AdjoiningMargins: &marginList{}}
 	}
 
@@ -1938,7 +1955,7 @@ func (g *gridFragment) run() BlockResult {
 		nb.RemoveDecoration(false, true)
 		nb.Height.V -= nb.MarginBottom.V + nb.BorderBottomWidth + nb.PaddingBottom
 	}
-	ctx.FinishBFC(newBox)
+	ctx.FinishBFC(nil)
 	return BlockResult{Box: newBox, ResumeAt: resumeAt, NextPage: nextPage, AdjoiningMargins: &marginList{}}
 }
 
@@ -1968,4 +1985,18 @@ func minKeyOf[V any](rows map[int]V) int {
 // slicesIndex returns the position of v in values, or -1.
 func slicesIndex(values []int, v int) int {
 	return slices.Index(values, v)
+}
+
+// gridItemLayout lays out a grid item in the formatting context of its grid
+// area, so that its floats stay inside it. When grow is set, the area grows to
+// include the floats, as an auto-height root does (CSS 2 §10.6.7).
+func gridItemLayout(ctx *Context, item, area boxes.Box, opts blockOptions, grow bool) BlockResult {
+	ctx.CreateBFC(area, nil)
+	laid := blockLevelLayout(ctx, item, area, opts)
+	if grow {
+		ctx.FinishBFC(area)
+	} else {
+		ctx.FinishBFC(nil)
+	}
+	return laid
 }
