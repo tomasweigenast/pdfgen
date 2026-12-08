@@ -25,3 +25,14 @@ func TestPositionCacheIsBounded(t *testing.T) {
 		t.Errorf("positions %v, want %v", got, want)
 	}
 }
+
+// TestAliasResolves looks a new alias up through the case-insensitive
+// lookup that New uses.
+func TestAliasResolves(t *testing.T) {
+	if err := Alias("xx_YY", "en"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := New("xx-yy", 2, 2); err != nil {
+		t.Fatal(err)
+	}
+}

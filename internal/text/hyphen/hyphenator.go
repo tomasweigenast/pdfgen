@@ -82,6 +82,8 @@ func Alias(code, target string) error {
 		return fmt.Errorf("%w: %q", ErrNoDictionary, target)
 	}
 	registry.languages[code] = file
+	// Codes are looked up lowercased.
+	registry.lowercase[strings.ToLower(code)] = code
 	return nil
 }
 
