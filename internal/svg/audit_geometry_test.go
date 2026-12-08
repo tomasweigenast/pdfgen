@@ -71,3 +71,56 @@ func TestLongDashArrayFailsTheDocument(t *testing.T) {
 		t.Errorf("dash array of %d values: %v", maxDashArrayLength, err)
 	}
 }
+
+func segments(n int) string {
+	var b strings.Builder
+	b.WriteString("M0 0")
+	for i := 0; i < n; i++ {
+		b.WriteString(" L")
+		b.WriteString(strings.Repeat("1", 1+i%3))
+		b.WriteString(" 2")
+	}
+	return b.String()
+}
+
+// The nodes budget also counts the work of each node: a marker holding a path
+// is drawn at every vertex of the path it marks, so two paths of a few
+// thousand segments would write tens of millions of segments.
+func TestMarkersMultiplyingPathsExhaustTheBudget(t *testing.T) {
+	doc := auditHead + `<marker id="m" markerWidth="5" markerHeight="5"><path d="` + segments(3000) +
+		`"/></marker><path stroke="red" marker-mid="url(#m)" d="` + segments(3000) + `"/></svg>`
+	_, err := mustDraw(t, doc)
+	if err == nil || !strings.Contains(err.Error(), "too much") {
+		t.Fatalf("err = %v, want the drawing budget to be exhausted", err)
+	}
+}
+
+func TestUsesMultiplyingPolylinesExhaustTheBudget(t *testing.T) {
+	var points strings.Builder
+	for i := 0; i < 4000; i++ {
+		points.WriteString("1,2 ")
+	}
+	doc := auditHead + `<defs><polyline id="p" points="` + points.String() + `"/></defs>` +
+		strings.Repeat(`<use href="#p"/>`, 1200) + `</svg>`
+	_, err := mustDraw(t, doc)
+	if err == nil || !strings.Contains(err.Error(), "too much") {
+		t.Fatalf("err = %v, want the drawing budget to be exhausted", err)
+	}
+}
+
+func TestUsesMultiplyingTextExhaustTheBudget(t *testing.T) {
+	doc := auditHead + `<defs><text id="t">` + strings.Repeat("a", 4000) + `</text></defs>` +
+		strings.Repeat(`<use href="#t"/>`, 300) + `</svg>`
+	_, err := mustDraw(t, doc)
+	if err == nil || !strings.Contains(err.Error(), "too much") {
+		t.Fatalf("err = %v, want the drawing budget to be exhausted", err)
+	}
+}
+
+// A document that stays within the budget is not affected by it.
+func TestLargeShapesWithinTheBudgetAreDrawn(t *testing.T) {
+	doc := auditHead + `<path d="` + segments(200000) + `"/></svg>`
+	if _, err := mustDraw(t, doc); err != nil {
+		t.Fatal(err)
+	}
+}

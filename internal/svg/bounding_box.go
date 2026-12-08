@@ -98,6 +98,7 @@ func extendPoints(box BoundingBox, points [][2]float64) BoundingBox {
 func boundingBoxPolyline(s *SVG, node *Node, fontSize float64) BoundingBox {
 	var points [][2]float64
 	normalized := normalize(node.Get("points", ""))
+	s.charge(len(normalized)/2, segmentsPerUnit)
 	for normalized != "" {
 		var x, y float64
 		x, y, normalized = point(s, normalized, fontSize)
@@ -181,7 +182,10 @@ func boundingBoxPath(s *SVG, node *Node, fontSize float64) BoundingBox {
 	box := emptyBoundingBox
 	var previousX, previousY float64
 	letter := byte('M') // Move as default
+	commands := 0
+	defer func() { s.charge(commands, segmentsPerUnit) }()
 	for pathData != "" {
+		commands++
 		pathData = trimSpace(pathData)
 		if first, _ := cutSpace(pathData); isPathLetter(first) {
 			var token string

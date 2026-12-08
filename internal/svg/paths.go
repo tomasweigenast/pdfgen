@@ -15,6 +15,31 @@ func init() {
 
 const pathLetters = "achlmqstvzACHLMQSTVZ"
 
+// Work done by one node, in items per unit of the nodes budget. A node counts
+// as one unit by itself; the budget would otherwise not see a marker, a use
+// element or a pattern repeating a node with thousands of segments or
+// letters, and the work is the product of the two.
+const (
+	segmentsPerUnit = 32 // path segments and polyline points
+	lettersPerUnit  = 4  // letters of a text, which are laid out one by one
+)
+
+// charge adds the work of a node to the nodes budget, failing the drawing
+// when it is exhausted. items are counted perUnit to the unit.
+func (s *SVG) charge(items, perUnit int) {
+	units := items / perUnit
+	if units == 0 {
+		return
+	}
+	if s.visited == nil {
+		s.visited = new(int)
+	}
+	*s.visited += units
+	if *s.visited > s.elements+maxExpandedNodes {
+		fail("too much drawn: the document is too large to expand")
+	}
+}
+
 // pathCommand is a path letter and the data that follows it.
 type pathCommand struct {
 	letter byte
@@ -112,7 +137,10 @@ func drawPath(s *SVG, node *Node, fontSize float64) {
 	var pending []pathCommand
 	next := 0
 
+	segments := 0
+	defer func() { s.charge(segments, segmentsPerUnit) }()
 	for len(pending) > 0 || next < len(commands) {
+		segments++
 		var cmd pathCommand
 		if n := len(pending); n > 0 {
 			cmd, pending = pending[n-1], pending[:n-1]
