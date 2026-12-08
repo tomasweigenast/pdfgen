@@ -90,7 +90,9 @@ func checkAccepted(t *testing.T, args []string, cfg *config) {
 	}
 
 	opts := buildOptions(cfg)
-	if math.IsNaN(opts.Zoom) || math.IsInf(opts.Zoom, 0) || math.Abs(opts.Zoom) > maxZoom {
+	// A negative zoom is accepted here and rejected when the rendering
+	// validates its options, with the status of a failed conversion.
+	if math.IsNaN(opts.Zoom) || math.IsInf(opts.Zoom, 0) || opts.Zoom > maxZoom {
 		fail("zoom %v is not finite or exceeds the maximum", opts.Zoom)
 	}
 	if opts.Zoom != 0 && math.Abs(opts.Zoom) < 0.001 {
@@ -167,7 +169,7 @@ func FuzzRun(f *testing.F) {
 		f.Add(strings.Join(args, "\x00"))
 	}
 	const document = `<!doctype html><title>t</title><style>@page{size:100px 60px}</style>` +
-		`<p style="color:red">text <a href="#a">link</a></p><input value=x><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">`
+		`<p style="color:red">text <a href="#a">link</a></p><input value=x><img src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==">`
 	f.Fuzz(func(t *testing.T, joined string) {
 		args := strings.Split(joined, "\x00")
 		cfg, err := parseArgs(append(slices.Clone(args), "-", "-"))
@@ -186,7 +188,9 @@ func FuzzRun(f *testing.F) {
 				t.Fatalf("run %q: exit 0 without a complete PDF: %.40q", args, stdout.Bytes())
 			}
 		case 1:
-			if stdout.Len() != 0 || !bytes.HasPrefix(stderr.Bytes(), []byte("pdfgen: ")) {
+			// Warnings may come first; the error is the last line.
+			lines := strings.Split(strings.TrimRight(stderr.String(), "\n"), "\n")
+			if stdout.Len() != 0 || !strings.HasPrefix(lines[len(lines)-1], "pdfgen: ") {
 				t.Fatalf("run %q: exit 1 with stdout %.40q, stderr %.80q", args, stdout.Bytes(), stderr.Bytes())
 			}
 		default:
