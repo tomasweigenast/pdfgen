@@ -465,12 +465,11 @@ func FuzzDocumentStructures(f *testing.F) {
 		if len(title)+len(id)+len(field)+len(download) > 4000 {
 			t.Skip()
 		}
-		// Invalid UTF-8 in laid out text is not what this fuzzer checks: the
-		// text layout has its own, and the metadata fuzzers take invalid bytes.
-		for _, s := range []string{title, id, field, download} {
-			if !utf8.ValidString(s) {
-				t.Skip()
-			}
+		// The title is also the text of the heading and the option, which the
+		// text layout cannot split yet when it holds invalid UTF-8; the other
+		// strings are not laid out and keep their invalid bytes.
+		if !utf8.ValidString(title) {
+			t.Skip()
 		}
 		checkStructures(t, metaSource(title, id, field, title, download, field), pdfgen.Options{})
 	})
