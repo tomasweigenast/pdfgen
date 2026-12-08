@@ -2,10 +2,13 @@ package images
 
 import (
 	"bytes"
+	"compress/flate"
+	"errors"
 	"fmt"
 	"image"
 	"image/draw"
 	"image/jpeg"
+	"io"
 	"log/slog"
 	"math"
 	"os"
@@ -181,6 +184,9 @@ func (r *Raster) finish() (*Raster, error) {
 // moveTo moves the bytes of the image to store, under keys named after the
 // image ID. When the image is the unchanged content of the local file at
 // localPath, nothing is stored: the file is read again when it is written.
+// Samples and opacity are stored compressed: a document keeps the images
+// it loads until it is written, and the pixels of a few small files can
+// take gigabytes once decoded.
 func (r *Raster) moveTo(store Store, localPath string) error {
 	if store == nil {
 		return nil
@@ -188,15 +194,15 @@ func (r *Raster) moveTo(store Store, localPath string) error {
 	isJPEG, hasAlpha := r.jpeg != nil, r.alpha != nil
 	if !(r.unchanged && localPath != "" && isRegularFile(localPath)) {
 		localPath = ""
-		source := r.samples
-		if isJPEG {
-			source = r.jpeg
+		source := r.jpeg
+		if !isJPEG {
+			source = compressPlane(r.samples)
 		}
 		if err := store.Put(storeKey(r.id, "source", r.opts.DPI), source); err != nil {
 			return err
 		}
 		if hasAlpha {
-			if err := store.Put(storeKey(r.id, "sourcealpha", r.opts.DPI), r.alpha); err != nil {
+			if err := store.Put(storeKey(r.id, "sourcealpha", r.opts.DPI), compressPlane(r.alpha)); err != nil {
 				return err
 			}
 		}
@@ -228,17 +234,44 @@ func (r *Raster) load() (pixmap, error) {
 	if err != nil {
 		return pm, fmt.Errorf("read image %s: %w", r.id, err)
 	}
+	n := pm.width * pm.height
 	if r.isJPEG {
 		pm.jpeg = data
-	} else {
-		pm.samples = data
+	} else if pm.samples, err = decompressPlane(data, n*pm.components); err != nil {
+		return pm, fmt.Errorf("read image %s: %w", r.id, err)
 	}
 	if r.hasAlpha {
-		if pm.alpha, err = r.store.Get(storeKey(r.id, "sourcealpha", r.opts.DPI)); err != nil {
+		if data, err = r.store.Get(storeKey(r.id, "sourcealpha", r.opts.DPI)); err == nil {
+			pm.alpha, err = decompressPlane(data, n)
+		}
+		if err != nil {
 			return pm, fmt.Errorf("read image %s: %w", r.id, err)
 		}
 	}
 	return pm, nil
+}
+
+// compressPlane compresses samples quickly, for the store.
+func compressPlane(samples []byte) []byte {
+	var buf bytes.Buffer
+	zw, _ := flate.NewWriter(&buf, flate.BestSpeed)
+	_, _ = zw.Write(samples)
+	_ = zw.Close()
+	return buf.Bytes()
+}
+
+// decompressPlane returns the size bytes that compressPlane compressed into
+// data, or an error when data does not hold exactly that many.
+func decompressPlane(data []byte, size int) ([]byte, error) {
+	out := make([]byte, size)
+	zr := flate.NewReader(bytes.NewReader(data))
+	if _, err := io.ReadFull(zr, out); err != nil {
+		return nil, fmt.Errorf("stored samples: %w", err)
+	}
+	if n, _ := zr.Read(make([]byte, 1)); n != 0 {
+		return nil, errors.New("stored samples: too many bytes")
+	}
+	return out, nil
 }
 
 // samplesStream and alphaStream return the compressed samples and opacity
