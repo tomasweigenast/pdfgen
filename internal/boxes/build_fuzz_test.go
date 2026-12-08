@@ -80,8 +80,14 @@ func FuzzBuildTree(f *testing.F) {
 			return
 		}
 		boxtest.SanityChecks(t, tree)
+		// Layout makes the anonymous boxes of footnotes in the footnote
+		// area, a block, where an inline footnote can hold blocks.
 		for _, footnote := range doc.Builder.Footnotes {
-			boxtest.SanityChecks(t, boxes.CreateAnonymousBoxes(footnote))
+			area := boxes.AnonymousFrom(boxes.KindBlock, footnote, []boxes.Box{footnote})
+			boxtest.SanityChecks(t, boxes.CreateAnonymousBoxes(area))
+		}
+		if t.Failed() {
+			t.Fatalf("improper box tree for\n%s", src)
 		}
 		checkTree(t, tree, src)
 	})
