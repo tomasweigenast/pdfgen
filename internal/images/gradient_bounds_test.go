@@ -92,3 +92,26 @@ func TestHintExponentsAreBounded(t *testing.T) {
 		})
 	}
 }
+
+// Lengths that overflow a float64 and stops so far apart that their distance
+// overflows give finite coordinates: "inf" and "nan" are not PDF numbers.
+func TestGradientCoordinatesAreFinite(t *testing.T) {
+	for _, css := range []string{
+		"linear-gradient(red 1e400px, blue)",
+		"linear-gradient(red -1e400px, blue 1e400px)",
+		"linear-gradient(red -1e308px, blue 1e308px)",
+		"repeating-linear-gradient(red -1e308px, blue 1e308px)",
+		"radial-gradient(1e400px 10px, red, blue)",
+		"radial-gradient(red 1e400px, blue)",
+		"repeating-radial-gradient(red -1e308px, blue 1e308px)",
+	} {
+		l := gradientLayoutFor(t, css)
+		for _, values := range [][]float64{l.points, l.positions, l.hints, {l.scaleY}} {
+			for _, v := range values {
+				if math.IsNaN(v) || math.IsInf(v, 0) {
+					t.Errorf("%s: points %v, positions %v, hints %v, scaleY %g", css, l.points, l.positions, l.hints, l.scaleY)
+				}
+			}
+		}
+	}
+}

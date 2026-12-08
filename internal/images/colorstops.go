@@ -27,14 +27,23 @@ func resolveLength(logger *slog.Logger, l props.Length, ref float64) (float64, b
 		logging.Warnf(logger, "Unresolved calc() in a gradient, using the default instead")
 		return 0, false
 	}
+	var v float64
 	switch l.Dimension.Unit {
 	case "px", "":
-		return l.Dimension.Value, true
+		v = l.Dimension.Value
 	case "%":
-		return ref * l.Dimension.Value / 100, true
+		v = ref * l.Dimension.Value / 100
+	default:
+		logging.Warnf(logger, "Unsupported unit %q in a gradient, using the default instead", l.Dimension.Unit)
+		return 0, false
 	}
-	logging.Warnf(logger, "Unsupported unit %q in a gradient, using the default instead", l.Dimension.Unit)
-	return 0, false
+	// Numbers too large for a float64 ("1e400px") are infinite, and give
+	// no usable coordinate in the PDF.
+	if math.IsInf(v, 0) || math.IsNaN(v) {
+		logging.Warnf(logger, "Infinite length in a gradient, using the default instead")
+		return 0, false
+	}
+	return v, true
 }
 
 // processColorStops gives the color stops and hints positions along a
@@ -127,12 +136,14 @@ func processColorStops(logger *slog.Logger, vectorLength float64, positions []*p
 func normalizeStopPositions(positions []float64) (first, last float64, normalized []float64) {
 	first, last = positions[0], positions[len(positions)-1]
 	normalized = make([]float64, len(positions))
-	total := last - first
+	// Halved, which is exact, so that the distance between huge positions
+	// does not overflow.
+	total := last/2 - first/2
 	if total == 0 {
 		return first, last, normalized
 	}
 	for i, p := range positions {
-		normalized[i] = (p - first) / total
+		normalized[i] = (p/2 - first/2) / total
 	}
 	return first, last, normalized
 }
