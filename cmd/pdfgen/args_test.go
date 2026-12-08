@@ -299,7 +299,7 @@ func TestHelpListsEveryOption(t *testing.T) {
 		"--optimize-images", "-j, --jpeg-quality", "-D, --dpi", "--full-fonts", "--hinting",
 		"-c, --cache-folder", "-z, --zoom",
 		"-e, --encoding", "-m, --media-type", "-u, --base-url",
-		"-t, --timeout", "--allowed-protocols", "--no-http-redirects", "--fail-on-http-errors", "--http-header",
+		"-t, --timeout", "--allowed-protocols", "--no-http-redirects", "--block-private-networks", "--fail-on-http-errors", "--http-header",
 		"-v, --verbose", "-d, --debug", "-q, --quiet",
 		"input", "output",
 	}
@@ -464,5 +464,21 @@ func TestNoTimeLeftFailsHTTPRequests(t *testing.T) {
 	// Local files do not use the time limit.
 	if res := runCmd(t, page, "-t", "0", "-", "-"); res.exit != 0 {
 		t.Errorf("-t 0 with a local input: exit %d, stderr %q", res.exit, res.stderr)
+	}
+}
+
+func TestBlockPrivateNetworksOption(t *testing.T) {
+	for args, want := range map[string]bool{"in out": false, "--block-private-networks in out": true} {
+		cfg, err := parseArgs(strings.Fields(args))
+		if err != nil {
+			t.Fatal(err)
+		}
+		f, err := newFetcher(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if f.BlockPrivateNetworks != want {
+			t.Errorf("%s: BlockPrivateNetworks = %v", args, f.BlockPrivateNetworks)
+		}
 	}
 }
