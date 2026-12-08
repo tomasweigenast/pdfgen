@@ -1157,3 +1157,20 @@ func TestFloatInTableRowMovedToTheNextPage(t *testing.T) {
 		t.Errorf("float first line text %q, want f", text)
 	}
 }
+
+func TestFloatDisplayInherit(t *testing.T) {
+	noLogs(t)
+	pages := paginate(t, `
+      <style>
+        @page { size: 100px }
+        em { display: inherit; float: right; width: 15px; height: 15px }
+      </style>
+      <body><span><em></em></span></body>`)
+	_, body := pageBody(t, onlyPage(t, pages))
+	line := expectChildren(t, body, 1)[0]
+	span := expectChildren(t, line, 1)[0]
+	em := expectChildren(t, span, 1)[0]
+	if x := em.Base().PositionX; x != 85 {
+		t.Errorf("em position_x = %g, want 85", x)
+	}
+}

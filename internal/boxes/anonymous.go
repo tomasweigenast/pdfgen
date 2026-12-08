@@ -22,7 +22,6 @@ func Blockify(box Box, layout string) Box {
 	switch b := box.(type) {
 	case *InlineBlockBox:
 		block = AnonymousFrom(KindBlock, b, b.Children)
-		block.Base().IsTableWrapper = b.IsTableWrapper
 	case *InlineReplacedBox:
 		block = AnonymousBlockReplaced(b, b.Replacement)
 	case *TextBox:
@@ -37,7 +36,13 @@ func Blockify(box Box, layout string) Box {
 	default:
 		return box
 	}
-	block.Base().Style = box.Base().Style
+	base := block.Base()
+	base.Style = box.Base().Style
+	base.IsTableWrapper = box.Base().IsTableWrapper
+	base.IsFlexItem = box.Base().IsFlexItem
+	base.IsGridItem = box.Base().IsGridItem
+	// The block takes the place of the box, so it is the one that is linked.
+	base.Link = box.Base().Link
 	setItem(block, layout, true)
 	return block
 }

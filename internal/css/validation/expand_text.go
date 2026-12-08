@@ -193,7 +193,11 @@ func fontParts(tokens []syntax.Node, _, baseURL string) ([]part, error) {
 		}
 		token = pop()
 		if tk.GetKeyword(token) == "normal" {
-			// The longhands that are not set are normal.
+			// The longhands that are not set are normal. font-size is
+			// mandatory, so tokens must remain.
+			if len(stack) == 0 {
+				return parts, tk.ErrInvalid
+			}
 			continue
 		}
 		suffix := ""
