@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"github.com/tomasweigenast/pdfgen/internal/css/props"
+	"github.com/tomasweigenast/pdfgen/internal/logging"
 )
 
 func isKind(k Kind) func(Box) bool { return func(b Box) bool { return b.Kind() == k } }
@@ -206,7 +207,7 @@ func (m *tableModel) wrapTable(box TableLike, children []Box) Box {
 
 	// Rowspans cannot extend beyond their row group, so each group is
 	// independent (CSS 2.1 §17.5).
-	gridHeight := 0
+	gridHeight, cells := 0, 0
 	for _, group := range rowGroups {
 		rowsOfGroup := ChildrenOf(group)
 		// busyUntil holds, for each column, the index of the last row of
@@ -223,6 +224,7 @@ func (m *tableModel) wrapTable(box TableLike, children []Box) Box {
 				for x < len(busyUntil) && busyUntil[x] >= i {
 					x++
 				}
+				cells++
 				cell.GridX = x
 				next := x + cell.ColSpan
 				// A rowspan of zero spans the rest of the group (HTML 4.01
@@ -255,7 +257,12 @@ func (m *tableModel) wrapTable(box TableLike, children []Box) Box {
 	table.Style = table.Style.Copy()
 	table.ColumnGroups = groups
 	if table.Style.BorderCollapse() == "collapse" {
-		table.CollapsedBorderGrid = CollapseTableBorders(table, gridWidth, gridHeight)
+		if collapsedGridFits(gridWidth, gridHeight, cells+gridHeight+columnsOf(groups)) {
+			table.CollapsedBorderGrid = CollapseTableBorders(table, gridWidth, gridHeight)
+		} else {
+			logging.Warnf(table.Style.Logger(), "Table grid of %d×%d too large for its %d cells, border-collapse ignored", gridWidth, gridHeight, cells)
+			table.Style.Set(props.PropBorderCollapse, props.Keyword("separate"))
+		}
 	}
 
 	wrapperKind := KindBlock
@@ -277,4 +284,12 @@ func (m *tableModel) wrapTable(box TableLike, children []Box) Box {
 		}
 	}
 	return wrapper
+}
+
+func columnsOf(groups []*TableColumnGroupBox) int {
+	n := 0
+	for _, g := range groups {
+		n += len(g.Children)
+	}
+	return n
 }

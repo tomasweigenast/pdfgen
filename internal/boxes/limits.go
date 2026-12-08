@@ -18,7 +18,23 @@ const (
 	// span=1000 attributes make millions of boxes; past it, a span counts
 	// as 1. The reference has no limit.
 	maxSpannedColumns = 1 << 15
+	// collapsedCellRatio and collapsedGridBase bound the collapsed border
+	// grid of a table, which has an entry for each side of each slot of the
+	// grid, by the boxes of the table: its cells, rows and columns. Spans
+	// make slots without boxes, so a cell with colspan=1000 above 1000 empty
+	// rows made two million entries from a few kilobytes. A table over the
+	// bound is drawn with separated borders. The reference has no limit.
+	collapsedCellRatio = 32
+	collapsedGridBase  = 256
 )
+
+// collapsedGridFits reports whether the collapsed border grid of a table of
+// width × height slots, made of the given number of boxes, is within the
+// bound.
+func collapsedGridFits(width, height, boxes int) bool {
+	entries := (width+1)*height + width*(height+1)
+	return entries <= collapsedCellRatio*boxes+collapsedGridBase
+}
 
 // clampSpan returns the value of a span or colspan attribute as HTML
 // parses it.

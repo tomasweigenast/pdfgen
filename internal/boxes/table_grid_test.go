@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/tomasweigenast/pdfgen/internal/boxes"
+	"github.com/tomasweigenast/pdfgen/internal/testutil"
 	"github.com/tomasweigenast/pdfgen/internal/testutil/boxtest"
 )
 
@@ -76,6 +77,43 @@ func checkGridX(t *testing.T, got, want []int) {
 		if got[i] != want[i] {
 			t.Errorf("grid x = %v, want %v", got, want)
 			return
+		}
+	}
+}
+
+// The collapsed border grid has entries for every row and column of the
+// table. Wide spans over many empty rows must not make it much larger than
+// the table: such a table falls back to separated borders.
+func TestCollapsedBorderGridIsBounded(t *testing.T) {
+	logs := testutil.CaptureLogs(t)
+	table := `<table style="border-collapse: collapse"><tr><td colspan=1000>a` + strings.Repeat(`<tr>`, 1000) + `</table>`
+	doc := boxtest.NewDocument(t, strings.Repeat(table, 10), boxtest.Options{})
+	var root boxes.Box
+	const limit = 256 << 20
+	if n := allocatedBy(func() { root = doc.Build(t) }); n > limit {
+		t.Errorf("building allocated %d MB, want at most %d MB", n>>20, limit>>20)
+	}
+	for d := range boxes.Descendants(root, true) {
+		if tb, ok := d.(*boxes.TableBox); ok {
+			if tb.CollapsedBorderGrid != nil || tb.Style.BorderCollapse() != "separate" {
+				t.Fatalf("collapsed borders kept: %v", tb.Style.BorderCollapse())
+			}
+		}
+	}
+	if !hasMessage(logs.Messages(), "border-collapse") {
+		t.Errorf("no warning about border-collapse: %v", logs.Messages())
+	}
+
+	// Ordinary tables, spans included, keep their collapsed borders.
+	for _, src := range []string{
+		`<table style="border-collapse: collapse"><tr><td colspan=100>a</table>`,
+		`<table style="border-collapse: collapse"><tr><th colspan=40>h` +
+			strings.Repeat(`<tr>`+strings.Repeat(`<td>x`, 40), 3) + `</table>`,
+	} {
+		for d := range boxes.Descendants(boxtest.ParseAll(t, src), true) {
+			if tb, ok := d.(*boxes.TableBox); ok && tb.CollapsedBorderGrid == nil {
+				t.Errorf("%.60s: no collapsed border grid", src)
+			}
 		}
 	}
 }
