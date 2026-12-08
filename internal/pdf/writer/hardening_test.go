@@ -4,7 +4,9 @@ import (
 	"bufio"
 	"bytes"
 	"io"
+	"runtime"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -67,5 +69,36 @@ func TestWriteRejectsMalformedVersions(t *testing.T) {
 		if err := New().Write(io.Discard, WriteOptions{Version: v}); err != nil {
 			t.Errorf("version %q: %v", v, err)
 		}
+	}
+}
+
+// A document can be written by several goroutines at once, each compressing
+// its streams in parallel, and every file is the same.
+func TestConcurrentWritesAreIdenticalAndLeaveNoGoroutines(t *testing.T) {
+	p := manyStreams()
+	o := WriteOptions{Compress: true}
+	var want bytes.Buffer
+	if err := p.Write(&want, o); err != nil {
+		t.Fatal(err)
+	}
+	before := runtime.NumGoroutine()
+
+	var wg sync.WaitGroup
+	outputs := make([]bytes.Buffer, 8)
+	for i := range outputs {
+		wg.Go(func() {
+			if err := p.Write(&outputs[i], o); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	for i := range outputs {
+		if !bytes.Equal(outputs[i].Bytes(), want.Bytes()) {
+			t.Errorf("concurrent write %d differs", i)
+		}
+	}
+	if after := runtime.NumGoroutine(); after > before {
+		t.Errorf("%d goroutines after writing, %d before", after, before)
 	}
 }

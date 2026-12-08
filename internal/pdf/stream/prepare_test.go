@@ -63,3 +63,22 @@ func TestImagesArePreparedFewAtATime(t *testing.T) {
 		t.Errorf("images prepared one at a time")
 	}
 }
+
+// Preparing returns only when every image is prepared, so none of its
+// goroutines outlives the embedding.
+func TestPreparingLeavesNoGoroutines(t *testing.T) {
+	g := &gauge{}
+	res := stream.NewResources(nil)
+	page := stream.New(res, stream.Options{})
+	for i := range 20 {
+		page.AddImage(&preparedImage{testImage: testImage{id: fmt.Sprint(i)}, gauge: g}, false, 1)
+	}
+	before := runtime.NumGoroutine()
+	pdf := writer.New()
+	if err := res.Embed(pdf, pdf.Reserve()); err != nil {
+		t.Fatal(err)
+	}
+	if after := runtime.NumGoroutine(); after > before {
+		t.Errorf("%d goroutines after Embed, %d before", after, before)
+	}
+}
