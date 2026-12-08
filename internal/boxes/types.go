@@ -101,6 +101,11 @@ type TableBox struct {
 	// ColumnGroups are the column groups, which are not children of the
 	// table, with the columns they contain.
 	ColumnGroups []*TableColumnGroupBox
+	// perCopy is set on the tables of a copy of a running element, whose
+	// collapsed border grid is charged for each copy.
+	perCopy bool
+	// origin is shared by the copies of the table, and only by them.
+	origin *tableOrigin
 	// ColumnPositions are the x positions of the columns, and ColumnWidths
 	// their widths, set by layout.
 	ColumnPositions []float64
@@ -231,7 +236,7 @@ func spanOf(el *html.Element) int {
 	if el == nil {
 		return 1
 	}
-	return el.Span()
+	return clampSpan(el.Span())
 }
 
 // TableCellBox is a box made by display: table-cell.

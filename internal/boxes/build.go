@@ -43,6 +43,8 @@ type Builder struct {
 	// again with only a block for the root element.
 	root *html.Element
 	err  error
+	// budget bounds what span attributes and tables make in the tree.
+	budget *treeBudget
 }
 
 // Err returns the error that stopped the loading of images, if any. It is
@@ -197,6 +199,12 @@ func (b *Builder) ElementToBox(el *html.Element, state *State) []Box {
 		return nil
 	}
 
+	if style.Float() == "footnote" && el == el.Document().Root {
+		// The root element cannot leave the flow: its box stays the
+		// block-level box of the root (CSS Display 3 §2.7), which layout
+		// requires.
+		style.Set(props.PropFloat, props.Keyword("none"))
+	}
 	if style.Float() == "footnote" {
 		if style.FootnoteDisplay() == "block" {
 			style.Set(props.PropDisplay, props.Display{"block", "flow"})
@@ -209,6 +217,7 @@ func (b *Builder) ElementToBox(el *html.Element, state *State) []Box {
 	box := MakeBox(tag, style, el, nil)
 	box.Base().FirstLetterStyle = b.style(el, "first-letter")
 	box.Base().FirstLineStyle = b.style(el, "first-line")
+	box.Base().budget = b.treeBudget()
 
 	if state == nil {
 		state = NewState()
@@ -234,31 +243,33 @@ func (b *Builder) ElementToBox(el *html.Element, state *State) []Box {
 		b.Targets.StoreTarget(string(anchor), state.CounterValues, box.(targets.Target))
 	}
 
-	addText := func(text string) {
-		if text == "" {
-			return
+	// Consecutive text nodes, as those split by comments or by elements
+	// without boxes, make one text box. They are collected before the box is
+	// made: appending each to the text of the box would copy it again.
+	var text strings.Builder
+	flushText := func() {
+		if text.Len() > 0 {
+			children = append(children, AnonymousText(box, text.String()))
+			text.Reset()
 		}
-		if n := len(children); n > 0 {
-			if t, ok := children[n-1].(*TextBox); ok {
-				t.Text += text
-				return
-			}
-		}
-		children = append(children, AnonymousText(box, text))
 	}
 	doc := el.Document()
 	for n := el.Node().FirstChild; n != nil; n = n.NextSibling {
 		switch n.Type {
 		case nethtml.TextNode:
-			addText(n.Data)
+			text.WriteString(n.Data)
 		case nethtml.ElementNode:
 			child := doc.Element(n)
 			if child == nil {
 				continue
 			}
-			children = append(children, b.childBoxes(child, state)...)
+			if list := b.childBoxes(child, state); len(list) > 0 {
+				flushText()
+				children = append(children, list...)
+			}
 		}
 	}
+	flushText()
 
 	children = append(children, b.beforeAfterToBox(el, "after", state)...)
 	state.popScope()
@@ -444,7 +455,7 @@ func (b *Builder) handleElement(el *html.Element, box Parent) []Box {
 		}
 	case html.KindColgroup:
 		if group, ok := box.(*TableColumnGroupBox); ok && !el.HasChildElement("col") {
-			span := group.Span()
+			span := b.spanBudget().take(group.Span(), group.Style)
 			columns := make([]Box, span)
 			for i := range columns {
 				columns[i] = AnonymousFrom(KindTableColumn, group, nil)
@@ -454,7 +465,10 @@ func (b *Builder) handleElement(el *html.Element, box Parent) []Box {
 	case html.KindCol:
 		// A column with span is repeated (CSS 2.1 §17.2).
 		if col, ok := box.(*TableColumnBox); ok && col.Span() > 1 {
-			columns := make([]Box, col.Span())
+			// Columns have no children (CSS 2.1 §17.2.1 rule 1.1): the
+			// copies would share them.
+			col.Children = nil
+			columns := make([]Box, b.spanBudget().take(col.Span(), col.Style))
 			for i := range columns {
 				columns[i] = col.Copy()
 			}
@@ -469,6 +483,17 @@ func (b *Builder) handleElement(el *html.Element, box Parent) []Box {
 		return []Box{makeReplacedBox(el, box, img)}
 	}
 	return []Box{box}
+}
+
+func (b *Builder) treeBudget() *treeBudget {
+	if b.budget == nil {
+		b.budget = newTreeBudget()
+	}
+	return b.budget
+}
+
+func (b *Builder) spanBudget() *spanBudget {
+	return &b.treeBudget().spans
 }
 
 // incrementLast increments the innermost instance of a counter in scope.
