@@ -102,8 +102,9 @@ func (l *Line) extents() (y, height int) {
 
 func (r *Run) extents() (y, height int) {
 	// Every glyph, empty ones included, spans the ascent and descent of
-	// the font.
-	if len(r.Glyphs) == 0 {
+	// the font. A tab has a glyph even when no font is available, and
+	// then no extent.
+	if len(r.Glyphs) == 0 || r.Face == nil {
 		return 0, 0
 	}
 	m := r.Face.Metrics(r.Size)
