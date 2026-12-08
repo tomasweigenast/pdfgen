@@ -182,8 +182,8 @@ func metadataOf(m *html.Metadata) Metadata {
 // to draw the pages and embed their fonts and images, which use state that
 // the document and its fonts keep, and run in parallel while they assemble
 // and compress their files. Separate documents can be rendered and written
-// concurrently, as long as they share no FontConfiguration with a rendering
-// running at the same time.
+// concurrently; the renderings and writings that share a FontConfiguration
+// take turns to use it.
 func (d *Document) WritePDF(w io.Writer, opts Options) error {
 	if d == nil || d.doc == nil {
 		return errNoDocument

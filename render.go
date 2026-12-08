@@ -34,8 +34,12 @@ func (h *HTML) Render(opts Options) (*Document, error) {
 	if fontConfig.config == nil {
 		return nil, errors.New("render: font configuration without fonts: make it with NewFontConfiguration")
 	}
-	// A font configuration is never used by two renderings at once, so it
-	// can report to the logger of the current one.
+	// The faces of a font configuration cache what they find and measure, so
+	// the renderings sharing one take turns, as do the writings of the
+	// documents laid out with it. While it is held, the configuration reports
+	// to the logger of the current rendering.
+	fontConfig.config.Lock()
+	defer fontConfig.config.Unlock()
 	fontConfig.config.SetLogger(opts.Logger)
 	// Forget the logger once the rendering ends, so a reused configuration
 	// does not report to it.
