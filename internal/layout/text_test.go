@@ -1241,6 +1241,29 @@ func TestFirstLineTextTransform(t *testing.T) {
 	}
 }
 
+func TestFirstLineOnlyOnFirstFragment(t *testing.T) {
+	noLogs(t)
+	pages := paginate(t, `
+      <style>
+        @page { size: 10px 10px }
+        p { font-family: testfont; font-size: 2px; line-height: 1 }
+        p::first-line { font-weight: bold }
+      </style>
+      <p>aa bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp</p>
+    `)
+	if len(pages) != 2 {
+		t.Fatalf("got %d pages, want 2", len(pages))
+	}
+	for i, want := range []string{"p::first-line", "p"} {
+		_, body := pageBody(t, pages[i])
+		paragraph := boxes.ChildrenOf(body)[0]
+		line := boxes.ChildrenOf(paragraph)[0]
+		if got := kids(t, line, 1)[0].Base().ElementTag; got != want {
+			t.Errorf("page %d first line box = %q, want %q", i+1, got, want)
+		}
+	}
+}
+
 func TestFirstLineNested(t *testing.T) {
 	d := renderPage(t, `
       <style>

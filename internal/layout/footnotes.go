@@ -43,6 +43,20 @@ func (ctx *Context) reportFootnote(footnote boxes.Box) {
 	ctx.updateFootnoteArea()
 }
 
+// linesFootnotes returns, in tree order, the footnotes called from the lines
+// that are among the given footnotes.
+func linesFootnotes(lines []boxes.Box, among []boxes.Box) []boxes.Box {
+	var footnotes []boxes.Box
+	for _, line := range lines {
+		for descendant := range boxes.Descendants(line, false) {
+			if footnote := descendant.Base().Footnote; footnote != nil && slices.Contains(among, footnote) {
+				footnotes = append(footnotes, footnote)
+			}
+		}
+	}
+	return footnotes
+}
+
 // updateFootnoteArea lays out the footnotes of the current page, makes
 // their area as high as they need and moves the bottom of the page above
 // it. It reports whether the last footnote overflows the area. Without a
