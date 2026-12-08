@@ -296,20 +296,68 @@ func (r *Raster) Prepare(logger *slog.Logger, dpiRatio float64) error {
 	if r.store == nil || r.isJPEG {
 		return nil
 	}
-	pm, err := r.load()
+	if _, _, ok := r.prepared(dpiRatio); ok {
+		return nil
+	}
+	// The samples, decompressed and then filtered, of the images prepared
+	// at the same time share one budget.
+	budget := preparing
+	taken := budget.acquire(2 * int64(r.width) * int64(r.height) * int64(r.components+btoi(r.hasAlpha)))
+	defer budget.release(taken)
+	_, _, _, err := r.encode(logger, dpiRatio)
+	return err
+}
+
+// prepared returns the data that Prepare stored for the image written at
+// full size and for its soft mask, nil when it is opaque. ok is false when
+// it has not been prepared.
+func (r *Raster) prepared(dpiRatio float64) (data, mask []byte, ok bool) {
+	if r.store == nil || r.isJPEG || dpiRatio < 1 {
+		return nil, nil, false
+	}
+	data, err := r.store.Get(storeKey(r.id, "stream", r.opts.DPI))
 	if err != nil {
-		return err
+		return nil, nil, false
+	}
+	if r.hasAlpha {
+		if mask, err = r.store.Get(storeKey(r.id, "streamalpha", r.opts.DPI)); err != nil {
+			return nil, nil, false
+		}
+	}
+	return data, mask, true
+}
+
+// encode returns the pixmap written for dpiRatio, with the data of its
+// XObject and of its soft mask, nil when it is opaque. The data that Prepare
+// stored is used as it is, without decompressing the samples again.
+func (r *Raster) encode(logger *slog.Logger, dpiRatio float64) (pm pixmap, data, mask []byte, err error) {
+	if data, mask, ok := r.prepared(dpiRatio); ok {
+		return r.pixmap, data, mask, nil
+	}
+	if pm, err = r.load(); err != nil {
+		return pm, nil, nil, err
 	}
 	if dpiRatio < 1 {
 		pm = r.reduced(logger, pm, dpiRatio)
 	}
-	if _, err := r.samplesStream(pm, dpiRatio); err != nil {
-		return err
+	if pm.jpeg != nil {
+		data = pm.jpeg
+	} else if data, err = r.samplesStream(pm, dpiRatio); err != nil {
+		return pm, nil, nil, err
 	}
 	if pm.alpha != nil {
-		_, err = r.alphaStream(pm, dpiRatio)
+		if mask, err = r.alphaStream(pm, dpiRatio); err != nil {
+			return pm, nil, nil, err
+		}
 	}
-	return err
+	return pm, data, mask, nil
+}
+
+func btoi(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 // stream returns the encoded data of slot, computed by encode the first
@@ -596,12 +644,9 @@ func (r *Raster) Draw(s *stream.Stream, w, h float64, rendering string) {
 
 // Embed writes the image XObject, with its soft mask.
 func (r *Raster) Embed(logger *slog.Logger, pdf *writer.PDF, interpolate bool, dpiRatio float64) (writer.Ref, error) {
-	pm, err := r.load()
+	pm, data, maskData, err := r.encode(logger, dpiRatio)
 	if err != nil {
 		return writer.Ref{}, err
-	}
-	if dpiRatio < 1 {
-		pm = r.reduced(logger, pm, dpiRatio)
 	}
 
 	ref := pdf.Reserve()
@@ -614,7 +659,6 @@ func (r *Raster) Embed(logger *slog.Logger, pdf *writer.PDF, interpolate bool, d
 		"BitsPerComponent", 8,
 		"Interpolate", interpolate,
 	)
-	var data []byte
 	if pm.jpeg != nil {
 		if pm.invert {
 			dict.Set("Decode", writer.Array{
@@ -623,7 +667,6 @@ func (r *Raster) Embed(logger *slog.Logger, pdf *writer.PDF, interpolate bool, d
 			})
 		}
 		dict.Set("Filter", writer.Name("DCTDecode"))
-		data = pm.jpeg
 	} else {
 		dict.Set("Filter", writer.Name("FlateDecode"))
 		parms := writer.NewDict("Predictor", 15, "Columns", pm.width)
@@ -631,12 +674,9 @@ func (r *Raster) Embed(logger *slog.Logger, pdf *writer.PDF, interpolate bool, d
 			parms.Set("Colors", writer.Int(pm.components))
 		}
 		dict.Set("DecodeParms", parms)
-		if data, err = r.samplesStream(pm, dpiRatio); err != nil {
-			return writer.Ref{}, err
-		}
 	}
 
-	if pm.alpha != nil {
+	if maskData != nil {
 		mask := writer.NewDict(
 			"Filter", writer.Name("FlateDecode"),
 			"Type", writer.Name("XObject"),
@@ -648,10 +688,6 @@ func (r *Raster) Embed(logger *slog.Logger, pdf *writer.PDF, interpolate bool, d
 			"BitsPerComponent", 8,
 			"Interpolate", interpolate,
 		)
-		maskData, err := r.alphaStream(pm, dpiRatio)
-		if err != nil {
-			return writer.Ref{}, err
-		}
 		dict.Set("SMask", pdf.Add(rawStream(mask, maskData)))
 	}
 	if err := pdf.Set(ref, rawStream(dict, data)); err != nil {

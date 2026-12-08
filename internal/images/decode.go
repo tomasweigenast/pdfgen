@@ -3,6 +3,7 @@ package images
 import (
 	"fmt"
 	"image/color"
+	"sync"
 )
 
 // maxDecodeBytes bounds the memory that decoding one image may take: the
@@ -74,4 +75,47 @@ func jpegModel(n int) color.Model {
 		return color.CMYKModel
 	}
 	return color.YCbCrModel
+}
+
+// preparing is the memory budget of the images prepared at the same time:
+// each one holds its samples decompressed and then filtered. An image
+// larger than the whole budget is prepared alone.
+var preparing = newBudget(maxDecodeBytes)
+
+// budget is a number of bytes that goroutines take and give back, waiting
+// until enough of them are free.
+type budget struct {
+	mu   sync.Mutex
+	cond sync.Cond
+	free int64
+	// peak is the most that was ever taken at once.
+	peak, size int64
+}
+
+func newBudget(size int64) *budget {
+	b := &budget{free: size, size: size}
+	b.cond.L = &b.mu
+	return b
+}
+
+// acquire takes n bytes, or the whole budget when n is larger, waiting
+// until they are free, and returns how many it took.
+func (b *budget) acquire(n int64) int64 {
+	n = min(n, b.size)
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for b.free < n {
+		b.cond.Wait()
+	}
+	b.free -= n
+	b.peak = max(b.peak, b.size-b.free)
+	return n
+}
+
+// release gives back n bytes taken by acquire.
+func (b *budget) release(n int64) {
+	b.mu.Lock()
+	b.free += n
+	b.mu.Unlock()
+	b.cond.Broadcast()
 }
