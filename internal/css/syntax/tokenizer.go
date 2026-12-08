@@ -5,6 +5,15 @@ import (
 	"strings"
 )
 
+// MaxNestingDepth is the deepest nesting of blocks and functions kept by
+// ParseComponentValueList. CSS Syntax 3 sets no limit, but every consumer of
+// component values (serializer, selector and value parsers) recurses once
+// per level, and a few megabytes of "(" would otherwise overflow the
+// goroutine stack, which is a fatal error. Real stylesheets nest a few
+// levels; 1000 also matches the default recursion limit that bounds
+// recursive CSS consumers in other implementations.
+const MaxNestingDepth = 1000
+
 // ParseComponentValueList tokenizes css into a list of component values
 // (CSS Syntax 3 §5.4.7, §4). When skipComments is true no Comment nodes are
 // produced, at any depth.
@@ -22,7 +31,15 @@ func ParseComponentValueList(css string, skipComments bool) []Node {
 		end  rune
 	}
 	var stack []frame
+	tooDeep := false
 	push := func(n Node, list *[]Node, end rune) {
+		if len(stack) >= MaxNestingDepth {
+			// Treated like the end of the input: open blocks are closed.
+			line, column := n.Pos()
+			*cur = append(*cur, NewParseError(line, column, "too-deep", "Blocks nested too deeply"))
+			tooDeep = true
+			return
+		}
 		*cur = append(*cur, n)
 		stack = append(stack, frame{cur, endChar})
 		endChar = end
@@ -34,7 +51,7 @@ func ParseComponentValueList(css string, skipComments bool) []Node {
 	line := 1
 	lastNewline := -1
 
-	for pos < length {
+	for pos < length && !tooDeep {
 		// Newlines consumed by the previous token.
 		for i := tokenStart; i < pos; i++ {
 			if src[i] == '\n' {
