@@ -109,7 +109,7 @@ func PreprocessDeclarations(logger *slog.Logger, baseURL string, declarations []
 // nested rules are included with their own selectors (CSS Nesting 1). An
 // error is returned if a selector cannot be compiled.
 func PreprocessRuleDeclarations(logger *slog.Logger, baseURL string, declarations, prelude []syntax.Node) ([]Declaration, error) {
-	return preprocess(logger, baseURL, declarations, prelude, len(prelude), 1, true)
+	return preprocess(logger, baseURL, declarations, prelude, tokenWeight(prelude), 1, true)
 }
 
 // maxNestedSelectorWeight bounds the number of tokens a nested rule's
@@ -220,7 +220,7 @@ func nestedPrelude(rule *syntax.QualifiedRule, parent []syntax.Node, parentWeigh
 					add(2 + parentWeight)
 				} else {
 					prelude = append(prelude, t)
-					add(1)
+					add(tokenWeight([]syntax.Node{t}))
 				}
 			}
 		} else {
@@ -228,7 +228,7 @@ func nestedPrelude(rule *syntax.QualifiedRule, parent []syntax.Node, parentWeigh
 			prelude = append(prelude, isToken...)
 			prelude = append(prelude, syntax.NewWhitespaceToken(1, 1, " "))
 			prelude = append(prelude, group...)
-			add(3 + parentWeight + len(group))
+			add(3 + parentWeight + tokenWeight(group))
 		}
 		prelude = append(prelude, syntax.NewLiteralToken(1, 1, ","))
 		add(1)
@@ -313,4 +313,24 @@ func preprocessDeclaration(logger *slog.Logger, baseURL string, declaration *syn
 		out[i] = Declaration{Selectors: selectors, Name: p.name, Value: p.value, Important: declaration.Important}
 	}
 	return out
+}
+
+// tokenWeight counts tokens, including the ones inside functions and
+// blocks, so that a long :is() weighs as much as its contents.
+func tokenWeight(nodes []syntax.Node) int {
+	n := 0
+	for _, node := range nodes {
+		n++
+		switch b := node.(type) {
+		case *syntax.FunctionBlock:
+			n += tokenWeight(b.Arguments)
+		case *syntax.ParenthesesBlock:
+			n += tokenWeight(b.Content)
+		case *syntax.SquareBracketsBlock:
+			n += tokenWeight(b.Content)
+		case *syntax.CurlyBracketsBlock:
+			n += tokenWeight(b.Content)
+		}
+	}
+	return n
 }

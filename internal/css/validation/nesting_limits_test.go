@@ -20,16 +20,19 @@ func TestNestedSelectorsBounded(t *testing.T) {
 	for _, tc := range []struct {
 		prelude string
 		depth   int
+		parent  string
 	}{
 		// Each level references its parent once per selector of the list.
-		{"a,b,c,d", 10},
-		{"& &,& &", 10},
+		{"a,b,c,d", 10, "p"},
+		{"& &,& &", 10, "p"},
 		// A long chain makes each level compile all of its ancestors.
-		{"b", 6000},
+		{"b", 6000, "p"},
+		// A parent reference costs as much as everything inside its :is().
+		{strings.Repeat("& ", 1000), 1, ":is(" + strings.Repeat("a b c,", 4000) + "x)"},
 	} {
 		start := time.Now()
 		capture := logging.StartCapture()
-		out, err := PreprocessRuleDeclarations(nil, "", nested(tc.prelude, tc.depth), syntax.ParseComponentValueList("p", false))
+		out, err := PreprocessRuleDeclarations(nil, "", nested(tc.prelude, tc.depth), syntax.ParseComponentValueList(tc.parent, false))
 		capture.Close()
 		if err != nil {
 			t.Fatalf("%q×%d: %v", tc.prelude, tc.depth, err)
