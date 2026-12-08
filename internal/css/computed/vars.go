@@ -45,9 +45,10 @@ func (s *Style) resolveVar(token syntax.Node, depth int, budget *varBudget) ([]s
 		} else {
 			rebuilt = syntax.NewParenthesesBlock(line, column, substituted)
 		}
-		if resolved, ok := s.resolveVar(rebuilt, depth+1, budget); ok && len(resolved) > 0 {
-			return resolved, true
-		}
+		// The values substituted are already resolved, so rebuilt is not
+		// resolved again: when a reference is left, because it is deeper
+		// than maxVarDepth, doing so would visit every level twice, which
+		// takes 2^maxVarDepth steps.
 		return []syntax.Node{rebuilt}, true
 	}
 

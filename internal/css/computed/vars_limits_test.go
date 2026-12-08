@@ -5,6 +5,7 @@ import (
 	"github.com/tomasweigenast/pdfgen/internal/css/props"
 	"strings"
 	"testing"
+	"time"
 )
 
 // exponentialVars declares levels custom properties where each repeats the
@@ -39,5 +40,21 @@ func TestVarExpansionOfAPropertyIsBounded(t *testing.T) {
 	s := family(t, exponentialVars(6)+"margin-top: var(--v6)")[0]
 	if got := s.MarginTop(); got != props.Px(0) {
 		t.Errorf("margin-top = %#v, want the initial value", got)
+	}
+}
+
+func TestDeeplyNestedVarIsResolvedInLinearTime(t *testing.T) {
+	for _, depth := range []int{30, 70, 200} {
+		css := "--x: 1px; width: " + strings.Repeat("calc(", depth) + "var(--x)" + strings.Repeat(")", depth)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			family(t, css)[0].Width()
+		}()
+		select {
+		case <-done:
+		case <-time.After(10 * time.Second):
+			t.Fatalf("depth %d: still resolving after 10s", depth)
+		}
 	}
 }
