@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"fmt"
 	"math"
+	"runtime"
+	"runtime/metrics"
 	"strings"
 	"testing"
 	"time"
@@ -31,6 +33,12 @@ var flowFuzzRules = [...]string{
 // flowFuzzTimeout bounds the layout of one generated document, which takes
 // milliseconds: a layout that stops making progress is a failure.
 const flowFuzzTimeout = 60 * time.Second
+
+// flowFuzzMaxHeap bounds how much the heap of a fuzz worker grows while it
+// lays out a document of at most 16 KiB: going over it is an amplification,
+// reported with the document instead of the process being killed from
+// outside.
+const flowFuzzMaxHeap = 768 << 20
 
 // FuzzFlowLayout lays out generated documents of blocks, inline content,
 // leaders and replaced elements, and checks that the layout ends, that the
@@ -66,13 +74,28 @@ func FuzzFlowLayout(f *testing.F) {
 		// a line box of its own, which the check of what boxes contain
 		// does not expect.
 		sanity := !strings.Contains(extra.String(), "::first-line")
+		// What earlier documents left is collected first, so that the
+		// growth of the heap is that of this document.
+		runtime.GC()
+		base := liveHeap()
 		done := make(chan []*boxes.PageBox, 1)
 		go func() { done <- renderFlow(t, doc, sanity) }()
 		var pages []*boxes.PageBox
-		select {
-		case pages = <-done:
-		case <-time.After(flowFuzzTimeout):
-			t.Fatalf("layout takes more than %v:\n%s", flowFuzzTimeout, doc)
+		timeout := time.After(flowFuzzTimeout)
+		tick := time.NewTicker(20 * time.Millisecond)
+		defer tick.Stop()
+	wait:
+		for {
+			select {
+			case pages = <-done:
+				break wait
+			case <-timeout:
+				t.Fatalf("layout takes more than %v:\n%s", flowFuzzTimeout, doc)
+			case <-tick.C:
+				if heap := liveHeap(); heap > base+flowFuzzMaxHeap {
+					t.Fatalf("layout grows the heap by %d MiB:\n%s", (heap-base)>>20, doc)
+				}
+			}
 		}
 		for _, page := range pages {
 			if err := checkFiniteGeometry(page); err != nil {
@@ -80,6 +103,13 @@ func FuzzFlowLayout(f *testing.F) {
 			}
 		}
 	})
+}
+
+// liveHeap returns the bytes of heap held by live and not yet swept objects.
+func liveHeap() uint64 {
+	sample := []metrics.Sample{{Name: "/memory/classes/heap/objects:bytes"}}
+	metrics.Read(sample)
+	return sample[0].Value.Uint64()
 }
 
 // renderFlow lays out a document with the test user agent stylesheet and,
