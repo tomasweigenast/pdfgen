@@ -33,39 +33,47 @@ type tableWidths struct {
 	columnCells [][]*boxes.TableCellBox
 }
 
-// tableGridOf returns the cells of a table by row, with the grid of the
-// table: a cell is in the row and the column where it starts. Slots covered
-// by spanning cells are nil.
-func tableGridOf(t *boxes.TableBox) (grid [][]*boxes.TableCellBox, width int) {
-	height := 0
+// maxTableColumns is the widest grid a table has. HTML limits one colspan to
+// 1000 columns (HTML Standard §4.9.11), but a row of such cells would still
+// make a grid tens of thousands of columns wide, and every per-column slice
+// of the widths would grow with it. Cells that start beyond the last column are
+// ignored, and cells that reach beyond it are cut, as for any row that has
+// more columns than the table.
+const maxTableColumns = 1000
+
+// placedCell is a cell with the column where it starts.
+type placedCell struct {
+	cell *boxes.TableCellBox
+	x    int
+}
+
+// tableGridOf returns the cells of a table by row, each with the column where
+// it starts and in order of column, with the width and the height of the grid
+// of the table. Only the cells are held, not the slots that they cover, so
+// the cost is that of the cells and not of rows times columns. The grid has at
+// most maxTableColumns columns, and the cells that reach beyond them lose the
+// columns they span there.
+func tableGridOf(t *boxes.TableBox) (rows [][]placedCell, width, height int) {
 	row := 0
 	for _, group := range t.Children {
 		for _, rowBox := range boxes.ChildrenOf(group) {
+			var placed []placedCell
 			for _, child := range boxes.ChildrenOf(rowBox) {
 				if cell, ok := child.(*boxes.TableCellBox); ok {
+					if cell.GridX >= maxTableColumns {
+						continue
+					}
+					cell.ColSpan = min(cell.ColSpan, maxTableColumns-cell.GridX)
 					width = max(width, cell.GridX+cell.ColSpan)
 					height = max(height, row+cell.RowSpan)
+					placed = append(placed, placedCell{cell, cell.GridX})
 				}
 			}
+			rows = append(rows, placed)
 			row++
 		}
 	}
-	grid = make([][]*boxes.TableCellBox, height)
-	for y := range grid {
-		grid[y] = make([]*boxes.TableCellBox, width)
-	}
-	row = 0
-	for _, group := range t.Children {
-		for _, rowBox := range boxes.ChildrenOf(group) {
-			for _, child := range boxes.ChildrenOf(rowBox) {
-				if cell, ok := child.(*boxes.TableCellBox); ok {
-					grid[row][cell.GridX] = cell
-				}
-			}
-			row++
-		}
-	}
-	return grid, width
+	return rows, width, height
 }
 
 // percentageContribution returns the percentage that a cell, a column or a
@@ -192,8 +200,7 @@ func tableWidthsOf(ctx *Context, wrapper boxes.Box) tableWidths {
 // the distribution of spacing (css-tables-3 §3 and §4, dbaron's intrinsic table
 // algorithm).
 func computeTableWidths(ctx *Context, wrapper boxes.Box, table *boxes.TableBox) tableWidths {
-	grid, gridWidth := tableGridOf(table)
-	gridHeight := len(grid)
+	rows, gridWidth, gridHeight := tableGridOf(table)
 
 	spacing := 0.0
 	separated := table.Style.BorderCollapse() == "separate"
@@ -226,9 +233,9 @@ func computeTableWidths(ctx *Context, wrapper boxes.Box, table *boxes.TableBox) 
 
 	// columnCells holds the cells of each column, from top to bottom.
 	columnCells := make([][]*boxes.TableCellBox, gridWidth)
-	for x := range gridWidth {
-		for y := range gridHeight {
-			columnCells[x] = append(columnCells[x], grid[y][x])
+	for _, row := range rows {
+		for _, placed := range row {
+			columnCells[placed.x] = append(columnCells[placed.x], placed.cell)
 		}
 	}
 
@@ -279,7 +286,7 @@ func computeTableWidths(ctx *Context, wrapper boxes.Box, table *boxes.TableBox) 
 	// Intermediate percentages for the cells that span several columns: a
 	// column that has no percentage of its own takes the contribution of the
 	// spanning cells that start in it.
-	originOf := spanOrigins(grid)
+	spans := spanningCellsBySize(rows, gridWidth)
 	spanSizes := make([]int, 0, len(spanCounts))
 	for span := range spanCounts {
 		spanSizes = append(spanSizes, span)
@@ -287,22 +294,13 @@ func computeTableWidths(ctx *Context, wrapper boxes.Box, table *boxes.TableBox) 
 	slices.Sort(spanSizes)
 	for _, span := range spanSizes {
 		contributions := make([]float64, gridWidth)
-		for i := range gridWidth {
-			if percentages[i] != 0 {
-				contributions[i] = percentages[i]
-				continue
-			}
-			for y, row := range grid {
-				origin := originOf[y][i]
-				if origin < 0 {
-					continue
+		copy(contributions, percentages)
+		for _, spanning := range spans[span] {
+			share := newSpanPercentageShare(spanning.cell, percentages, maximums)
+			for i := spanning.from; i < spanning.to; i++ {
+				if percentages[i] == 0 {
+					contributions[i] = firstMax(contributions[i], share.of(i, maximums))
 				}
-				cell := row[origin]
-				if cell.ColSpan-1 != span {
-					continue
-				}
-				contributions[i] = firstMax(contributions[i],
-					spanPercentageContribution(cell, origin, i, percentages, maximums))
 			}
 		}
 		percentages = contributions
@@ -431,49 +429,65 @@ func emptyTableWidths(ctx *Context, wrapper boxes.Box, table *boxes.TableBox) ta
 	return tableWidths{min: width, max: width, outerMin: outer, outerMax: outer}
 }
 
-// spanOrigins returns, for each slot of the grid, the column where the cell
-// that covers it starts, or -1 when no cell covers it.
-func spanOrigins(grid [][]*boxes.TableCellBox) [][]int {
-	origins := make([][]int, len(grid))
-	for y, row := range grid {
-		origins[y] = make([]int, len(row))
-		origin := -1
-		for x, cell := range row {
-			if cell != nil {
-				origin = x
-			}
-			origins[y][x] = origin
-		}
-	}
-	return origins
+// spanningCell is a cell that spans several columns, with the columns that
+// give it their percentage: from the one where it starts to the one before
+// where the next cell of its row starts, or to the end of the grid.
+type spanningCell struct {
+	cell     *boxes.TableCellBox
+	from, to int
 }
 
-// spanPercentageContribution returns the percentage that a cell spanning
-// several columns gives to column x, out of the percentage of the columns it
-// spans that have none of their own. The share of column x is its
-// max-content width over the max-content widths of those columns.
-func spanPercentageContribution(cell *boxes.TableCellBox, origin, x int, percentages, maximums []float64) float64 {
-	from, to := origin, origin+cell.ColSpan
+// spanningCellsBySize returns the cells that span several columns, by the
+// number of columns they span less one, and from top to bottom within each.
+func spanningCellsBySize(rows [][]placedCell, width int) map[int][]spanningCell {
+	bySize := map[int][]spanningCell{}
+	for _, row := range rows {
+		for i, placed := range row {
+			if placed.cell.ColSpan <= 1 {
+				continue
+			}
+			to := width
+			if i+1 < len(row) {
+				to = row[i+1].x
+			}
+			bySize[placed.cell.ColSpan-1] = append(bySize[placed.cell.ColSpan-1], spanningCell{placed.cell, placed.x, to})
+		}
+	}
+	return bySize
+}
+
+// spanPercentageShare is the percentage that a cell spanning several columns
+// gives to the columns that have none of their own: what its percentage has
+// over the percentages of the columns it spans, shared out in proportion to
+// their max-content widths, or equally when those are all zero.
+type spanPercentageShare struct {
+	diff, othersSum, equal float64
+}
+
+func newSpanPercentageShare(cell *boxes.TableCellBox, percentages, maximums []float64) spanPercentageShare {
+	from, to := cell.GridX, cell.GridX+cell.ColSpan
 	var baseline float64
 	for _, p := range percentages[from:to] {
 		baseline += p
 	}
-	diff := max(0, percentageContribution(cell)-baseline)
-	var others []float64
-	var othersSum float64
+	share := spanPercentageShare{diff: max(0, percentageContribution(cell)-baseline)}
+	others := 0
 	for j := from; j < to; j++ {
 		if percentages[j] == 0 {
-			others = append(others, maximums[j])
-			othersSum += maximums[j]
+			others++
+			share.othersSum += maximums[j]
 		}
 	}
-	var ratio float64
-	if othersSum == 0 {
-		ratio = 1 / float64(max(len(others), 1))
-	} else {
-		ratio = maximums[x] / othersSum
+	share.equal = 1 / float64(max(others, 1))
+	return share
+}
+
+// of returns the percentage that the cell gives to column x.
+func (s spanPercentageShare) of(x int, maximums []float64) float64 {
+	if s.othersSum == 0 {
+		return s.diff * s.equal
 	}
-	return diff * ratio
+	return s.diff * (maximums[x] / s.othersSum)
 }
 
 // distributeExcessWidth gives the excess width to the columns in [from, to),
@@ -584,7 +598,7 @@ func autoTableLayout(ctx *Context, wrapper boxes.Box, cb containingBlock) bool {
 		table.Width = units.F(widths.min)
 	}
 
-	gridWidth := len(widths.columnCells)
+	gridWidth := len(widths.columnMin)
 	if gridWidth == 0 {
 		table.ColumnWidths = nil
 		return true
