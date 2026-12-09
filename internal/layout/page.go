@@ -172,6 +172,7 @@ func makePage(ctx *Context, root boxes.Box, pageType cascade.PageType, resume Re
 	ctx.CreateBFC(nil, nil)
 	ctx.CurrentPage = pageNumber
 	ctx.CurrentPageFootnotes = nil
+	ctx.footnoteAreaLayouts = 0
 	ctx.FootnoteArea = footnoteArea
 
 	reported := ctx.ReportedFootnotes

@@ -33,6 +33,11 @@ type Context struct {
 	// flexGridWork is the work of the outermost flex or grid container being
 	// laid out, nil outside one.
 	flexGridWork *flexGridCount
+	// footnoteAreaLayouts is the number of times the footnote area of the
+	// current page was laid out, see maxFootnoteAreaLayouts, and
+	// footnoteWorkWarned is set once the warning about the limit is given.
+	footnoteAreaLayouts int
+	footnoteWorkWarned  bool
 	// footnoteLimitWarned is set once the warning about maxPageFootnotes is
 	// given, so that it is given once per document.
 	footnoteLimitWarned bool

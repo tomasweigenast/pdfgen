@@ -624,7 +624,7 @@ func (ctx *Context) reportColumnFootnotes(height float64) {
 	}
 	// The last footnote is moved first: restore their order.
 	if reported >= 2 {
-		slices.Reverse(ctx.ReportedFootnotes[len(ctx.ReportedFootnotes)-reported:])
+		slices.Reverse(ctx.ReportedFootnotes[max(0, len(ctx.ReportedFootnotes)-reported):])
 	}
 }
 

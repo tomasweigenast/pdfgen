@@ -27,6 +27,16 @@ const maxFootnoteNesting = 16
 // do not fit do.
 const maxPageFootnotes = 32
 
+// maxFootnoteAreaLayouts is the number of times the footnote area of a page is
+// laid out. A footnote in columns balances its columns in several passes, a
+// footnote that calls another one lays the area out again from inside the
+// layout of the area, and both multiply: two footnotes in columns, one
+// calling the other, laid the area out more than 60 000 times in five
+// seconds and went through 4 GB. A page of ordinary footnotes needs a few
+// layouts for each of them, so 256 are enough for dozens of them. Once the limit is reached the area keeps what its
+// last layout gave.
+const maxFootnoteAreaLayouts = 256
+
 // layoutFootnote places a footnote in the footnote area of the current page
 // and reports whether the area overflows.
 func (ctx *Context) layoutFootnote(footnote boxes.Box) bool {
@@ -101,9 +111,17 @@ func linesFootnotes(lines []boxes.Box, among []boxes.Box) []boxes.Box {
 // footnote area there is nothing to update.
 func (ctx *Context) updateFootnoteArea() bool {
 	area := ctx.FootnoteArea
-	if area == nil {
+	if area == nil || ctx.footnoteNesting >= maxFootnoteNesting {
 		return false
 	}
+	if ctx.footnoteAreaLayouts >= maxFootnoteAreaLayouts {
+		if !ctx.footnoteWorkWarned {
+			ctx.footnoteWorkWarned = true
+			logging.Warnf(ctx.logger(), "Too much work to lay out the footnotes of a page: the footnote area is left as it is")
+		}
+		return false
+	}
+	ctx.footnoteAreaLayouts++
 	if !area.Height.Auto && !ctx.InColumn {
 		ctx.PageBottom += area.MarginHeight()
 	}

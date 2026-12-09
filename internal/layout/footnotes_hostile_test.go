@@ -3,6 +3,7 @@ package layout
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/tomasweigenast/pdfgen/internal/testutil"
 )
@@ -83,5 +84,21 @@ func TestFootnotesPerPageAreBounded(t *testing.T) {
 	}
 	if !warned {
 		t.Errorf("no warning about moving footnotes in %q", logs.Warnings())
+	}
+}
+
+// A footnote in columns that calls a footnote in columns lays the area out
+// again for each balancing pass of each level, and the area holds the
+// footnote that is being laid out: the number of layouts multiplied by the
+// passes at every level, and 130 bytes went through 4 GB.
+func TestFootnotesInColumnsInFootnotesTerminate(t *testing.T) {
+	testutil.CaptureLogs(t)
+	source := `
+      <style>@page { size: 200px 150px; margin: 10px } body { font-family: testfont; font-size: 8px }</style>
+      <div style="float: footnote; columns: 2"><div style="float: footnote; columns: 2">text text text</div></div>x`
+	// The layout may give up with an error, but it has to end quickly.
+	_, err := paginateWithin(t, 8*time.Second, source)
+	if err != nil && !strings.Contains(err.Error(), "does not progress") {
+		t.Fatal(err)
 	}
 }
