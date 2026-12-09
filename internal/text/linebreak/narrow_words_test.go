@@ -60,9 +60,9 @@ func TestShortRestsAreLaidOutWhole(t *testing.T) {
 	ctx := newTestContext(t)
 	style := testStyle()
 	style.Hyphens = "manual"
-	text := "wordwordab wordxababwordaax  abwordabx ab x   xab­x     "
+	text := "wordwordab wordxababwordaax  abwordabx ab x   xab\u00adx     "
 	r := SplitFirstLine(ctx, text, style, width(12), 0, true, false)
-	if want := strings.Index(text, "­") + len("­"); r.Length != want {
+	if want := strings.Index(text, "\u00ad") + len("\u00ad"); r.Length != want {
 		t.Errorf("first line of %d bytes, want %d", r.Length, want)
 	}
 }
