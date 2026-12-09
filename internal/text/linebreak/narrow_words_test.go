@@ -66,3 +66,22 @@ func TestShortRestsAreLaidOutWhole(t *testing.T) {
 		t.Errorf("first line of %d bytes, want %d", r.Length, want)
 	}
 }
+
+// Text without spaces that can break between its characters, such as
+// ideographs, laid out the whole rest of the paragraph for each line in a
+// box narrower than four times the font size, which made 18 kB in a narrow
+// column take a minute.
+func TestNarrowLinesOfIdeographsAreLinear(t *testing.T) {
+	ctx := newTestContext(t)
+	const chars = 8000
+	text := strings.Repeat("漢", chars)
+	for _, w := range []float64{16, 20, 31} {
+		lines, allocated := splitAll(t, ctx, text, testStyle(), w)
+		if lines < chars/2 {
+			t.Errorf("width %v: %d lines for %d characters", w, lines, chars)
+		}
+		if limit := uint64(chars) * 64 << 10; allocated > limit {
+			t.Errorf("width %v: %d MB allocated, want at most %d MB", w, allocated>>20, limit>>20)
+		}
+	}
+}

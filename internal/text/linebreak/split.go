@@ -203,6 +203,13 @@ func splitFirstLine(ctx *Context, text string, style *Style, maxWidth *float64, 
 				// with a draft, lengthened below while it overflows.
 				shortText = text[:byteOffset(text, wordBreakDraft)]
 				wordDraft = true
+			} else if utf8.RuneCountInString(text) > wordBreakDraft {
+				// No space, but the text may still break between its
+				// characters, as ideographs do: a draft is lengthened
+				// below until it shows the end of the line and the break
+				// after it, instead of laying out the whole rest of the
+				// paragraph for each of its lines.
+				shortText = text[:byteOffset(text, wordBreakDraft)]
 			}
 		} else {
 			shortText = text[:byteOffset(text, int(*maxWidth/fontSize*ratio))]
