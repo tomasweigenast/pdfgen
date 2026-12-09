@@ -360,7 +360,14 @@ type inlineSplit struct {
 	// children can no longer move to the next line: a break opportunity
 	// follows them. waiting children are not followed by one yet.
 	children, waiting []inlineChild
-	floats            floatWidths
+	// searched is the number of waiting children that breakWaiting found no
+	// place to cut in. Whether a child can be cut does not depend on the
+	// children that follow it, so a later search starts after them: without
+	// it a line with no break opportunity searched all its children again
+	// each time one more did not fit, and took time as the square of their
+	// number.
+	searched int
+	floats   floatWidths
 }
 
 // splitInlineBox fits as much of a line or inline box as possible between
@@ -464,7 +471,7 @@ func splitInlineBox(ctx *Context, box boxes.Parent, containing boxes.Box, o inli
 		canBreak := s.canBreakBefore(child, lastLetter, result.FirstLetter)
 		if canBreak {
 			s.children = append(s.children, s.waiting...)
-			s.waiting = nil
+			s.waiting, s.searched = nil, 0
 		}
 
 		if firstLetter.Kind == absentBoundary {
@@ -617,7 +624,7 @@ func (s *inlineSplit) breakBeforeInlineBlock(child boxes.Box, childSkip ResumeAt
 	}
 	if s.canBreakBefore(child, lastLetter, atomicBoundary) {
 		s.children = append(s.children, s.waiting...)
-		s.waiting = nil
+		s.waiting, s.searched = nil, 0
 	}
 	return s.breakWaiting()
 }
@@ -725,10 +732,10 @@ func (s *inlineSplit) outOfFlow(index int, child boxes.Box) {
 // before the last child that cannot move. It returns where the next line
 // resumes, nil when there is no better place than overflowing.
 func (s *inlineSplit) breakWaiting() ResumeAt {
-	remaining := slices.Clone(s.waiting)
-	for len(remaining) != 0 {
-		last := remaining[len(remaining)-1]
-		remaining = remaining[:len(remaining)-1]
+	searched := min(s.searched, len(s.waiting))
+	s.searched = len(s.waiting)
+	for i := len(s.waiting) - 1; i >= searched; i-- {
+		last := s.waiting[i]
 		child := last.box
 		if !child.IsInNormalFlow() || !canBreakInside(child) {
 			continue
@@ -757,7 +764,7 @@ func (s *inlineSplit) breakWaiting() ResumeAt {
 			continue
 		}
 
-		s.children = append(s.children, remaining...)
+		s.children = append(s.children, s.waiting[:i]...)
 		if cut != nil {
 			s.children = append(s.children, inlineChild{last.index, cut, last.original})
 		}

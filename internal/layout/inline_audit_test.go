@@ -87,3 +87,20 @@ func TestDeeplyNestedInlineBlocksMeasureTheirContentOnce(t *testing.T) {
 			span { display: inline-block }
 		</style>`+strings.Repeat("<span>"+text, depth)+strings.Repeat("</span>", depth))
 }
+
+// A line with no break opportunity that overflows looks for a place to cut
+// each time one more child does not fit, and looked at all the children that
+// had already been found not to break again: 20 000 boxes in one word took
+// minutes.
+func TestUnbreakableLineWithManyBoxesIsLinear(t *testing.T) {
+	noLogs(t)
+	source := `
+      <style>
+        @page { size: 100px 1000px; margin: 0 }
+        body { margin: 0; font-family: testfont; font-size: 2px; line-height: 2px }
+      </style>
+      <p>` + strings.Repeat("a<b>n</b>", 20000) + `</p>`
+	if _, err := paginateWithin(t, 8*time.Second, source); err != nil {
+		t.Fatal(err)
+	}
+}
