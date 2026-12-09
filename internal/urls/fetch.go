@@ -421,23 +421,24 @@ func (b *idleBody) Close() error {
 	return err
 }
 
-// maxDecodedBody bounds the decompressed size of a gzip-coded response. It
-// is a variable only so that tests can lower it.
+// maxDecodedBody bounds the size of an HTTP response body once its content
+// coding is undone. It is a variable only so that tests can lower it.
 // Deflate inflates up to about 1000 times, so without it a body of a few
-// megabytes expands to gigabytes in memory. 256 MiB is far above any
-// stylesheet, image or attachment a page uses.
+// megabytes expands to gigabytes in memory, and a server can stream a body
+// that never ends to a consumer that reads it whole. 256 MiB is far above
+// any stylesheet, image or attachment a page uses.
 var maxDecodedBody int64 = 256 << 20
 
-var errBodyTooLarge = errors.New("decompressed response body is too large")
+var errBodyTooLarge = errors.New("response body is too large")
 
-// decodeBody undoes a gzip content coding. Any other coding is left as is. The
-// decoder starts reading on first use, so an empty body is not an error until
-// it is read.
+// decodeBody undoes a gzip content coding and bounds the size of the result
+// by maxDecodedBody. Any other coding is left as is. The decoder starts
+// reading on first use, so an empty body is not an error until it is read.
 func decodeBody(body io.ReadCloser, coding string) io.ReadCloser {
 	if coding == "gzip" {
 		return &decodedBody{src: body, open: func(r io.Reader) (io.Reader, error) { return gzip.NewReader(r) }}
 	}
-	return body
+	return &decodedBody{src: body, open: func(r io.Reader) (io.Reader, error) { return r, nil }}
 }
 
 type decodedBody struct {

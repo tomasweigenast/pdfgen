@@ -119,6 +119,35 @@ func TestFetchHTTPGzipBombIsBounded(t *testing.T) {
 	}
 }
 
+// A response that never ends: a body without a content coding is cut at the
+// same limit as a decoded one, so that a server cannot fill memory with a
+// stream that every consumer reads to the end.
+func TestFetchHTTPEndlessBodyIsBounded(t *testing.T) {
+	defer func(n int64) { maxDecodedBody = n }(maxDecodedBody)
+	maxDecodedBody = 4 << 20
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		chunk := make([]byte, 64<<10)
+		for range 1 << 10 {
+			if _, err := w.Write(chunk); err != nil {
+				return
+			}
+		}
+	}))
+	defer srv.Close()
+	resp, err := NewDefaultFetcher().Fetch(context.Background(), srv.URL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	n, err := io.Copy(io.Discard, resp.Body)
+	if !errors.Is(err, errBodyTooLarge) {
+		t.Fatalf("read %d bytes, err = %v; want errBodyTooLarge", n, err)
+	}
+	if n > maxDecodedBody {
+		t.Fatalf("read %d bytes, more than the limit", n)
+	}
+}
+
 // Redirects never leave HTTP: a server cannot point the fetcher at a local
 // file or a data: URL.
 func TestFetchHTTPRedirectToOtherSchemeFails(t *testing.T) {
