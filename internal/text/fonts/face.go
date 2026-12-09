@@ -75,11 +75,24 @@ func NewFace(data []byte, index int) (*Face, error) {
 			return nil, fmt.Errorf("parsing font: %w", err)
 		}
 	}
-	gt, err := font.NewFont(ld)
+	gt, err := parseFont(ld)
 	if err != nil {
 		return nil, fmt.Errorf("loading font: %w", err)
 	}
 	return newFace(raw, index, ld, gt), nil
+}
+
+// parseFont parses the tables of a font. The parser sizes and indexes its
+// slices with counts read from the font, and counts that contradict each
+// other (more long metrics in hhea than glyphs in maxp, for one) make it
+// panic: such a font is reported as malformed instead.
+func parseFont(ld *opentype.Loader) (ft *font.Font, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			ft, err = nil, fmt.Errorf("malformed font tables: %v", r)
+		}
+	}()
+	return font.NewFont(ld)
 }
 
 func newFace(raw []byte, index int, ld *opentype.Loader, gt *font.Font) *Face {
