@@ -510,7 +510,14 @@ func fetchFile(url string) (*Response, error) {
 	header.Set("Content-Type", mimeType)
 	header.Set("Content-Length", fmt.Sprint(info.Size()))
 	header.Set("Last-Modified", info.ModTime().UTC().Format(http.TimeFormat))
-	return &Response{URL: url, Status: http.StatusOK, Header: header, MIMEType: mimeType, Body: file}, nil
+	var body io.ReadCloser = file
+	if !info.Mode().IsRegular() {
+		// A device or a pipe (file:///dev/zero) has no end: bound it like a
+		// response body. Regular files keep the *os.File, which consumers
+		// use to read unchanged files again.
+		body = &decodedBody{src: file, open: func(r io.Reader) (io.Reader, error) { return r, nil }}
+	}
+	return &Response{URL: url, Status: http.StatusOK, Header: header, MIMEType: mimeType, Body: body}, nil
 }
 
 // isUNCPath reports whether a Windows path names a network share or a

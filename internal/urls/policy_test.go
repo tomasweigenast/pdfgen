@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -145,6 +146,25 @@ func TestFetchHTTPEndlessBodyIsBounded(t *testing.T) {
 	}
 	if n > maxDecodedBody {
 		t.Fatalf("read %d bytes, more than the limit", n)
+	}
+}
+
+// A file URL that names a device without end, such as /dev/zero, is cut at
+// the body limit instead of filling memory.
+func TestFetchFileDeviceIsBounded(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no /dev/zero")
+	}
+	defer func(n int64) { maxDecodedBody = n }(maxDecodedBody)
+	maxDecodedBody = 4 << 20
+	resp, err := NewDefaultFetcher().Fetch(context.Background(), "file:///dev/zero", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	n, err := io.Copy(io.Discard, resp.Body)
+	if !errors.Is(err, errBodyTooLarge) || n > maxDecodedBody {
+		t.Fatalf("read %d bytes, err = %v; want errBodyTooLarge within the limit", n, err)
 	}
 }
 
