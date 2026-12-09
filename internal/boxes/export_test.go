@@ -5,6 +5,7 @@ const (
 	MaxSpan           = maxSpan
 	MaxRowSpan        = maxRowSpan
 	MaxSpannedColumns = maxSpannedColumns
+	MaxGeneratedText  = maxGeneratedText
 )
 
 // RunningElementCopy returns the copy of a running element that a page

@@ -48,10 +48,15 @@ type textAdder struct {
 	boxes   []Box
 	text    strings.Builder
 	hasText bool
+	// budget bounds the text added, when not nil.
+	budget *treeBudget
 }
 
 func (a *textAdder) add(text string) {
 	a.hasText = true
+	if a.budget != nil {
+		text = a.budget.takeGeneratedText(text, a.parent.Base().Style)
+	}
 	a.text.WriteString(text)
 }
 
@@ -77,6 +82,9 @@ func (b *Builder) computeContentList(items []props.ContentItem, c contentList) (
 	missingCounters := map[string]bool{}
 	missingTargetCounters := map[string]map[string]bool{}
 	inPageContext := c.pageCtx != nil && c.page != nil
+	if !inPageContext {
+		out.budget = b.treeBudget()
+	}
 	// Missing counters are only collected while the tree is built; margin
 	// boxes have no use for target counters.
 	collectMissing := b.Targets.Collecting && !inPageContext
