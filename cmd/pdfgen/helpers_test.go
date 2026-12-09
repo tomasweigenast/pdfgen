@@ -13,7 +13,7 @@ import (
 // and the given standard input.
 func runIn(t *testing.T, dir string, env []string, stdin string, args ...string) result {
 	t.Helper()
-	cmd := exec.Command(binary, args...)
+	cmd := exec.Command(binary(t), args...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), env...)
 	cmd.Stdin = strings.NewReader(stdin)
@@ -24,7 +24,7 @@ func runIn(t *testing.T, dir string, env []string, stdin string, args ...string)
 	if exitErr, ok := err.(*exec.ExitError); ok {
 		res.exit = exitErr.ExitCode()
 	} else if err != nil {
-		t.Fatalf("run %s: %v", binary, err)
+		t.Fatalf("run %s: %v", binary(t), err)
 	}
 	return res
 }

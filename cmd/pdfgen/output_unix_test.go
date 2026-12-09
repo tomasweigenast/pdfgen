@@ -83,7 +83,7 @@ func TestClosedStandardOutputEndsTheCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.Close() // nobody reads: every write gets EPIPE
-	cmd := exec.Command(binary, "-", "-")
+	cmd := exec.Command(binary(t), "-", "-")
 	cmd.Stdin = strings.NewReader(page)
 	cmd.Stdout = w
 	var stderr bytes.Buffer

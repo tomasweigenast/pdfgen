@@ -49,7 +49,7 @@ func TestInterruptRemovesTheCacheFiles(t *testing.T) {
 			cache := filepath.Join(dir, "cache")
 			out := filepath.Join(dir, "out.pdf")
 
-			cmd := exec.Command(binary, "-c", cache, in, out)
+			cmd := exec.Command(binary(t), "-c", cache, in, out)
 			if err := cmd.Start(); err != nil {
 				t.Fatal(err)
 			}
