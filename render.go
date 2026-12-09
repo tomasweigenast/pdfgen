@@ -123,6 +123,7 @@ func (h *HTML) Render(opts Options) (*Document, error) {
 	// The pages draw the text of their SVG images with the @font-face fonts
 	// of the configuration, which it keeps while any of them can be drawn.
 	for _, page := range pdfDoc.Pages {
+		page.Fetcher = h.fetcher
 		runtime.AddCleanup(page, func(release func()) { release() }, fontConfig.config.Hold())
 	}
 	doc := newDocument(pdfDoc)

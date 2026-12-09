@@ -225,7 +225,11 @@ func paintDocument(file *writer.PDF, doc *Document, scale float64, compress bool
 			dict.Set("Annots", annots)
 		}
 		ref := file.AddPage(dict)
-		anchors.AddAnnotations(file, dict, resolved[i].Links, m, linkedFiles, opts.Fetcher, compress)
+		linkFetcher := opts.Fetcher
+		if page.Fetcher != nil {
+			linkFetcher = page.Fetcher
+		}
+		anchors.AddAnnotations(file, dict, resolved[i].Links, m, linkedFiles, linkFetcher, compress)
 		anchors.AddForms(file, dict, ref, contents, page.Forms, m, resourcesRef, s, widgets)
 		page.Paint(s, scale)
 		if err := file.Set(contents, s.Object()); err != nil {

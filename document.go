@@ -80,11 +80,11 @@ func newDocument(doc *pdf.Document) *Document {
 // A page appears as many times as it is listed. Nil pages, and pages that
 // were not obtained from the Pages of a document, are ignored.
 //
-// The copy writes with the fetcher and the logger of d, whichever document
-// the pages come from: the files that the pages link to as attachments are
-// opened with that fetcher, so a document that combines pages of documents
-// with different fetchers must not be given a more permissive one than the
-// strictest of them.
+// The copy writes with the fetcher and the logger of d for the files named
+// by its options, but the files that a page links to as attachments are
+// opened with the fetcher of the document that rendered the page. If the same
+// URL is linked from pages of different documents it is opened once, by the
+// first page that names it.
 func (d *Document) Copy(pages []*Page) *Document {
 	if d == nil {
 		d = &Document{}
