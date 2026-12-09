@@ -232,6 +232,9 @@ func paintDocument(file *writer.PDF, doc *Document, scale float64, compress bool
 		anchors.AddAnnotations(file, dict, resolved[i].Links, m, linkedFiles, linkFetcher, compress)
 		anchors.AddForms(file, dict, ref, contents, page.Forms, m, resourcesRef, s, widgets)
 		page.Paint(s, scale)
+		if err := res.Fatal(); err != nil {
+			return err
+		}
 		if err := file.Set(contents, s.Object()); err != nil {
 			return err
 		}

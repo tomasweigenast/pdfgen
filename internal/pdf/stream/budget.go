@@ -19,6 +19,9 @@ const MaxDrawnNodes = 1 << 22
 type drawBudget struct {
 	nodes  int
 	warned bool
+	// fatal is the first error that stops the document, such as a failed
+	// fetch of a fetcher that asks for them to stop the rendering.
+	fatal error
 }
 
 func (s *Stream) drawBudget() *drawBudget {
@@ -56,6 +59,19 @@ func (s *Stream) ChargeNodes(n int) bool {
 	b.nodes += n
 	return true
 }
+
+// SetFatal records an error found while drawing, which an image cannot
+// return because it is drawn on a stream, so that writing the document fails
+// with it. Only the first one is kept.
+func (s *Stream) SetFatal(err error) {
+	if b := s.drawBudget(); b.fatal == nil {
+		b.fatal = err
+	}
+}
+
+// Fatal returns the error recorded by SetFatal on the streams of the
+// document, or nil.
+func (r *Resources) Fatal() error { return r.drawBudget().fatal }
 
 // NodesLeft reports whether the budget of drawn nodes of the document is
 // not exhausted yet, so that a vector image is worth preparing.

@@ -1,6 +1,9 @@
 package svg
 
-import "github.com/tomasweigenast/pdfgen/internal/images"
+import (
+	"github.com/tomasweigenast/pdfgen/internal/images"
+	"github.com/tomasweigenast/pdfgen/internal/urls"
+)
 
 func init() {
 	tags["image"] = drawImage
@@ -22,6 +25,11 @@ func drawImage(s *SVG, node *Node, fontSize float64) {
 	}
 	image, err := s.env.GetImage(url, "image/*", images.OrientationFromImage)
 	if err != nil {
+		if urls.IsFatal(err) {
+			// The fetcher asks for the rendering to stop: drawing is what
+			// leaves the document without a way to return the error.
+			s.stream.SetFatal(err)
+		}
 		fail("%v", err)
 	}
 	if image == nil {
