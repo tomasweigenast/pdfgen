@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"runtime"
 	"slices"
 
 	"github.com/tomasweigenast/pdfgen/internal/boxes"
@@ -47,6 +48,9 @@ func (h *HTML) Render(opts Options) (*Document, error) {
 	// Forget the logger once the rendering ends, so a reused configuration
 	// does not report to it.
 	defer fontConfig.config.SetLogger(nil)
+	// A configuration shared by the renderings of many documents would keep
+	// the fonts and measures of each of them.
+	fontConfig.config.Trim()
 	env := &cascade.Environment{
 		MediaType:    h.mediaType,
 		Fetcher:      h.fetcher,
@@ -116,6 +120,11 @@ func (h *HTML) Render(opts Options) (*Document, error) {
 	}
 	pdfDoc := pdf.NewDocument(pages, h.doc.Metadata(opts.Logger))
 	pdfDoc.ColorProfiles = env.ColorProfiles
+	// The pages draw the text of their SVG images with the @font-face fonts
+	// of the configuration, which it keeps while any of them can be drawn.
+	for _, page := range pdfDoc.Pages {
+		runtime.AddCleanup(page, func(release func()) { release() }, fontConfig.config.Hold())
+	}
 	doc := newDocument(pdfDoc)
 	doc.fetcher = h.fetcher
 	doc.logger = opts.Logger

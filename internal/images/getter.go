@@ -31,7 +31,15 @@ type cacheKey struct {
 	// that draw their text with the same font configuration: drawing them
 	// changes their state, and they are drawn with that configuration
 	// locked.
-	fonts *fonts.FontConfiguration
+	fonts svgFonts
+}
+
+// svgFonts is the font configuration of an SVG image, with the generation
+// of its @font-face fonts (see fonts.FontConfiguration.Generation): an image
+// may have registered fonts that a later generation forgot.
+type svgFonts struct {
+	config     *fonts.FontConfiguration
+	generation uint64
 }
 
 // variant is the part of Options that changes how an image is stored.
@@ -55,7 +63,7 @@ type Cache struct {
 	// often make a configuration of their own, and the images kept for the
 	// configurations of earlier renderings, with these configurations, would
 	// pile up in a cache shared by every rendering.
-	svgFonts map[cacheKey]*fonts.FontConfiguration
+	svgFonts map[cacheKey]svgFonts
 	store    Store
 }
 
@@ -64,7 +72,7 @@ func NewCache() *Cache { return NewCacheWithStore(NewMemoryStore()) }
 
 // NewCacheWithStore returns an empty cache keeping the image bytes in store.
 func NewCacheWithStore(store Store) *Cache {
-	return &Cache{images: make(map[cacheKey]Image), svgFonts: make(map[cacheKey]*fonts.FontConfiguration), store: store}
+	return &Cache{images: make(map[cacheKey]Image), svgFonts: make(map[cacheKey]svgFonts), store: store}
 }
 
 func (c *Cache) get(k cacheKey) (Image, bool) {
@@ -77,9 +85,9 @@ func (c *Cache) get(k cacheKey) (Image, bool) {
 func (c *Cache) put(k cacheKey, img Image) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if k.fonts != nil {
+	if k.fonts != (svgFonts{}) {
 		shared := k
-		shared.fonts = nil
+		shared.fonts = svgFonts{}
 		if old, ok := c.svgFonts[shared]; ok && old != k.fonts {
 			// The documents drawing the image keep it; the cache forgets
 			// it, and its font configuration.
@@ -98,14 +106,18 @@ func NewGetter(ctx context.Context, fetcher urls.Fetcher, cache *Cache, opts Opt
 	if cache == nil {
 		cache = NewCache()
 	}
+	var owner svgFonts
+	if opts.FontConfig != nil {
+		owner = svgFonts{opts.FontConfig, opts.FontConfig.Generation()}
+	}
 	var getter Getter
 	getter = func(url, forcedMIME string, orientation Orientation) (Image, error) {
-		key := cacheKey{url, orientation, opts.variant(), nil}
+		key := cacheKey{url, orientation, opts.variant(), svgFonts{}}
 		if img, ok := cache.get(key); ok {
 			return img, nil
 		}
 		svgKey := key
-		svgKey.fonts = opts.FontConfig
+		svgKey.fonts = owner
 		if img, ok := cache.get(svgKey); ok {
 			return img, nil
 		}

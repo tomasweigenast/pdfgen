@@ -60,6 +60,12 @@ type FontConfiguration struct {
 	use   sync.Mutex
 	order uint64
 
+	// held counts the documents laid out with the configuration that may
+	// still draw with it, and generation the times Trim forgot the
+	// @font-face fonts (see Hold and Generation).
+	held       atomic.Int64
+	generation uint64
+
 	// log receives the messages of the rendering or writing using the
 	// configuration; nil means logging.Logger.
 	log atomic.Pointer[slog.Logger]
