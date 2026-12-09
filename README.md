@@ -422,7 +422,8 @@ yourself:
   your own.
 
 If a document crashes pdfgen or makes it use an unreasonable amount of memory
-or time, please open an issue with the input.
+or time, please open an issue with the input. To report a way around the
+fetcher restrictions or another vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## Development
 
