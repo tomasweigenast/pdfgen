@@ -68,11 +68,17 @@ func (ctx *Context) unlayoutFootnote(footnote boxes.Box) {
 
 // reportFootnote moves a footnote of the current page to the next page.
 func (ctx *Context) reportFootnote(footnote boxes.Box) {
+	onPage := false
 	if i := slices.Index(ctx.CurrentPageFootnotes, footnote); i >= 0 {
 		ctx.CurrentPageFootnotes = slices.Delete(ctx.CurrentPageFootnotes, i, i+1)
+		onPage = true
 	}
 	ctx.ReportedFootnotes = append(ctx.ReportedFootnotes, footnote)
-	ctx.updateFootnoteArea()
+	// The area only changes with a footnote that was on the page: one that
+	// was never placed (see maxPageFootnotes) leaves it as it is.
+	if onPage {
+		ctx.updateFootnoteArea()
+	}
 }
 
 // linesFootnotes returns, in tree order, the footnotes called from the lines
