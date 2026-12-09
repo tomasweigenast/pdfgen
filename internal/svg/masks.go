@@ -12,6 +12,7 @@ func init() {
 // passes it. The mask element is changed in place: it becomes a group, and
 // its position and size are replaced by the computed ones.
 func paintMaskNode(s *SVG, node, mask *Node, fontSize float64) {
+	s.remember(mask)
 	mask.SetTag("g")
 
 	userSpace := mask.Get("maskUnits", "") == "userSpaceOnUse"

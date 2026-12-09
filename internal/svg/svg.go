@@ -1,6 +1,7 @@
 package svg
 
 import (
+	"maps"
 	"math"
 	"strings"
 
@@ -184,6 +185,39 @@ type SVG struct {
 	// restores undo the changes made to the elements of the document while
 	// a node is drawn, once the node and its children are drawn.
 	restores []func()
+
+	// rewrites undoes, once the document is drawn, the elements that the
+	// drawing turned into other ones (masks and patterns). It is shared with
+	// the documents of the patterns.
+	rewrites *rewriteLog
+}
+
+// rewriteLog remembers the original tag and attributes of the elements that
+// a drawing rewrites in place, so that drawing the same parsed document
+// again, as a cached image is, starts from the elements it was given.
+type rewriteLog struct {
+	seen map[*Node]bool
+	undo []func()
+}
+
+// remember records the state of node before it is rewritten, the first time
+// the drawing in course does so. Within one drawing the rewrites accumulate,
+// as they do for the shapes of one image that use the same pattern.
+func (s *SVG) remember(node *Node) {
+	log := s.rewrites
+	if log == nil || log.seen[node] {
+		return
+	}
+	if log.seen == nil {
+		log.seen = map[*Node]bool{}
+	}
+	log.seen[node] = true
+	tag, attrib := node.FullTag(), maps.Clone(node.Attrib)
+	log.undo = append(log.undo, func() {
+		node.SetTag(tag)
+		clear(node.Attrib)
+		maps.Copy(node.Attrib, attrib)
+	})
 }
 
 // visit counts a node drawn or measured, and stops the drawing when the
@@ -312,6 +346,14 @@ func (s *SVG) draw(st *stream.Stream, concreteWidth, concreteHeight float64, bas
 	// image would change the state of the drawing that is going on.
 	saved := *s
 	defer func() { *s = saved }()
+	if s.rewrites == nil {
+		s.rewrites = &rewriteLog{}
+		defer func(log *rewriteLog) {
+			for i := len(log.undo) - 1; i >= 0; i-- {
+				log.undo[i]()
+			}
+		}(s.rewrites)
+	}
 	s.stream = st
 	// A previous drawing stopped by an error may have left text chunks.
 	s.textChunks, s.textStream = nil, nil

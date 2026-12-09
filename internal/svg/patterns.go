@@ -18,6 +18,7 @@ func init() {
 // pattern while it is drawn, and in objectBoundingBox units its size is
 // replaced by the computed one.
 func drawPatternNode(s *SVG, node, pattern *Node, fontSize, opacity float64, stroke bool) bool {
+	s.remember(pattern)
 	pattern.SetTag("svg")
 
 	boundingBox, ok := s.calculateBoundingBox(node, fontSize, stroke)
@@ -81,7 +82,7 @@ func popAttribute(node *Node, key, def string) string {
 // the tree of the outer document, so that definitions outside the pattern
 // can be found.
 func newPatternSVG(outer *SVG, pattern *Node) *SVG {
-	p := &SVG{tree: pattern, url: outer.url, env: outer.env, useCache: map[string]*Node{}, depth: outer.depth, boxDepth: outer.boxDepth, visited: outer.visited, elements: outer.elements}
+	p := &SVG{tree: pattern, url: outer.url, env: outer.env, useCache: map[string]*Node{}, depth: outer.depth, boxDepth: outer.boxDepth, visited: outer.visited, elements: outer.elements, rewrites: outer.rewrites}
 	p.initDefs()
 	outerTree := outer.tree
 	p.beforeDrawNode = func(node *Node) {
