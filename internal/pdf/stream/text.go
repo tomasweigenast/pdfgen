@@ -34,6 +34,16 @@ func (s *Stream) ShowRun(run *linebreak.Run, text string, shift *float64) {
 	if len(run.Glyphs) == 0 || run.Size < MinFontSize {
 		return
 	}
+	if run.Face == nil {
+		// No font has the characters of the run, so all it holds is the
+		// movement of a tab: there is nothing to show.
+		for _, g := range run.Glyphs {
+			if g.Empty {
+				*shift += g.XAdvancePx()
+			}
+		}
+		return
+	}
 	font := s.AddFont(run.Face)
 	size := run.Size
 	s.SetFont(font, size)
