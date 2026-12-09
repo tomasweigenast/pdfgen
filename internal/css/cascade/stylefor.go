@@ -97,9 +97,11 @@ type StyleFor struct {
 	cascadedOrder []styleKey
 	styles        map[styleKey]*computed.Style
 
-	pageCascaded map[pageKey]computed.Cascaded
-	pageOrder    []pageKey
-	pageStyles   map[pageKey]*computed.Style
+	pageStyles map[pageKey]*computed.Style
+	// pageTypeStyles keeps the styles of the page types by the @page
+	// selectors that match them (see pageMatches), so that the pages that
+	// match the same selectors share their styles.
+	pageTypeStyles map[string]map[string]*computed.Style
 }
 
 // ComputeAll finds the stylesheets of a document and computes the styles of
@@ -162,13 +164,13 @@ func apply(style computed.Cascaded, d validation.Declaration, w computed.Weight)
 func NewStyleFor(doc *html.Document, sheets []SheetEntry, presentationalHints bool, ctx *computed.Context, collector *targets.Collector) *StyleFor {
 	logging.Progressf("Step 3 - Applying CSS")
 	sf := &StyleFor{
-		ctx:          ctx,
-		doc:          doc,
-		sheets:       sheets,
-		cascaded:     map[styleKey]computed.Cascaded{},
-		styles:       map[styleKey]*computed.Style{},
-		pageCascaded: map[pageKey]computed.Cascaded{},
-		pageStyles:   map[pageKey]*computed.Style{},
+		ctx:            ctx,
+		doc:            doc,
+		sheets:         sheets,
+		cascaded:       map[styleKey]computed.Cascaded{},
+		styles:         map[styleKey]*computed.Style{},
+		pageStyles:     map[pageKey]*computed.Style{},
+		pageTypeStyles: map[string]map[string]*computed.Style{},
 	}
 
 	unlayered := math.Inf(1)
@@ -459,48 +461,69 @@ func containsKeyword(display props.Display, k props.Keyword) bool {
 	return false
 }
 
-// AddPageDeclarations cascades the declarations of the @page rules that
-// match a page type, for the page and its margin boxes.
-func (sf *StyleFor) AddPageDeclarations(page PageType) {
-	pk := page.key()
-	for _, entry := range sf.sheets {
-		for _, rule := range entry.Sheet.PageRules() {
-			for _, sel := range rule.Selectors {
-				if !sel.Matches(page) {
-					continue
-				}
-				specificity := sel.Specificity
-				if entry.Specificity != nil {
-					specificity = *entry.Specificity
-				}
-				k := pageKey{pk, rule.MarginBox}
-				style, ok := sf.pageCascaded[k]
-				if !ok {
-					style = computed.Cascaded{}
-					sf.pageCascaded[k] = style
-					sf.pageOrder = append(sf.pageOrder, k)
-				}
-				for _, d := range rule.Declarations {
-					apply(style, d, computed.Weight{Precedence: precedence(entry.Origin, d.Important), Layer: math.Inf(1), Specificity: specificity})
+// pageMatch is a selector of an @page rule that matches a page type: the
+// indexes of its stylesheet, of the rule in it and of the selector.
+type pageMatch struct{ sheet, rule, selector int }
+
+// pageMatches returns the selectors of the @page rules that match a page
+// type, and a key that two page types matching the same ones share.
+func (sf *StyleFor) pageMatches(page PageType) (matches []pageMatch, key string) {
+	var b strings.Builder
+	for i, entry := range sf.sheets {
+		for j, rule := range entry.Sheet.PageRules() {
+			for k, sel := range rule.Selectors {
+				if sel.Matches(page) {
+					matches = append(matches, pageMatch{i, j, k})
+					fmt.Fprintf(&b, "%d.%d.%d;", i, j, k)
 				}
 			}
 		}
 	}
+	return matches, b.String()
 }
 
 // SetPageTypeComputedStyles computes the styles of a page type and of its
-// margin boxes. Pages inherit from the root element, and margin boxes from
-// their page.
+// margin boxes from the declarations of the @page rules that match it.
+// Pages inherit from the root element, and margin boxes from their page.
+// The page types that the same selectors match share their styles: each
+// page has its own type, and a few thousand pages would otherwise keep
+// gigabytes of identical styles.
 func (sf *StyleFor) SetPageTypeComputedStyles(page PageType) {
-	sf.AddPageDeclarations(page)
 	pk := page.key()
-	root := sf.styles[styleKey{sf.doc.Root, ""}]
-	pageStyle := computed.NewStyle(sf.ctx, root, root, sf.pageCascaded[pageKey{pk, ""}], "", sf.doc.BaseURL)
-	sf.pageStyles[pageKey{pk, ""}] = pageStyle
-	for _, k := range sf.pageOrder {
-		if k.page == pk && k.pseudo != "" {
-			sf.pageStyles[k] = computed.NewStyle(sf.ctx, pageStyle, root, sf.pageCascaded[k], k.pseudo, sf.doc.BaseURL)
+	matches, key := sf.pageMatches(page)
+	styles, ok := sf.pageTypeStyles[key]
+	if !ok {
+		cascaded := map[string]computed.Cascaded{"": {}}
+		var order []string
+		for _, m := range matches {
+			entry := sf.sheets[m.sheet]
+			rule := entry.Sheet.PageRules()[m.rule]
+			specificity := rule.Selectors[m.selector].Specificity
+			if entry.Specificity != nil {
+				specificity = *entry.Specificity
+			}
+			style, ok := cascaded[rule.MarginBox]
+			if !ok {
+				style = computed.Cascaded{}
+				cascaded[rule.MarginBox] = style
+				order = append(order, rule.MarginBox)
+			}
+			for _, d := range rule.Declarations {
+				apply(style, d, computed.Weight{Precedence: precedence(entry.Origin, d.Important), Layer: math.Inf(1), Specificity: specificity})
+			}
 		}
+		root := sf.styles[styleKey{sf.doc.Root, ""}]
+		pageStyle := computed.NewStyle(sf.ctx, root, root, cascaded[""], "", sf.doc.BaseURL)
+		styles = map[string]*computed.Style{"": pageStyle}
+		for _, pseudo := range order {
+			if pseudo != "" {
+				styles[pseudo] = computed.NewStyle(sf.ctx, pageStyle, root, cascaded[pseudo], pseudo, sf.doc.BaseURL)
+			}
+		}
+		sf.pageTypeStyles[key] = styles
+	}
+	for pseudo, style := range styles {
+		sf.pageStyles[pageKey{pk, pseudo}] = style
 	}
 }
 
