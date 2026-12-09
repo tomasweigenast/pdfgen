@@ -31,8 +31,11 @@ type Context struct {
 	// CurrentPageFootnotes are the footnotes laid out on the current page.
 	CurrentPageFootnotes []boxes.Box
 	// flexGridWork is the work of the outermost flex or grid container being
-	// laid out, nil outside one.
-	flexGridWork *flexGridCount
+	// laid out, nil outside one, and flexGridBaseUsed the part of
+	// flexGridWorkBase that the outermost containers of the current pass of
+	// the layout used.
+	flexGridWork     *flexGridCount
+	flexGridBaseUsed int
 	// footnoteAreaLayouts is the number of times the footnote area of the
 	// current page was laid out, see maxFootnoteAreaLayouts, and
 	// footnoteWorkWarned is set once the warning about the limit is given.

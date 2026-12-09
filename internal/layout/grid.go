@@ -1305,9 +1305,12 @@ func gridLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) Bloc
 		ctx.fail(gridBoxError(box))
 		return BlockResult{}
 	}
-	withinLimit, endCount := chargeFlexGrid(ctx, box)
+	mode, endCount := chargeFlexGrid(ctx, box)
 	defer endCount()
-	tooDeep := !withinLimit
+	if block, ok := asBlock(box); ok && mode == asBlockOrEmpty {
+		return blockBoxLayout(ctx, block, containing, opts)
+	}
+	tooDeep := mode != asFlexGrid
 	// A grid container establishes a grid formatting context: like flex
 	// items, grid items are each their own formatting context, and floats
 	// inside them never reach the container (CSS Grid 1 §3).

@@ -42,40 +42,57 @@ type flexLine struct {
 	lowerBaseline float64
 }
 
-// flexGridWorkBase and flexGridWorkPerItem set the work that one outermost flex
-// or grid container may cause: the base plus a share for each container and
-// item inside it. A container layout costs one unit for itself and one for each
-// of its items, and counts every probe of the sizes of its items. Each
-// container lays its items out several times, so nested containers multiply
-// the work: the cost of a chain of containers grows with the power of its
-// depth. The limit is linear in the size of the document, so only the
-// multiplication by depth reaches it. Past the limit, containers keep their box
-// and lose their items. The base is a variable only so that tests can lower it.
-var flexGridWorkBase = 10000
+// flexGridWorkBase, flexGridWorkPerItem and flexGridLevelFactor bound the
+// work of nested flex and grid containers. Each container lays its items out
+// several times, so nested containers multiply the work: a chain of them
+// costs about flexGridLevelFactor times as much for each level, and nine
+// levels of one item each took a gigabyte. Before an outermost container is
+// laid out, the number of its levels laid out as flex and grid containers is
+// chosen so that its boxes times the factor to the power of the levels stay
+// within a share for each of its containers and items plus what is left of
+// the base, which the outermost containers of a pass of the layout share: a
+// few deeply nested containers are laid out in full, and a document that
+// repeats them does not repeat their cost. Deeper block-level containers are
+// laid out as blocks, their items one after the other, and deeper
+// inline-level ones keep their box and lose their items. The base is a
+// variable only so that tests can lower it.
+var flexGridWorkBase = 5_000_000
 
-const flexGridWorkPerItem = 16
+const (
+	flexGridWorkPerItem = 16
+	flexGridLevelFactor = 4
+)
 
 // flexGridCount is the work that the outermost flex or grid container being
 // laid out has caused and may cause. The context holds it while the container
 // is laid out.
 type flexGridCount struct {
+	// made counts a unit for each container laid out and one for each of its
+	// items, up to limit, a safety net past which containers lose their
+	// items.
 	made, limit int
-	warned      bool
+	// levels is the number of levels of containers, the outermost one
+	// included, laid out as flex and grid containers.
+	levels int
+	warned bool
 }
 
-// flexGridCost returns the number of flex and grid containers in a box plus
-// the number of their items.
-func flexGridCost(box boxes.Box) int {
-	n := 0
+// flexGridShape returns the number of flex and grid containers in a box plus
+// the number of their items, and the length of the longest chain of nested
+// containers.
+func flexGridShape(box boxes.Box) (cost, depth int) {
 	children := boxes.ChildrenOf(box)
+	for _, child := range children {
+		c, d := flexGridShape(child)
+		cost += c
+		depth = max(depth, d)
+	}
 	switch box.Kind() {
 	case boxes.KindFlex, boxes.KindInlineFlex, boxes.KindGrid, boxes.KindInlineGrid:
-		n += 1 + len(children)
+		cost += 1 + len(children)
+		depth++
 	}
-	for _, child := range children {
-		n += flexGridCost(child)
-	}
-	return n
+	return cost, depth
 }
 
 // flexGridDepth returns the number of flex and grid containers that are being
@@ -90,29 +107,75 @@ func flexGridDepth(ctx *Context) int {
 	return n
 }
 
+// flexGridMode is how a flex or grid container is laid out.
+type flexGridMode int
+
+const (
+	// asFlexGrid lays the container out as a flex or grid container.
+	asFlexGrid flexGridMode = iota
+	// asBlockOrEmpty lays a block-level container out as a block, and an
+	// inline-level one without its items.
+	asBlockOrEmpty
+	// withoutItems lays the container out without its items.
+	withoutItems
+)
+
 // chargeFlexGrid counts the layout of a flex or grid container against the
-// limit of its outermost container. It reports whether the container may keep
-// its items, and returns the function to defer for it to end the count. It
-// warns once for each outermost container that goes past the limit.
-func chargeFlexGrid(ctx *Context, box boxes.Box) (ok bool, done func()) {
-	if flexGridDepth(ctx) == 0 {
-		count := &flexGridCount{limit: flexGridWorkBase + flexGridWorkPerItem*flexGridCost(box)}
+// work of its outermost container, and tells how to lay it out. It returns
+// the function to defer for it to end the count, and warns once for each
+// outermost container whose deepest containers are not laid out as flex and
+// grid containers.
+func chargeFlexGrid(ctx *Context, box boxes.Box) (mode flexGridMode, done func()) {
+	level := flexGridDepth(ctx) + 1
+	if level == 1 {
+		cost, depth := flexGridShape(box)
+		share := flexGridWorkPerItem * cost
+		allowance := share + max(0, flexGridWorkBase-ctx.flexGridBaseUsed)
+		levels, work := 1, cost*flexGridLevelFactor
+		for levels < depth && work*flexGridLevelFactor <= allowance {
+			levels++
+			work *= flexGridLevelFactor
+		}
+		count := &flexGridCount{limit: flexGridLevelFactor * allowance, levels: levels}
+		if levels < depth {
+			count.warned = true
+			logging.Warnf(box.Base().Style.Logger(), "Too many nested flex and grid containers: the deepest are laid out as blocks")
+		}
 		ctx.flexGridWork = count
-		return true, func() { ctx.flexGridWork = nil }
+		return asFlexGrid, func() {
+			ctx.flexGridBaseUsed += max(0, work-share)
+			ctx.flexGridWork = nil
+		}
 	}
 	count := ctx.flexGridWork
 	if count == nil {
-		return true, func() {}
+		return asFlexGrid, func() {}
+	}
+	if level > count.levels {
+		return asBlockOrEmpty, func() {}
 	}
 	count.made += 1 + len(boxes.ChildrenOf(box))
 	if count.made <= count.limit {
-		return true, func() {}
+		return asFlexGrid, func() {}
 	}
 	if !count.warned {
 		count.warned = true
 		logging.Warnf(box.Base().Style.Logger(), "Too many nested flex and grid containers: some have no items")
 	}
-	return false, func() {}
+	return withoutItems, func() {}
+}
+
+// asBlock returns a block box with the fields of a block-level flex or grid
+// container, laid out in its place when it is nested too deep, and false for
+// other boxes.
+func asBlock(box boxes.Box) (*boxes.BlockBox, bool) {
+	switch b := box.(type) {
+	case *boxes.FlexBox:
+		return &boxes.BlockBox{BlockContainerBox: boxes.BlockContainerBox{ParentFields: b.ParentFields}, BlockLevelBox: b.BlockLevelBox}, true
+	case *boxes.GridBox:
+		return &boxes.BlockBox{BlockContainerBox: boxes.BlockContainerBox{ParentFields: b.ParentFields}, BlockLevelBox: b.BlockLevelBox}, true
+	}
+	return nil, false
 }
 
 // flexLayout lays out a flex container and its items in fragments, as
@@ -125,9 +188,12 @@ func flexLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) Bloc
 		ctx.fail(fmt.Errorf("flex layout of a %s box", box.Kind()))
 		return BlockResult{}
 	}
-	withinLimit, endCount := chargeFlexGrid(ctx, box)
+	mode, endCount := chargeFlexGrid(ctx, box)
 	defer endCount()
-	tooDeep := !withinLimit
+	if block, ok := asBlock(box); ok && mode == asBlockOrEmpty {
+		return blockBoxLayout(ctx, block, containing, opts)
+	}
+	tooDeep := mode != asFlexGrid
 	ctx.CreateFlexBFC(box)
 	b := box.Base()
 	style := b.Style
