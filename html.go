@@ -62,6 +62,7 @@ func HTMLFromURL(url string, o ...SourceOption) (*HTML, error) {
 // WithBaseURL, relative references resolve against the name of r when it
 // has a Name method, as an opened *os.File other than the standard input
 // does; otherwise the document has no base URL and they cannot be resolved.
+// It does not close r.
 func HTMLFromReader(r io.Reader, o ...SourceOption) (*HTML, error) {
 	c := newSourceConfig(o)
 	return parseSource(urls.FromReader(r, readerName(r), c.baseURL), c)

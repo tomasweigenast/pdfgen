@@ -53,7 +53,7 @@ func CSSFromURL(url string, o ...SourceOption) (*CSS, error) {
 
 // CSSFromReader reads a stylesheet from r. Without WithBaseURL, relative
 // URLs in it resolve against the name of r when it has a Name method, as an
-// opened *os.File other than the standard input does.
+// opened *os.File other than the standard input does. It does not close r.
 func CSSFromReader(r io.Reader, o ...SourceOption) (*CSS, error) {
 	c := newSourceConfig(o)
 	return readCSS(urls.FromReader(r, readerName(r), c.baseURL), c)

@@ -76,7 +76,8 @@ func AttachmentFromURL(url string, o ...SourceOption) *Attachment {
 
 // AttachmentFromReader makes an attachment of what r holds. A reader with a
 // Name method, such as an opened *os.File, gives its name as the URL of the
-// attachment.
+// attachment. The attachment reads r when the document is written, and does
+// not close it.
 func AttachmentFromReader(r io.Reader, o ...SourceOption) *Attachment {
 	return newAttachment(newSourceConfig(o), func(_ Fetcher, baseURL string) (*urls.Source, error) {
 		return urls.FromReader(r, readerName(r), baseURL), nil
