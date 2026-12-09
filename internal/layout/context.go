@@ -30,6 +30,9 @@ type Context struct {
 	ReportedFootnotes []boxes.Box
 	// CurrentPageFootnotes are the footnotes laid out on the current page.
 	CurrentPageFootnotes []boxes.Box
+	// footnoteLimitWarned is set once the warning about maxPageFootnotes is
+	// given, so that it is given once per document.
+	footnoteLimitWarned bool
 	// RenderedNotes are the notes already laid out on previous pages.
 	RenderedNotes []boxes.Box
 	FootnoteArea  *boxes.FootnoteAreaBox

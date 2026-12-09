@@ -18,6 +18,15 @@ import (
 // deeper are left out.
 const maxFootnoteNesting = 16
 
+// maxPageFootnotes is the number of footnotes that stay on one page. Laying
+// out a footnote lays out all those of the page again, so the work for a page
+// grows as the square of their number, and footnotes that take no room never
+// fill it: 1000 footnote calls in 55 kB took 3 GB. A page that is full of
+// footnotes holds a few dozen, so the limit does not show in ordinary
+// documents. The footnotes beyond it go to the following pages, as those that
+// do not fit do.
+const maxPageFootnotes = 32
+
 // layoutFootnote places a footnote in the footnote area of the current page
 // and reports whether the area overflows.
 func (ctx *Context) layoutFootnote(footnote boxes.Box) bool {
@@ -30,6 +39,13 @@ func (ctx *Context) layoutFootnote(footnote boxes.Box) bool {
 	}
 	if i := slices.Index(ctx.Footnotes, footnote); i >= 0 {
 		ctx.Footnotes = slices.Delete(ctx.Footnotes, i, i+1)
+	}
+	if len(ctx.CurrentPageFootnotes) >= maxPageFootnotes {
+		if !ctx.footnoteLimitWarned {
+			ctx.footnoteLimitWarned = true
+			logging.Warnf(ctx.logger(), "More than %d footnotes on a page: the others move to the following pages", maxPageFootnotes)
+		}
+		return true
 	}
 	ctx.CurrentPageFootnotes = append(ctx.CurrentPageFootnotes, footnote)
 	return ctx.updateFootnoteArea()
