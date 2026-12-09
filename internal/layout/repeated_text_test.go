@@ -24,8 +24,5 @@ func TestRepeatedMarginBoxTextIsCounted(t *testing.T) {
 	if _, err := paginateWithin(t, 20*time.Second, page("x"), lowRepeatedBoxesLimit(300)); err != nil {
 		t.Fatalf("short margin text: %v", err)
 	}
-	_, err := paginateWithin(t, 20*time.Second, page(strings.Repeat("x", 1000)), lowRepeatedBoxesLimit(300))
-	if err == nil || !strings.Contains(err.Error(), "repeat more than 300 boxes") {
-		t.Fatalf("long margin text: got error %v, want the repeated boxes limit", err)
-	}
+	wantRepeatedBoxesLimit(t, page(strings.Repeat("x", 1000)), 300)
 }

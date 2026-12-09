@@ -9,6 +9,7 @@ import (
 	"github.com/tomasweigenast/pdfgen/internal/boxes"
 	"github.com/tomasweigenast/pdfgen/internal/css/targets"
 	"github.com/tomasweigenast/pdfgen/internal/html"
+	"github.com/tomasweigenast/pdfgen/internal/logging"
 )
 
 // maxLayoutLoops is the number of passes over the document that layout does
@@ -62,6 +63,8 @@ func initializePageMaker(ctx *Context, root boxes.Box) {
 // about 4 kB until the document is written, and its text about 125 bytes a
 // character, which repeatedTextBytes counts as boxes: 2^19 boxes keep them
 // near 2 GB, and a document of maxPages pages may repeat 32 boxes on each.
+// Past the limit, the following pages get neither the fixed boxes of the
+// other pages nor margin boxes, and the flow of the document is kept.
 const maxRepeatedBoxes = 1 << 19
 
 // repeatedTextBytes is the length of text counted as one more repeated box:
@@ -117,7 +120,7 @@ func layoutFixedBoxes(ctx *Context, fixed []fixedBox, containing *boxes.PageBox)
 }
 
 // countRepeatedBoxes adds the boxes of repeated content to the count of the
-// document, and fails the layout when they are too many.
+// document.
 func countRepeatedBoxes(ctx *Context, repeated []boxes.Box) {
 	for _, box := range repeated {
 		for descendant := range boxes.Descendants(box, true) {
@@ -127,13 +130,24 @@ func countRepeatedBoxes(ctx *Context, repeated []boxes.Box) {
 			}
 		}
 	}
+}
+
+// mayRepeatBoxes reports whether the pages may still repeat content, and
+// warns once when they may not.
+func mayRepeatBoxes(ctx *Context) bool {
 	limit := maxRepeatedBoxes
 	if ctx.repeatedBoxesLimit > 0 {
 		limit = ctx.repeatedBoxesLimit
 	}
-	if ctx.repeatedBoxes > limit {
-		ctx.fail(fmt.Errorf("the pages repeat more than %d boxes of fixed boxes, margin boxes and running elements", limit))
+	if ctx.repeatedBoxes <= limit {
+		return true
 	}
+	if !ctx.repeatedBoxesWarned {
+		ctx.repeatedBoxesWarned = true
+		logging.Warnf(ctx.logger(), "The pages repeat more than %d boxes of fixed boxes, margin boxes and running elements: "+
+			"the following pages do not repeat them", limit)
+	}
+	return false
 }
 
 // LayoutDocument lays out a whole document: the line breaks, the page breaks
@@ -199,10 +213,13 @@ func LayoutDocument(doc *html.Document, root boxes.Box, ctx *Context, maxLoops i
 		for end < len(fixed) && fixed[end].page == i {
 			end++
 		}
-		before := layoutFixedBoxes(ctx, fixed[:split], page)
-		after := layoutFixedBoxes(ctx, fixed[end:], page)
-		countRepeatedBoxes(ctx, before)
-		countRepeatedBoxes(ctx, after)
+		var before, after []boxes.Box
+		if mayRepeatBoxes(ctx) {
+			before = layoutFixedBoxes(ctx, fixed[:split], page)
+			after = layoutFixedBoxes(ctx, fixed[end:], page)
+			countRepeatedBoxes(ctx, before)
+			countRepeatedBoxes(ctx, after)
+		}
 		rootChildren := make([]boxes.Box, 0, len(before)+len(boxes.ChildrenOf(root))+len(after))
 		rootChildren = append(rootChildren, before...)
 		rootChildren = append(rootChildren, boxes.ChildrenOf(root)...)
@@ -219,9 +236,11 @@ func LayoutDocument(doc *html.Document, root boxes.Box, ctx *Context, maxLoops i
 				children = append(children, area)
 			}
 		}
-		marginBoxes := makeMarginBoxes(ctx, page, state)
-		countRepeatedBoxes(ctx, marginBoxes)
-		children = append(children, marginBoxes...)
+		if mayRepeatBoxes(ctx) {
+			marginBoxes := makeMarginBoxes(ctx, page, state)
+			countRepeatedBoxes(ctx, marginBoxes)
+			children = append(children, marginBoxes...)
+		}
 		page.Children = children
 		if err := layoutBackgrounds(page, ctx.GetImage); err != nil {
 			return nil, fmt.Errorf("layout: %w", err)
