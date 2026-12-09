@@ -80,7 +80,12 @@ func TestGridPlacementWorkIsBounded(t *testing.T) {
 		"sparse": ``,
 	} {
 		t.Run(name, func(t *testing.T) {
-			items := strings.Repeat(`<div style="grid-column:1;grid-row:span 3">a</div>`, 1500)
+			count := 1500
+			if layout.RaceSlowdown > 1 {
+				// The items placed take gigabytes under the race detector.
+				count = 500
+			}
+			items := strings.Repeat(`<div style="grid-column:1;grid-row:span 3">a</div>`, count)
 			renderWithin(t, 20*time.Second, `<div style="display:grid;grid-auto-rows:0;`+style+`">`+items+`</div>`)
 		})
 	}

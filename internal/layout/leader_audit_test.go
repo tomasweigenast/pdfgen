@@ -41,7 +41,10 @@ func TestLeaderInHugeLineIsTruncated(t *testing.T) {
 
 func TestLeadersShareABudgetPerPass(t *testing.T) {
 	testutil.CaptureLogs(t)
-	const limit = 1 << 18
+	limit := 1 << 18
+	if raceEnabled {
+		limit = 1 << 15
+	}
 	n := limit/maxLeaderRepetitions + 4
 	pages, err := paginateWithin(t, time.Minute, `
 		<style>

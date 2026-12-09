@@ -11,6 +11,10 @@ import (
 // item must not cost the items placed before it, or the placement budget
 // drops the last ones.
 func TestGridPlacesThousandsOfAutoPlacedItems(t *testing.T) {
+	if raceEnabled {
+		// 100 MB of layout take more than 3 GB under the race detector.
+		t.Skip("lays out thousands of grid items, too large for the race detector")
+	}
 	noLogs(t)
 	const items = 3000
 	pages := paginate(t, `<style>@page{size:200px 400px} body{margin:0;font:10px/1 testfont}</style>`+

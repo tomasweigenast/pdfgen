@@ -55,6 +55,8 @@ func paginateWithin(t *testing.T, limit time.Duration, source string, configure 
 		pages, err := LayoutDocument(doc, root, ctx, 0)
 		done <- result{pages, err}
 	}()
+	// The race detector slows the layout down several times.
+	limit *= raceSlowdown
 	timer := time.NewTimer(limit)
 	defer timer.Stop()
 	ticker := time.NewTicker(50 * time.Millisecond)
