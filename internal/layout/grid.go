@@ -25,9 +25,9 @@ const (
 	// them are cut.
 	maxGridTracks = 10000
 	// maxPlacementWork bounds the probes of the placement algorithm, each one
-	// counted with the items it compares to. Dense packing of many items into
-	// one column is cubic, and a span of a named line that never resolves
-	// would otherwise make no progress.
+	// counted with the cells and the items it compares to. Dense packing of
+	// many items into one column is cubic, and a span of a named line that
+	// never resolves would otherwise make no progress.
 	maxPlacementWork = 5_000_000
 )
 
@@ -381,17 +381,50 @@ func intersects(pos1, size1, pos2, size2 int) bool {
 type gridPlacements struct {
 	slots []*gridPlacement
 	order []int
+
+	// cells and large index the placements for overlaps, once indexed is
+	// set: the cells of the placements of at most maxIndexedCells cells, and
+	// the indexes of the larger ones.
+	cells   map[[2]int]struct{}
+	large   []int
+	indexed bool
 }
+
+// maxIndexedCells is the area of the largest placement indexed by its cells.
+// Items of a grid cover a few cells, so that looking for a free area costs
+// the cells it covers and not the items placed before it.
+const maxIndexedCells = 256
 
 func newGridPlacements(count int) *gridPlacements {
 	return &gridPlacements{slots: make([]*gridPlacement, count)}
 }
 
 func (p *gridPlacements) set(index int, placement gridPlacement) {
-	if p.slots[index] == nil {
+	if p.slots[index] != nil {
+		// The cells of the previous placement stay in the index: build it
+		// again when it is needed.
+		p.indexed = false
+	} else {
 		p.order = append(p.order, index)
 	}
 	p.slots[index] = &placement
+	if p.indexed {
+		p.add(index)
+	}
+}
+
+// add indexes the placement of a child.
+func (p *gridPlacements) add(index int) {
+	q := p.slots[index]
+	if q.width*q.height > maxIndexedCells {
+		p.large = append(p.large, index)
+		return
+	}
+	for x := q.x; x < q.x+q.width; x++ {
+		for y := q.y; y < q.y+q.height; y++ {
+			p.cells[[2]int{x, y}] = struct{}{}
+		}
+	}
 }
 
 func (p *gridPlacements) has(index int) bool { return p.slots[index] != nil }
@@ -422,17 +455,56 @@ func (p *gridPlacements) clip(x1, x2, y1, y2 int) {
 		kept = append(kept, index)
 	}
 	p.order = kept
+	p.indexed = false
 }
 
-// overlaps reports whether a rectangle overlaps a placed item.
-func (p *gridPlacements) overlaps(rect gridPlacement) bool {
-	found := false
-	p.each(func(_ int, q gridPlacement) {
-		if intersects(rect.x, rect.width, q.x, q.width) && intersects(rect.y, rect.height, q.y, q.height) {
-			found = true
+// overlaps reports whether a rectangle overlaps a placed item. It charges
+// the budget with the cells and items it compares, and reports false in ok
+// once the budget is spent.
+func (p *gridPlacements) overlaps(rect gridPlacement, budget *placementBudget) (overlap, ok bool) {
+	if rect.width <= 0 || rect.height <= 0 {
+		return false, budget.spend(1)
+	}
+	if rect.width*rect.height > maxIndexedCells {
+		if !budget.spend(len(p.order) + 1) {
+			return false, false
 		}
-	})
-	return found
+		for _, index := range p.order {
+			if q := p.slots[index]; intersectsRect(rect, *q) {
+				return true, true
+			}
+		}
+		return false, true
+	}
+	if !p.indexed {
+		p.cells = make(map[[2]int]struct{}, len(p.order))
+		p.large = p.large[:0]
+		for _, index := range p.order {
+			p.add(index)
+		}
+		p.indexed = true
+	}
+	if !budget.spend(rect.width*rect.height + len(p.large)) {
+		return false, false
+	}
+	for x := rect.x; x < rect.x+rect.width; x++ {
+		for y := rect.y; y < rect.y+rect.height; y++ {
+			if _, found := p.cells[[2]int{x, y}]; found {
+				return true, true
+			}
+		}
+	}
+	for _, index := range p.large {
+		if intersectsRect(rect, *p.slots[index]) {
+			return true, true
+		}
+	}
+	return false, true
+}
+
+// intersectsRect reports whether two placements share a cell.
+func intersectsRect(a, b gridPlacement) bool {
+	return intersects(a.x, a.width, b.x, b.width) && intersects(a.y, a.height, b.y, b.height)
 }
 
 // gridTracks is an axis of the grid: the names of its lines and the sizes of
@@ -1436,11 +1508,18 @@ place:
 			cursorFirst = implicitFirst1
 			cursorSecond = secondPl
 			for count := cursorFirst; ; count++ {
-				if !budget.spend(len(placed.order) + 1) {
+				if !budget.spend(1) {
 					break place
 				}
 				firstI, firstSize = placeAdvance(firstStart, firstEnd, count, firstTracks.lines)
-				if firstI < cursorFirst || placed.overlaps(rectOf(firstRow, firstI, secondPl, firstSize, secondSize)) {
+				if firstI < cursorFirst {
+					continue
+				}
+				overlap, ok := placed.overlaps(rectOf(firstRow, firstI, secondPl, firstSize, secondSize), &budget)
+				if !ok {
+					break place
+				}
+				if overlap {
 					continue
 				}
 				break
@@ -1457,7 +1536,7 @@ place:
 			}
 			cursorSecond = secondPl
 			for {
-				if !budget.spend(len(placed.order) + 1) {
+				if !budget.spend(1) {
 					break place
 				}
 				if firstStart.auto {
@@ -1465,7 +1544,15 @@ place:
 				} else {
 					firstI, firstSize = placeAdvance(firstStart, firstEnd, firstI, firstTracks.lines)
 				}
-				if firstI < cursorFirst || placed.overlaps(rectOf(firstRow, firstI, secondPl, firstSize, secondSize)) {
+				overlap := firstI < cursorFirst
+				if !overlap {
+					var ok bool
+					overlap, ok = placed.overlaps(rectOf(firstRow, firstI, secondPl, firstSize, secondSize), &budget)
+					if !ok {
+						break place
+					}
+				}
+				if overlap {
 					cursorFirst++
 					continue
 				}
@@ -1488,13 +1575,20 @@ place:
 			firstI = cursorFirst
 			found := false
 			for secondCursor := cursorSecond; secondCursor < implicitSecond2; secondCursor++ {
-				if !budget.spend(len(placed.order) + 1) {
+				if !budget.spend(1) {
 					break place
 				}
 				firstI, firstSize = placeAdvance(firstStart, firstEnd, firstI, firstTracks.lines)
 				second, secondLen := placeAdvance(secondStart, secondEnd, secondCursor, secondTracks.lines)
 				rect := rectOf(firstRow, firstI, second, firstSize, secondLen)
-				if placed.overlaps(rect) || second+secondLen > implicitSecond2 {
+				if second+secondLen > implicitSecond2 {
+					continue
+				}
+				overlap, ok := placed.overlaps(rect, &budget)
+				if !ok {
+					break place
+				}
+				if overlap {
 					continue
 				}
 				placed.set(j, rect)
