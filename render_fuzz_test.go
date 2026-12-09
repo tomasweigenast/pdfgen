@@ -58,6 +58,11 @@ func FuzzRender(f *testing.F) {
 	fetcher := offlineFetcher{pdfgen.NewDefaultFetcher()}
 	api.DisableConfigDir()
 	f.Fuzz(func(t *testing.T, data []byte) {
+		// Nested footnotes in columns lay out the footnote area hundreds of
+		// times: 8 s and 400 MB, which the race detector takes past 4 GB.
+		if raceEnabled && strings.Contains(t.Name(), "footnote_columns_nesting") {
+			t.Skip("too large for the race detector")
+		}
 		doc := fuzzdoc.Generate(data, fuzzdoc.Config{Features: fuzzdoc.All})
 		doc = strings.Replace(doc, "<head>", "<head>"+renderFuzzFonts, 1)
 		h, err := pdfgen.HTMLFromString(doc, pdfgen.WithBaseURL(base), pdfgen.WithFetcher(fetcher))
