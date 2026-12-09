@@ -65,13 +65,22 @@ type intrinsicKey struct {
 }
 
 // cachedIntrinsicWidth returns the content width of box computed by measure,
-// measuring it once per pass of the layout for inline-blocks. An inline-block
-// whose width is auto measures its whole content to shrink to fit, and so do
-// the inline-blocks inside it when they are laid out: without the cache,
-// nested inline-blocks measure the content of the innermost ones once per
-// level, which is quadratic in the depth.
+// measuring it once per pass of the layout for inline-blocks and floated
+// blocks. Such a box whose width is auto measures its whole content to
+// shrink to fit, and so do the ones inside it when they are laid out:
+// without the cache, nested inline-blocks or floats measure the content of
+// the innermost ones once per level, which is quadratic in the depth.
 func cachedIntrinsicWidth(ctx *Context, box boxes.Parent, minimum bool, measure func() float64) float64 {
-	if block, ok := box.(*boxes.InlineBlockBox); !ok || block.IsTableWrapper {
+	switch block := box.(type) {
+	case *boxes.InlineBlockBox:
+		if block.IsTableWrapper {
+			return measure()
+		}
+	case *boxes.BlockBox:
+		if !block.IsFloated() || block.IsTableWrapper {
+			return measure()
+		}
+	default:
 		return measure()
 	}
 	key := intrinsicKey{box, minimum}
