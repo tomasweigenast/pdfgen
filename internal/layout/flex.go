@@ -6,7 +6,6 @@ import (
 	"math"
 	"slices"
 	"strings"
-	"sync"
 
 	"github.com/tomasweigenast/pdfgen/internal/boxes"
 	"github.com/tomasweigenast/pdfgen/internal/css/computed"
@@ -56,10 +55,9 @@ var flexGridWorkBase = 10000
 
 const flexGridWorkPerItem = 16
 
-// flexGridWork holds, for each layout that is inside a flex or grid container,
-// the work that its outermost container has caused and may cause.
-var flexGridWork sync.Map // *Context -> *flexGridCount
-
+// flexGridCount is the work that the outermost flex or grid container being
+// laid out has caused and may cause. The context holds it while the container
+// is laid out.
 type flexGridCount struct {
 	made, limit int
 	warned      bool
@@ -99,14 +97,13 @@ func flexGridDepth(ctx *Context) int {
 func chargeFlexGrid(ctx *Context, box boxes.Box) (ok bool, done func()) {
 	if flexGridDepth(ctx) == 0 {
 		count := &flexGridCount{limit: flexGridWorkBase + flexGridWorkPerItem*flexGridCost(box)}
-		flexGridWork.Store(ctx, count)
-		return true, func() { flexGridWork.Delete(ctx) }
+		ctx.flexGridWork = count
+		return true, func() { ctx.flexGridWork = nil }
 	}
-	value, found := flexGridWork.Load(ctx)
-	if !found {
+	count := ctx.flexGridWork
+	if count == nil {
 		return true, func() {}
 	}
-	count := value.(*flexGridCount)
 	count.made += 1 + len(boxes.ChildrenOf(box))
 	if count.made <= count.limit {
 		return true, func() {}
