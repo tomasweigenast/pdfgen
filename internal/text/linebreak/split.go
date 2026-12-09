@@ -45,6 +45,15 @@ const (
 	wordBreakMargin = 16
 )
 
+// maxWholeText is the length in bytes of the rest of a paragraph past which
+// a draft of the first line that does not show where the line ends is made
+// twice as long, instead of laying out the whole rest. The whole rest is
+// laid out for every line, which made paragraphs whose lines hold a word or
+// two quadratic in their length: 64 kB of words in a narrow column took
+// minutes. Shorter rests keep the whole layout, whose breaks differ from
+// those of the drafts only for lines that overflow narrow boxes.
+const maxWholeText = 1024
+
 // NewLayout returns a layout of text that wraps at maxWidth px, or does not
 // wrap when maxWidth is nil. The justification spacing is added to
 // word-spacing when the layout is drawn, see Reactivate.
@@ -153,6 +162,16 @@ func sourceOffset(text string, offset int) int {
 	return len(text)
 }
 
+// longerDraft returns the next draft of the first line of text after
+// draft: the whole text when it is at most maxWholeText bytes long,
+// otherwise a draft twice as long.
+func longerDraft(text, draft string) string {
+	if len(text) <= maxWholeText {
+		return text
+	}
+	return text[:byteOffset(text, 2*utf8.RuneCountInString(draft))]
+}
+
 func splitFirstLine(ctx *Context, text string, style *Style, maxWidth *float64, justificationSpacing float64, isLineStart, minimum bool) SplitResult {
 	textWrap := style.textWrap()
 	spaceCollapse := style.spaceCollapse()
@@ -193,31 +212,43 @@ func splitFirstLine(ctx *Context, text string, style *Style, maxWidth *float64, 
 		// or fewer words, and only its last line is used.
 		layout.reuse = true
 		line, resumeIndex = layout.firstLine()
-		if resumeIndex < 0 && shortText != text {
-			// The whole draft is on the line. A word drafted because it
-			// may be broken anywhere and that overflows is broken in step 5, which
-			// needs no more of it; otherwise lay out the whole text.
-			if w, _ := LineSize(line, style); !wordDraft || w <= *maxWidth {
-				shortText = text
-				layout.SetText(text)
-				line, resumeIndex = layout.firstLine()
+		for shortText != text {
+			if resumeIndex < 0 {
+				// The whole draft is on the line. A word drafted because
+				// it may be broken anywhere and that overflows is broken
+				// in step 5, which needs no more of it; otherwise lay out
+				// more text.
+				if w, _ := LineSize(line, style); wordDraft && w > *maxWidth {
+					break
+				}
+			} else if !wordDraft || utf8.RuneCountInString(shortText[resumeIndex:]) > wordBreakMargin {
+				// Otherwise the draft of a word broke too close to its
+				// end to be the break of the whole text.
+				break
 			}
-		} else if wordDraft && resumeIndex >= 0 && shortText != text &&
-			utf8.RuneCountInString(shortText[resumeIndex:]) <= wordBreakMargin {
-			// The draft of a word broke too close to its end to be the
-			// break of the whole text.
-			shortText = text
-			layout.SetText(text)
+			shortText = longerDraft(text, shortText)
+			layout.SetText(shortText)
 			line, resumeIndex = layout.firstLine()
 		}
-		if resumeIndex >= 0 {
+		// The draft stands for the whole text when it holds the break
+		// that follows its first line, needed by step 3.
+		for resumeIndex >= 0 && shortText != text {
 			firstLineText := shortText[:resumeIndex]
-			if firstLineText != shortText {
-				attrs := attrsRange(layout.logAttrs(), utf8.RuneCountInString(firstLineText)+1, utf8.RuneCountInString(shortText))
-				if nextBreakPoint(attrs) >= 0 {
-					text = shortText
-				}
+			if firstLineText == shortText {
+				break
 			}
+			attrs := attrsRange(layout.logAttrs(), utf8.RuneCountInString(firstLineText)+1, utf8.RuneCountInString(shortText))
+			if nextBreakPoint(attrs) >= 0 {
+				text = shortText
+				break
+			}
+			if len(text) <= maxWholeText {
+				// The whole text is used by the following steps.
+				break
+			}
+			shortText = longerDraft(text, shortText)
+			layout.SetText(shortText)
+			line, resumeIndex = layout.firstLine()
 		}
 	} else {
 		layout = createLayout(ctx, text, style, originalMaxWidth, justificationSpacing)
