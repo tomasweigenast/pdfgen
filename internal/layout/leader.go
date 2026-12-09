@@ -16,10 +16,11 @@ import (
 const maxLeaderRepetitions = 1 << 14
 
 // maxLeaderCopiesPerPass caps the copies of all the leaders laid out in one
-// pass of the layout, about 300 MB of boxes. Many leaders of a few bytes
-// each would otherwise multiply maxLeaderRepetitions; a table of contents
-// of a thousand entries with a hundred dots each needs a tenth of it.
-const maxLeaderCopiesPerPass = 1 << 18
+// pass of the layout. Many leaders of a few bytes each would otherwise
+// multiply maxLeaderRepetitions. A copy costs about 1.5 KB once laid out, so
+// the cap keeps them under 2 GB, while a table of contents of 5000 entries
+// with 150 dots each still fits.
+const maxLeaderCopiesPerPass = 1 << 20
 
 // leaderSkipAhead is how many repetitions that fall behind the text after
 // the leader are skipped one by one. Beyond that, the skipped ones are
@@ -116,6 +117,10 @@ func leaderRepetitions(ctx *Context, text boxes.Box, right, lineWidth, left, ava
 	if !(count >= 1) || math.IsInf(right, 0) || math.IsNaN(right) {
 		return nil
 	}
+	copiesLimit := maxLeaderCopiesPerPass
+	if ctx.leaderCopiesLimit > 0 {
+		copiesLimit = ctx.leaderCopiesLimit
+	}
 	var repeated []boxes.Box
 	x := right
 	start := 0.0
@@ -136,7 +141,7 @@ func leaderRepetitions(ctx *Context, text boxes.Box, right, lineWidth, left, ava
 			}
 			continue
 		}
-		if len(repeated) == maxLeaderRepetitions || ctx.leaderCopies == maxLeaderCopiesPerPass {
+		if len(repeated) == maxLeaderRepetitions || ctx.leaderCopies >= copiesLimit {
 			logging.Warnf(ctx.logger(), "Leader truncated: too many repetitions")
 			break
 		}

@@ -3,6 +3,7 @@ package layout
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/tomasweigenast/pdfgen/internal/boxes"
 	"github.com/tomasweigenast/pdfgen/internal/testutil"
@@ -40,14 +41,18 @@ func TestLeaderInHugeLineIsTruncated(t *testing.T) {
 
 func TestLeadersShareABudgetPerPass(t *testing.T) {
 	testutil.CaptureLogs(t)
-	n := maxLeaderCopiesPerPass/maxLeaderRepetitions + 4
-	pages := paginate(t, `
+	const limit = 1 << 18
+	n := limit/maxLeaderRepetitions + 4
+	pages, err := paginateWithin(t, time.Minute, `
 		<style>
 			p { width: calc(333px * 1e9); font: 10px/1 testfont; margin: 0 }
 			p::after { content: leader('.') }
-		</style>`+strings.Repeat("<p></p>", n))
-	if got := leaderCopies(pages); got != maxLeaderCopiesPerPass {
-		t.Errorf("leader copies = %d, want %d", got, maxLeaderCopiesPerPass)
+		</style>`+strings.Repeat("<p></p>", n), func(ctx *Context) { ctx.leaderCopiesLimit = limit })
+	if err != nil {
+		t.Fatalf("layout: %v", err)
+	}
+	if got := leaderCopies(pages); got != limit {
+		t.Errorf("leader copies = %d, want %d", got, limit)
 	}
 }
 

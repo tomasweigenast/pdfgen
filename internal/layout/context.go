@@ -57,8 +57,9 @@ type Context struct {
 	bfcFrames       map[boxes.Box]*bfcFrame
 	brokenOutOfFlow []brokenOutOfFlow
 	// leaderCopies counts the copies of leader texts made in the current
-	// pass of the layout, to bound them (see maxLeaderCopiesPerPass).
-	leaderCopies int
+	// pass of the layout, to bound them (see maxLeaderCopiesPerPass);
+	// leaderCopiesLimit lowers that limit in tests.
+	leaderCopies, leaderCopiesLimit int
 	// intrinsicWidths keeps the content widths of inline-blocks measured in
 	// the current pass of the layout (see cachedIntrinsicWidth).
 	intrinsicWidths map[intrinsicKey]float64
