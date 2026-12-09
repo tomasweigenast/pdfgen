@@ -14,7 +14,7 @@ func init() {
 // blend mode used to draw it. Other primitives are ignored.
 func applyFilterPrimitives(s *SVG, node, filter *Node, fontSize float64) {
 	primitives := filter.Children()
-	s.charge(len(primitives), segmentsPerUnit)
+	s.charge(len(primitives), segmentsPerUnit, primitiveWeight)
 	for _, child := range primitives {
 		switch child.Tag() {
 		case "feOffset":

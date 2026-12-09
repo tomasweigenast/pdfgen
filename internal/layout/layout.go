@@ -58,9 +58,16 @@ func initializePageMaker(ctx *Context, root boxes.Box) {
 // and the content of margin boxes, running elements and named strings
 // included. Every page repeats them, so they grow as the product of the
 // number of pages and of their size: a 15 kB document with a fixed box on
-// each of its 1000 pages asks for a million copies. 2^20 boxes take about
-// 1.5 GB; a document of 20000 pages that repeats 50 boxes on each fits.
-const maxRepeatedBoxes = 1 << 20
+// each of its 1000 pages asks for a million copies. A repeated box costs
+// about 4 kB until the document is written, and its text about 125 bytes a
+// character, which repeatedTextBytes counts as boxes: 2^19 boxes keep them
+// near 2 GB, and a document of maxPages pages may repeat 32 boxes on each.
+const maxRepeatedBoxes = 1 << 19
+
+// repeatedTextBytes is the length of text counted as one more repeated box:
+// sixteen margin boxes of a thousand letters on each of 2000 pages, 20 kB
+// of a document, took more than 4 GB as 48 boxes a page.
+const repeatedTextBytes = 32
 
 // fixedBox is a position: fixed box and the index of the page it belongs to.
 type fixedBox struct {
@@ -113,8 +120,11 @@ func layoutFixedBoxes(ctx *Context, fixed []fixedBox, containing *boxes.PageBox)
 // document, and fails the layout when they are too many.
 func countRepeatedBoxes(ctx *Context, repeated []boxes.Box) {
 	for _, box := range repeated {
-		for range boxes.Descendants(box, true) {
+		for descendant := range boxes.Descendants(box, true) {
 			ctx.repeatedBoxes++
+			if text, ok := descendant.(*boxes.TextBox); ok {
+				ctx.repeatedBoxes += len(text.Text) / repeatedTextBytes
+			}
 		}
 	}
 	limit := maxRepeatedBoxes

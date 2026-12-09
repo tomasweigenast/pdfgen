@@ -46,6 +46,8 @@ type extGState struct {
 type Resources struct {
 	extGState, xObject, pattern, shading namedMap
 	images                               *imageRegistry
+	budget                               *drawBudget
+	glyphDocs                            map[string]glyphDocument
 
 	// ColorSpace is the object stored under /ColorSpace, normally a
 	// reference to a dictionary of the named color spaces. Nil omits it.
@@ -74,7 +76,14 @@ func NewResources(colorSpace writer.Object) *Resources {
 // child returns the resources of a form XObject or pattern: empty
 // categories, with the color spaces of r.
 func (r *Resources) child() *Resources {
-	return &Resources{ColorSpace: r.ColorSpace, Fonts: r.registry(), images: r.imageRegistry(), NoInterpolation: r.NoInterpolation, Logger: r.Logger}
+	return &Resources{ColorSpace: r.ColorSpace, Fonts: r.registry(), images: r.imageRegistry(), budget: r.drawBudget(), glyphDocs: r.glyphDocuments(), NoInterpolation: r.NoInterpolation, Logger: r.Logger}
+}
+
+func (r *Resources) glyphDocuments() map[string]glyphDocument {
+	if r.glyphDocs == nil {
+		r.glyphDocs = make(map[string]glyphDocument)
+	}
+	return r.glyphDocs
 }
 
 func (r *Resources) registry() *fonts.Registry {

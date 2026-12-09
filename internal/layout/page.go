@@ -16,8 +16,11 @@ import (
 )
 
 // maxPages stops a layout that does not progress from filling the memory
-// with pages.
-const maxPages = 1 << 17
+// with pages. Each page keeps its boxes and the styles of the page and of
+// its margin boxes, about 100 kB even when empty, and a page can cost two
+// bytes of a document: one letter and a space on a tiny page. Past it the
+// layout fails, which keeps such documents under about 2 GB.
+const maxPages = 1 << 14
 
 // maxStalledPages is the number of pages in a row after which a layout that
 // keeps ending pages where one of the two previous pages ended, with the

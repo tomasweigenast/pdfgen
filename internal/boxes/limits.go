@@ -1,6 +1,8 @@
 package boxes
 
 import (
+	"unicode/utf8"
+
 	"github.com/tomasweigenast/pdfgen/internal/css/computed"
 	"github.com/tomasweigenast/pdfgen/internal/logging"
 )
@@ -32,6 +34,13 @@ const (
 	// A table that does not fit is drawn with separated borders. The
 	// reference has no limit.
 	maxCollapsedSpare = 1 << 20
+	// maxGeneratedText bounds the text that the content lists of the
+	// elements of a tree generate together. A counter in an additive
+	// counter style is up to 64 KiB of text, and so is the text that
+	// target-text() copies: 640 such counters, 5 kB of a document, took
+	// 3.4 GB to lay out. Past it, generated texts are cut. Margin boxes are
+	// bounded by the boxes that pages repeat instead.
+	maxGeneratedText = 1 << 22
 )
 
 // collapsedGridFits reports whether the collapsed border grid of a table of
@@ -59,6 +68,8 @@ type treeBudget struct {
 	collapsedSpare int
 	// collapsed holds whether the grid of the tables already charged fits.
 	collapsed map[collapsedKey]bool
+	// generatedText is what is left of maxGeneratedText.
+	generatedText int
 }
 
 // collapsedKey tells the tables charged against the budget apart.
@@ -73,7 +84,7 @@ type tableOrigin struct{ _ byte }
 
 func newTreeBudget() *treeBudget {
 	return &treeBudget{spans: spanBudget{left: maxSpannedColumns}, collapsedSpare: maxCollapsedSpare,
-		collapsed: map[collapsedKey]bool{}}
+		collapsed: map[collapsedKey]bool{}, generatedText: maxGeneratedText}
 }
 
 // clampSpan returns the value of a span or colspan attribute as HTML
@@ -110,4 +121,23 @@ func (s *spanBudget) takeCopies(n int, style *computed.Style) bool {
 	}
 	s.left -= n
 	return true
+}
+
+// takeGeneratedText charges text to the generated text of the tree and
+// returns what fits of it, cut on a character boundary. It warns when it
+// first cuts a text.
+func (t *treeBudget) takeGeneratedText(text string, style *computed.Style) string {
+	if len(text) <= t.generatedText {
+		t.generatedText -= len(text)
+		return text
+	}
+	if t.generatedText >= 0 {
+		logging.Warnf(style.Logger(), "The generated content of the document is longer than %d bytes: the following generated texts are cut", maxGeneratedText)
+	}
+	n := max(t.generatedText, 0)
+	for n > 0 && !utf8.RuneStart(text[n]) {
+		n--
+	}
+	t.generatedText = -1
+	return text[:n]
 }

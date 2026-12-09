@@ -44,7 +44,8 @@ func drawGradientNode(s *SVG, node, gradient *Node, fontSize, opacity float64, s
 		colors = append(colors, stopColor)
 	}
 
-	s.charge(len(colors), stopsPerUnit)
+	// The stops written are charged to the document below.
+	s.charge(len(colors), stopsPerUnit, 0)
 	switch len(colors) {
 	case 0:
 		return false
@@ -134,8 +135,9 @@ func drawGradientNode(s *SVG, node, gradient *Node, fontSize, opacity float64, s
 
 	if repeating {
 		// A repeated gradient is written with the stops it was spread into.
-		s.charge(len(colors), stopsPerUnit)
+		s.charge(len(colors), stopsPerUnit, 0)
 	}
+	s.chargeDocument(len(colors) * stopWeight / 64)
 	alphas := make([]float64, len(colors))
 	for i, c := range colors {
 		alphas[i] = c.Alpha
