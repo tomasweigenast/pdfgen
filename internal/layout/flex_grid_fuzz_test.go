@@ -59,13 +59,6 @@ func FuzzFlexGridLayout(f *testing.F) {
 	cfg := fuzzdoc.Config{Features: fuzzdoc.Flex | fuzzdoc.Grid | fuzzdoc.FlowBlocks, MaxNodes: 48, MaxSpan: 40}
 	f.Fuzz(func(t *testing.T, data []byte) {
 		doc := fuzzdoc.Generate(data, cfg)
-		if strings.Contains(doc, "padding:calc(-") {
-			// A negative percentage padding is not clamped to zero, so each
-			// level of nested containers is wider than the one around it and
-			// the work and the memory double at every level. That belongs to
-			// the resolution of paddings, which is not part of this layout.
-			t.Skip("negative calc() padding")
-		}
 		var pages []*boxes.PageBox
 		failure := &layoutError{TB: t}
 		done := make(chan struct{})
