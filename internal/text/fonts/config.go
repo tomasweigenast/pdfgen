@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -54,6 +55,10 @@ func WithoutSystemFonts() Option {
 type FontConfiguration struct {
 	cacheDir string
 	noSystem bool
+
+	// parent is the configuration that a snapshot was taken of, nil for
+	// others (see Snapshot).
+	parent *FontConfiguration
 
 	// use is the lock of Lock, and order the rank of the configuration in
 	// LockAll.
@@ -136,10 +141,48 @@ var configurations atomic.Uint64
 // styles, text layouts and SVG images whose state changes as they are
 // drawn, so the goroutines that draw them at the same time, such as those
 // writing the same document, take turns with the lock.
-func (fc *FontConfiguration) Lock() { fc.use.Lock() }
+func (fc *FontConfiguration) Lock() { fc.root().use.Lock() }
 
 // Unlock ends the use that Lock gave.
-func (fc *FontConfiguration) Unlock() { fc.use.Unlock() }
+func (fc *FontConfiguration) Unlock() { fc.root().use.Unlock() }
+
+// root returns the configuration that fc is a snapshot of, or fc.
+func (fc *FontConfiguration) root() *FontConfiguration {
+	if fc.parent != nil {
+		return fc.parent
+	}
+	return fc
+}
+
+// Snapshot returns a configuration that has the @font-face fonts registered
+// in fc so far, and not those registered later. It shares the lock of fc,
+// its installed fonts and what it found of them. The text of an SVG image
+// is laid out when the image is drawn: a snapshot taken when its document is
+// laid out keeps the fonts of later documents sharing fc out of it.
+func (fc *FontConfiguration) Snapshot() *FontConfiguration {
+	root := fc.root()
+	s := &FontConfiguration{
+		cacheDir:  fc.cacheDir,
+		noSystem:  fc.noSystem,
+		parent:    root,
+		faces:     make(map[string][]*registered, len(fc.faces)),
+		rules:     maps.Clone(fc.rules),
+		systemSet: fc.systemSet,
+		instances: fc.instances,
+		resolved:  map[resolveKey]map[rune]*Face{},
+		files:     fc.files,
+		fallbacks: fc.fallbacks,
+		generics:  fc.generics,
+		closest:   fc.closest,
+		metrics:   map[string]Metrics{},
+		ratios:    map[string]float64{},
+		order:     root.order,
+	}
+	for family, faces := range fc.faces {
+		s.faces[family] = slices.Clone(faces)
+	}
+	return s
+}
 
 // LockAll locks each distinct configuration of fcs, ignoring nil ones, and
 // returns the function that unlocks them. Configurations are always locked
@@ -147,6 +190,9 @@ func (fc *FontConfiguration) Unlock() { fc.use.Unlock() }
 // for each other forever.
 func LockAll(fcs []*FontConfiguration) (unlock func()) {
 	fcs = slices.DeleteFunc(slices.Clone(fcs), func(fc *FontConfiguration) bool { return fc == nil })
+	for i, fc := range fcs {
+		fcs[i] = fc.root()
+	}
 	slices.SortFunc(fcs, func(a, b *FontConfiguration) int { return cmp.Compare(a.order, b.order) })
 	fcs = slices.Compact(fcs)
 	for _, fc := range fcs {
@@ -169,6 +215,11 @@ func (d debugLogger) Printf(format string, args ...any) {
 // none or when the index cannot be built, which is logged.
 func (fc *FontConfiguration) system() *fontscan.FontMap {
 	fc.systemOnce.Do(func() {
+		if fc.parent != nil {
+			fc.fontMap = fc.parent.system()
+			fc.footprints = fc.parent.footprints
+			return
+		}
 		if fc.noSystem {
 			return
 		}
@@ -233,7 +284,12 @@ func writable(dir string) error {
 func (fc *FontConfiguration) SetLogger(l *slog.Logger) { fc.log.Store(l) }
 
 // logger returns the logger set with SetLogger.
-func (fc *FontConfiguration) logger() *slog.Logger { return fc.log.Load() }
+func (fc *FontConfiguration) logger() *slog.Logger {
+	if l := fc.log.Load(); l != nil || fc.parent == nil {
+		return l
+	}
+	return fc.parent.logger()
+}
 
 // AddFontFace registers the font of an @font-face rule. The sources are tried
 // in order and the first one that loads is used. It returns an error wrapping

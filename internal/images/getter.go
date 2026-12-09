@@ -111,6 +111,33 @@ func NewGetter(ctx context.Context, fetcher urls.Fetcher, cache *Cache, opts Opt
 		owner = svgFonts{opts.FontConfig, opts.FontConfig.Generation()}
 	}
 	var getter Getter
+	// bound keeps the SVG images that the getter returned, bound to the
+	// rendering (see bind).
+	var mu sync.Mutex
+	bound := map[Image]Image{}
+	// bind returns an SVG image drawn with the environment of this
+	// rendering: the cache may hold an image parsed by another one, which
+	// would otherwise load its images with the fetcher of that rendering,
+	// log to its logger, and lay out its text with the fonts that later
+	// renderings register.
+	bind := func(img Image) Image {
+		svg, ok := img.(svgImage)
+		if !ok {
+			return img
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if b, ok := bound[img]; ok {
+			return b
+		}
+		env := SVGEnv{Context: ctx, Fetcher: fetcher, GetImage: getter, Logger: opts.Logger}
+		if opts.FontConfig != nil {
+			env.FontConfig = opts.FontConfig.Snapshot()
+		}
+		b := svg.WithEnv(env)
+		bound[img] = b
+		return b
+	}
 	getter = func(url, forcedMIME string, orientation Orientation) (Image, error) {
 		key := cacheKey{url, orientation, opts.variant(), svgFonts{}}
 		if img, ok := cache.get(key); ok {
@@ -119,7 +146,7 @@ func NewGetter(ctx context.Context, fetcher urls.Fetcher, cache *Cache, opts Opt
 		svgKey := key
 		svgKey.fonts = owner
 		if img, ok := cache.get(svgKey); ok {
-			return img, nil
+			return bind(img), nil
 		}
 		env := SVGEnv{Context: ctx, Fetcher: fetcher, GetImage: getter, FontConfig: opts.FontConfig, Logger: opts.Logger}
 		img, err := load(env, cache.store, url, forcedMIME, orientation, opts)
@@ -137,9 +164,18 @@ func NewGetter(ctx context.Context, fetcher urls.Fetcher, cache *Cache, opts Opt
 			key = svgKey
 		}
 		cache.put(key, img)
-		return img, nil
+		return bind(img), nil
 	}
 	return getter
+}
+
+// svgImage is an SVG image, which can be drawn with the environment of
+// another rendering.
+type svgImage interface {
+	Image
+	// WithEnv returns the image drawn with env. The parsed document is
+	// shared.
+	WithEnv(env SVGEnv) Image
 }
 
 func load(env SVGEnv, store Store, url, forcedMIME string, orientation Orientation, opts Options) (Image, error) {
