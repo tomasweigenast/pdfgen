@@ -2,15 +2,16 @@ package stream
 
 import "github.com/tomasweigenast/pdfgen/internal/logging"
 
-// MaxDrawnNodes is the number of nodes of vector images, SVG documents and
-// color glyphs, that the pages of a document draw together. Each image
-// already stops at its own limit, but nothing bounded how often an image is
-// drawn: a 1 kB SVG document that reaches its limit, shown a few hundred
-// times by a few kilobytes of HTML, or a color glyph repeated in a
-// paragraph, made gigabytes of page content. A node costs about 200 bytes
-// of content and of memory while the document is written, so the limit
-// keeps the drawings of a document under a gigabyte; real documents draw a
-// few thousand nodes per image.
+// MaxDrawnNodes is the number of nodes that the pages of a document draw
+// together for vector images (SVG documents and color glyphs), box shadows
+// and borders cut into dots or dashes. Each image or side already stops at
+// its own limit, but nothing bounded how often they are drawn: a 1 kB SVG
+// document that reaches its limit, shown a few hundred times by a few
+// kilobytes of HTML, a color glyph repeated in a paragraph, or a blurred
+// shadow given to every element made gigabytes of page content. A node
+// costs about 200 bytes of content and of memory while the document is
+// written, so the limit keeps these drawings under a gigabyte; real
+// documents draw a few thousand nodes per image.
 const MaxDrawnNodes = 1 << 22
 
 // drawBudget counts the nodes of vector images drawn on the streams of a
@@ -42,12 +43,13 @@ func (r *Resources) drawBudget() *drawBudget {
 // reports whether the budget holds them. The first time it does not, a
 // warning says that the rest of the vector images are left out.
 func (s *Stream) ChargeNodes(n int) bool {
+	n = max(n, 0)
 	b := s.drawBudget()
 	if b.nodes > MaxDrawnNodes-n {
 		b.nodes = MaxDrawnNodes + 1
 		if !b.warned {
 			b.warned = true
-			logging.Warnf(s.opts.Logger, "Vector images and color glyphs draw more than %d nodes in the document, the following ones are left out", MaxDrawnNodes)
+			logging.Warnf(s.opts.Logger, "The document draws more than %d nodes of vector images, color glyphs, shadows and dotted or dashed borders: the following ones are left out or drawn solid", MaxDrawnNodes)
 		}
 		return false
 	}

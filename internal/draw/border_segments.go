@@ -74,8 +74,10 @@ func clipBorderSegment(s *stream.Stream, style props.Keyword, side string, borde
 	}
 
 	// A side with more dashes than maxBorderDashes is left solid: they would
-	// be smaller than anything a viewer shows.
-	if (style == "dotted" || style == "dashed") && dashesFit(style, width, length) {
+	// be smaller than anything a viewer shows. So are the sides past the
+	// budget of the document: each dash is a clipped path of its own.
+	if (style == "dotted" || style == "dashed") && dashesFit(style, width, length) &&
+		s.ChargeNodes(dashNodes*dashCount(style, width, length)) {
 		s.Clip(true)
 		s.EndPath()
 		d := dashedSegment{
@@ -115,6 +117,21 @@ func dashesFit(style props.Keyword, width, length float64) bool {
 	}
 	// The negation also rejects a NaN.
 	return length/(2*dash) <= maxBorderDashes
+}
+
+// dashNodes is the weight of a dot or dash cut out of a side in the budget
+// of drawn nodes of the document (stream.MaxDrawnNodes): a clipped path of
+// about 400 bytes.
+const dashNodes = 2
+
+// dashCount returns the number of dots or dashes of a side for which
+// dashesFit holds.
+func dashCount(style props.Keyword, width, length float64) int {
+	dash := width
+	if style == "dashed" {
+		dash = 3 * width
+	}
+	return int(math.Ceil(length / (2 * dash)))
 }
 
 // transitionPoint returns the point where the borders of two adjacent sides
