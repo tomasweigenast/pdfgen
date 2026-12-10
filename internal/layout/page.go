@@ -355,8 +355,6 @@ func makePage(ctx *Context, root boxes.Box, pageType cascade.PageType, resume Re
 		nextPage = ctx.PageMaker[pageNumber-1].NextPage
 	}
 
-	// Line boxes of this page are never needed again.
-	clear(ctx.lineResume)
 	return pageResult{Page: page, ResumeAt: resume, NextPage: nextPage}
 }
 

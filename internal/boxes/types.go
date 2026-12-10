@@ -39,6 +39,10 @@ type LineBox struct {
 	BlockEllipsis props.KeywordOrString
 	// TextIndent is the indentation of the first line.
 	TextIndent float64
+	// Resume is where the content after the line resumes, recorded by the
+	// layout. It lives with the line so that lines laid out only to be
+	// measured, and then dropped, are freed with their resume point.
+	Resume any
 }
 
 // InlineBox is an inline box with inline children, made by display: inline.

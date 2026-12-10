@@ -55,7 +55,6 @@ type Context struct {
 	ForcedBreak   bool
 	InColumn      bool
 
-	lineResume      map[boxes.Box]ResumeAt
 	tables          map[*boxes.TableBox]tableWidths
 	bfcStack        []*bfcFrame
 	bfcFrames       map[boxes.Box]*bfcFrame

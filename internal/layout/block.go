@@ -334,14 +334,19 @@ func relativePositioning(box boxes.Box, cb containingBlock) {
 
 // setLineResumeAt records where the content after a line box resumes.
 func (ctx *Context) setLineResumeAt(line boxes.Box, resume ResumeAt) {
-	if ctx.lineResume == nil {
-		ctx.lineResume = make(map[boxes.Box]ResumeAt)
+	if l, ok := line.(*boxes.LineBox); ok {
+		l.Resume = resume
 	}
-	ctx.lineResume[line] = resume
 }
 
 // lineResumeAt returns where the content after a line box resumes.
-func (ctx *Context) lineResumeAt(line boxes.Box) ResumeAt { return ctx.lineResume[line] }
+func (ctx *Context) lineResumeAt(line boxes.Box) ResumeAt {
+	if l, ok := line.(*boxes.LineBox); ok {
+		resume, _ := l.Resume.(ResumeAt)
+		return resume
+	}
+	return nil
+}
 
 func isBlockBox(box boxes.Box) bool {
 	switch box.Kind() {
