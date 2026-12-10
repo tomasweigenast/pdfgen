@@ -73,9 +73,10 @@ func clipBorderSegment(s *stream.Stream, style props.Keyword, side string, borde
 		s.LineTo(mainOffset+px2, bby+bbh+py2)
 	}
 
-	// A side with more dashes than maxBorderDashes is left solid: they would
-	// be smaller than anything a viewer shows. So are the sides past the
-	// budget of the document: each dash is a clipped path of its own.
+	// A side with more dashes than maxBorderDashes, or with dashes closer
+	// than minDashPeriod, is left solid: they would be smaller than anything
+	// a viewer shows. So are the sides past the budget of the document: each
+	// dash is a clipped path of its own.
 	if (style == "dotted" || style == "dashed") && dashesFit(style, width, length) &&
 		s.ChargeNodes(dashNodes*dashCount(style, width, length)) {
 		s.Clip(true)
@@ -107,16 +108,27 @@ func clipBorderSegment(s *stream.Stream, style props.Keyword, side string, borde
 // many pages long.
 const maxBorderDashes = 8192
 
+// minDashPeriod is the shortest period, a dot or dash and the space after
+// it, of a dotted or dashed line that is drawn with its dots or dashes: a
+// device pixel at 1200 dpi, in CSS pixels. A pixel that a shape touches,
+// however little, is painted (ISO 32000-1 §10.6.5), so a finer pattern
+// touches every pixel that the solid line touches and prints the same up to
+// that resolution, while each of its dots is a path of its own: a box with a
+// border of 0.02px dots on a small page is a megabyte of content.
+const minDashPeriod = 96. / 1200
+
 // dashesFit reports whether a dotted or dashed side of the given width and
-// length has no more than maxBorderDashes dots or dashes. Dots are as wide as
-// the border and dashes three times as wide, and a space follows each of them.
+// length is drawn with its dots or dashes: no more than maxBorderDashes of
+// them, and a period of at least minDashPeriod. Dots are as wide as the border
+// and dashes three times as wide, and a space follows each of them.
 func dashesFit(style props.Keyword, width, length float64) bool {
 	dash := width
 	if style == "dashed" {
 		dash = 3 * width
 	}
-	// The negation also rejects a NaN.
-	return length/(2*dash) <= maxBorderDashes
+	period := 2 * dash
+	// The negations also reject a NaN.
+	return period >= minDashPeriod && length/period <= maxBorderDashes
 }
 
 // dashNodes is the weight of a dot or dash cut out of a side in the budget

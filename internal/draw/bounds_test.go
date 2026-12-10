@@ -65,7 +65,6 @@ func TestDashedBorderWithinTheBoundKeepsItsDashes(t *testing.T) {
 func TestUniformThinDashedBorderIsDrawnSolid(t *testing.T) {
 	for _, style := range []string{"dotted", "dashed"} {
 		t.Run(style, func(t *testing.T) {
-			// The short sides keep their dashes.
 			pdf := renderBounded(t, `<div style="width:20000px;height:10px;border:0.02px `+style+` red"></div>`, 1<<18)
 			if strings.Contains(pdf, " d\n") {
 				t.Errorf("the border has a dash array, want a solid border")
@@ -78,4 +77,48 @@ func TestUniformThinDashedBorderIsDrawnSolid(t *testing.T) {
 			t.Errorf("the border has no dash array")
 		}
 	})
+}
+
+// Dots and dashes closer than a device pixel print the same as a solid side,
+// but each of them is a path of its own: twenty empty boxes with a border of
+// 0.02px dots made 50 MB of page content. Such sides are drawn solid, in each
+// of the ways that a side is cut into dots or dashes.
+func TestSubPixelDotsAndDashesAreDrawnSolid(t *testing.T) {
+	tests := []struct{ name, style, element string }{
+		{"dotted rounded", "div{border:0.02px dotted red;border-radius:3px}", "<div></div>"},
+		{"dashed rounded", "div{border:0.01px dashed red;border-radius:3px}", "<div></div>"},
+		{"dotted elliptical corners", "div{border:0.02px dotted red;border-radius:100px / 3px;height:50px}", "<div></div>"},
+		{"dotted sides of mixed widths", "div{border-style:dotted;border-width:0.02px 1px;height:1px}", "<div></div>"},
+		{"dotted sides of mixed colors", "div{border:0.02px dotted red;border-left-color:blue}", "<div></div>"},
+		{"dotted outline", "div{outline:0.02px dotted red}", "<div></div>"},
+		{"dashed outline", "div{outline:0.01px dashed red}", "<div></div>"},
+		{"dotted column rule", "div{column-count:2;column-rule:0.02px dotted red;column-gap:0;height:150px}", "<div>a<br>b<br>c</div>"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			pdf := renderBounded(t, "<style>"+tt.style+"</style>"+strings.Repeat(tt.element, 20), 1<<18)
+			if n := strings.Count(pdf, " c\n") + strings.Count(pdf, " re\n"); n > 1000 {
+				t.Errorf("the borders have %d curves and rectangles, want solid sides", n)
+			}
+		})
+	}
+}
+
+// Dots and dashes of a pixel or more keep their shape: the bound only meets
+// patterns finer than any output.
+func TestThinVisibleDotsKeepTheirShape(t *testing.T) {
+	pdf := renderBounded(t, `<div style="width:100px;height:20px;border:0.25px dotted red;border-radius:3px"></div>`, 1<<20)
+	if n := strings.Count(pdf, " c\n"); n < 1000 {
+		t.Errorf("%d curves, want four per dot", n)
+	}
+}
+
+// A wave decoration narrower than a device pixel prints as a straight line as
+// thick as the wave, instead of thousands of curves for each line of text.
+func TestSubPixelWaveIsDrawnStraight(t *testing.T) {
+	pdf := renderBounded(t, "<style>p{margin:0;text-decoration:underline wavy;text-decoration-thickness:0.0005px}</style>"+
+		strings.Repeat("<p>"+strings.Repeat("a", 40)+"</p>", 20), 1<<18)
+	if n := strings.Count(pdf, " c\n"); n > 0 {
+		t.Errorf("the decorations have %d curves, want straight lines", n)
+	}
 }
