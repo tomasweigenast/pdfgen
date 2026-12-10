@@ -44,6 +44,7 @@ type config struct {
 	allowedProtocols    string
 	allowedProtocolsSet bool
 	noHTTPRedirects     bool
+	blockPrivate        bool
 	failOnHTTPErrors    bool
 	httpHeaders         []string
 
@@ -80,20 +81,39 @@ func floatValue(v string) float64 {
 // parseInt reads a decimal integer like most scripting languages do: surrounding
 // white space, a sign and underscores between digits are accepted.
 func parseInt(s string) (int, error) {
-	t := strings.TrimSpace(s)
-	digits := strings.TrimLeft(t, "+-")
-	if len(t)-len(digits) > 1 || strings.HasPrefix(digits, "_") || strings.HasSuffix(digits, "_") ||
-		strings.Contains(digits, "__") {
+	t, ok := dropUnderscores(strings.TrimSpace(s))
+	if !ok {
 		return 0, errors.New("invalid")
 	}
-	t = strings.ReplaceAll(t, "_", "")
 	n, err := strconv.ParseInt(t, 10, 0)
 	return int(n), err
 }
 
 // parseFloat reads a number like parseInt does.
 func parseFloat(s string) (float64, error) {
-	return strconv.ParseFloat(strings.ReplaceAll(strings.TrimSpace(s), "_", ""), 64)
+	t, ok := dropUnderscores(strings.TrimSpace(s))
+	if !ok {
+		return 0, errors.New("invalid")
+	}
+	return strconv.ParseFloat(t, 64)
+}
+
+// dropUnderscores removes the underscores that separate digits, such as the
+// one in 1_000, and reports false for an underscore anywhere else.
+func dropUnderscores(s string) (string, bool) {
+	if !strings.Contains(s, "_") {
+		return s, true
+	}
+	digit := func(i int) bool { return i >= 0 && i < len(s) && s[i] >= '0' && s[i] <= '9' }
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		if s[i] != '_' {
+			b.WriteByte(s[i])
+		} else if !digit(i-1) || !digit(i+1) {
+			return "", false
+		}
+	}
+	return b.String(), true
 }
 
 // newFlagSet registers every option of the table in a flag set. Setting a flag

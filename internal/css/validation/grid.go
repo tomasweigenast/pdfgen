@@ -6,6 +6,41 @@ import (
 	tk "github.com/tomasweigenast/pdfgen/internal/css/tokens"
 )
 
+// maxGridLines bounds the explicit grid lines a declaration can ask for.
+// Without it repeat(1000000000, 1px) or grid-row: 1000000000 makes layout
+// allocate one entry per track. The "Clamping Overly Large Grids" section of
+// CSS Grid 1 lets user agents clamp both. Layout time also grows with the
+// tracks an item spans on both axes: with 10000 lines four items spanning
+// every row and column took 40 s, with 1000 they take about a second.
+const maxGridLines = 1000
+
+// clampGridLine clamps a line number or span to maxGridLines.
+func clampGridLine(n int) int {
+	return min(max(n, -maxGridLines), maxGridLines)
+}
+
+// clampRepeats lowers the counts of the repeat() in items so that unrolling
+// them gives about maxGridLines entries at most. Each repeat keeps at least
+// one repetition, so the total stays bounded by the size of the declaration.
+func clampRepeats(items []props.GridItem) {
+	total := 0
+	for i, item := range items {
+		if item.Kind != props.GridRepeat {
+			total++
+			continue
+		}
+		per := max(1, len(item.Items))
+		count := max(1, item.Count)
+		if room := max(0, maxGridLines-total) / per; count > room {
+			count = max(1, room)
+			if item.Count != 0 {
+				items[i].Count = count
+			}
+		}
+		total += count * per
+	}
+}
+
 func init() {
 	register(validateGridAuto, 0, "grid-auto-columns", "grid-auto-rows")
 	register(validateGridAutoFlow, 0, "grid-auto-flow")
@@ -242,6 +277,7 @@ func validateGridTemplate(tokens []syntax.Node, _ string) (props.Value, error) {
 	if !lastIsLineName {
 		items = append(items, props.GridItem{Kind: props.GridLineNames})
 	}
+	clampRepeats(items)
 	return props.GridTemplate{Items: items}, nil
 }
 
@@ -271,6 +307,7 @@ func validateSubgrid(tokens []syntax.Node) (props.Value, error) {
 		}
 		template.Items = append(template.Items, repeat)
 	}
+	clampRepeats(template.Items)
 	return template, nil
 }
 
@@ -381,7 +418,7 @@ func validateGridLine(tokens []syntax.Node, _ string) (props.Value, error) {
 			return props.GridLine{Ident: tk.GetCustomIdent(token)}, nil
 		}
 		if n, ok := tk.GetNumber(token, true, true); ok && n.Value != 0 {
-			return props.GridLine{N: tk.Int(n.Value)}, nil
+			return props.GridLine{N: clampGridLine(tk.Int(n.Value))}, nil
 		}
 		return nil, nil
 	}
@@ -404,7 +441,7 @@ func validateGridLine(tokens []syntax.Node, _ string) (props.Value, error) {
 			}
 		} else if n, ok := tk.GetNumber(token, true, true); ok {
 			if n.Value != 0 && number == 0 {
-				number = tk.Int(n.Value)
+				number = clampGridLine(tk.Int(n.Value))
 				continue
 			}
 		}

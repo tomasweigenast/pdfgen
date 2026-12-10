@@ -71,12 +71,20 @@ type Stream struct {
 	byteCodes          bool // the font selected shows one byte per glyph
 	ctmStack           []matrix.Matrix
 	compress           bool
+	// toPage maps the default space of the stream to the default space of
+	// the page: identity for a page, and the transform in effect where it is
+	// painted for a form or a pattern.
+	toPage matrix.Matrix
 
 	// emojis are the color glyphs shown since they were last taken, and
 	// lineAdvance is the advance in px of the glyphs shown by ShowLine so
 	// far.
 	emojis      []Emoji
 	lineAdvance float64
+
+	// budget counts the drawn nodes of vector images of a stream without
+	// resources.
+	budget *drawBudget
 }
 
 // New returns an empty stream that registers its resources in res.
@@ -87,6 +95,7 @@ func New(res *Resources, opts Options) *Stream {
 		res:           res,
 		extra:         writer.NewDict(),
 		ctmStack:      []matrix.Matrix{matrix.Identity},
+		toPage:        matrix.Identity,
 		compress:      opts.Compress,
 	}
 	s.Content.Compress = opts.Compress
@@ -119,6 +128,12 @@ func (s *Stream) Object() *writer.Stream {
 // CTM returns the current transformation matrix.
 func (s *Stream) CTM() matrix.Matrix { return s.ctmStack[len(s.ctmStack)-1] }
 
+// PageMatrix returns the transform from the user space of s to the default
+// space of the page: the CTM, followed by the transforms in effect where a
+// form is drawn or by the matrix of a pattern. A form is assumed to be drawn
+// in the state where it was created, as groups are.
+func (s *Stream) PageMatrix() matrix.Matrix { return s.CTM().Mul(s.toPage) }
+
 // PushState saves the graphics state.
 func (s *Stream) PushState() {
 	s.Content.PushState()
@@ -126,8 +141,12 @@ func (s *Stream) PushState() {
 }
 
 // PopState restores the graphics state. A "q" with nothing after it is
-// removed instead of emitting an empty "q Q" pair.
+// removed instead of emitting an empty "q Q" pair. Without a saved state it
+// does nothing, as a "Q" with no "q" is an error to readers.
 func (s *Stream) PopState() {
+	if len(s.ctmStack) == 1 {
+		return
+	}
 	if s.lastIs("q") {
 		s.dropLast()
 	} else {
@@ -136,9 +155,7 @@ func (s *Stream) PopState() {
 	s.color, s.strokeColor = nil, nil
 	s.alpha, s.strokeAlpha = "", ""
 	s.font = nil
-	if len(s.ctmStack) > 1 {
-		s.ctmStack = s.ctmStack[:len(s.ctmStack)-1]
-	}
+	s.ctmStack = s.ctmStack[:len(s.ctmStack)-1]
 }
 
 // Transform concatenates a matrix to the current transformation matrix.
@@ -331,6 +348,7 @@ func (s *Stream) AddGroup(x, y, width, height float64) *Stream {
 		),
 	)
 	group := s.cloneWith(res, extra)
+	group.toPage = s.PageMatrix()
 	group.id = "x" + strconv.Itoa(s.res.xObject.len())
 	s.res.xObject.set(group.id, group)
 	return group
@@ -360,6 +378,9 @@ func (s *Stream) AddPattern(x, y, width, height, repeatWidth, repeatHeight float
 		"Resources", writer.Null{},
 	)
 	pattern := s.cloneWith(res, extra)
+	// The matrix of a pattern maps it to the default space of the stream
+	// that paints with it (ISO 32000-1 §8.7.2).
+	pattern.toPage = m.Mul(s.toPage)
 	pattern.id = "p" + strconv.Itoa(s.res.pattern.len())
 	s.res.pattern.set(pattern.id, pattern)
 	return pattern

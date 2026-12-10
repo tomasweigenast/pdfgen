@@ -57,24 +57,73 @@ func intrinsicContentWidth(ctx *Context, box boxes.Box, outer, minimum bool) flo
 	return 0
 }
 
+// intrinsicKey identifies a content width of a box: its minimum or its
+// maximum.
+type intrinsicKey struct {
+	box     boxes.Box
+	minimum bool
+}
+
+// cachedIntrinsicWidth returns the content width of box computed by measure,
+// measuring it once per pass of the layout for inline-blocks and floated
+// blocks. Such a box whose width is auto measures its whole content to
+// shrink to fit, and so do the ones inside it when they are laid out:
+// without the cache, nested inline-blocks or floats measure the content of
+// the innermost ones once per level, which is quadratic in the depth.
+func cachedIntrinsicWidth(ctx *Context, box boxes.Parent, minimum bool, measure func() float64) float64 {
+	switch block := box.(type) {
+	case *boxes.InlineBlockBox:
+		if block.IsTableWrapper {
+			return measure()
+		}
+	case *boxes.BlockBox:
+		if !block.IsFloated() || block.IsTableWrapper {
+			return measure()
+		}
+	default:
+		return measure()
+	}
+	key := intrinsicKey{box, minimum}
+	if width, ok := ctx.intrinsicWidths[key]; ok {
+		return width
+	}
+	width := measure()
+	if ctx.intrinsicWidths == nil {
+		ctx.intrinsicWidths = make(map[intrinsicKey]float64)
+	}
+	ctx.intrinsicWidths[key] = width
+	return width
+}
+
+// forgetIntrinsicWidths empties the cache of content widths, at the start of
+// a pass of the layout and when the layout changes the boxes that were
+// measured.
+func (ctx *Context) forgetIntrinsicWidths() {
+	clear(ctx.intrinsicWidths)
+}
+
 func blockContentWidth(ctx *Context, box boxes.Parent, outer, minimum bool) float64 {
 	style := box.Base().Style
 	specified := style.Width()
 	var width float64
 	if indefiniteIntrinsicLength(specified) {
-		haveChild := false
-		for _, child := range box.ParentBase().Children {
-			if child.IsAbsolutelyPositioned() || child.IsNote() {
-				continue
+		width = cachedIntrinsicWidth(ctx, box, minimum, func() float64 {
+			var width float64
+			haveChild := false
+			for _, child := range box.ParentBase().Children {
+				if child.IsAbsolutelyPositioned() || child.IsNote() {
+					continue
+				}
+				childWidth := intrinsicContentWidth(ctx, child, true, minimum)
+				if !haveChild {
+					width = childWidth
+					haveChild = true
+				} else {
+					width = firstMax(width, childWidth)
+				}
 			}
-			childWidth := intrinsicContentWidth(ctx, child, true, minimum)
-			if !haveChild {
-				width = childWidth
-				haveChild = true
-			} else {
-				width = firstMax(width, childWidth)
-			}
-		}
+			return width
+		})
 	} else {
 		width = specified.Dimension.Value
 		if style.BoxSizing() != "content-box" {

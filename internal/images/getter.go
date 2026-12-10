@@ -31,7 +31,15 @@ type cacheKey struct {
 	// that draw their text with the same font configuration: drawing them
 	// changes their state, and they are drawn with that configuration
 	// locked.
-	fonts *fonts.FontConfiguration
+	fonts svgFonts
+}
+
+// svgFonts is the font configuration of an SVG image, with the generation
+// of its @font-face fonts (see fonts.FontConfiguration.Generation): an image
+// may have registered fonts that a later generation forgot.
+type svgFonts struct {
+	config     *fonts.FontConfiguration
+	generation uint64
 }
 
 // variant is the part of Options that changes how an image is stored.
@@ -50,7 +58,13 @@ func (o Options) variant() variant { return variant{o.OptimizeImages, o.JPEGQual
 type Cache struct {
 	mu     sync.Mutex
 	images map[cacheKey]Image
-	store  Store
+	// svgFonts gives, by key without font configuration, the configuration
+	// of the SVG image kept for it: only the last one is kept, as renderings
+	// often make a configuration of their own, and the images kept for the
+	// configurations of earlier renderings, with these configurations, would
+	// pile up in a cache shared by every rendering.
+	svgFonts map[cacheKey]svgFonts
+	store    Store
 }
 
 // NewCache returns an empty cache keeping the image bytes in memory.
@@ -58,7 +72,7 @@ func NewCache() *Cache { return NewCacheWithStore(NewMemoryStore()) }
 
 // NewCacheWithStore returns an empty cache keeping the image bytes in store.
 func NewCacheWithStore(store Store) *Cache {
-	return &Cache{images: make(map[cacheKey]Image), store: store}
+	return &Cache{images: make(map[cacheKey]Image), svgFonts: make(map[cacheKey]svgFonts), store: store}
 }
 
 func (c *Cache) get(k cacheKey) (Image, bool) {
@@ -71,6 +85,18 @@ func (c *Cache) get(k cacheKey) (Image, bool) {
 func (c *Cache) put(k cacheKey, img Image) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if k.fonts != (svgFonts{}) {
+		shared := k
+		shared.fonts = svgFonts{}
+		if old, ok := c.svgFonts[shared]; ok && old != k.fonts {
+			// The documents drawing the image keep it; the cache forgets
+			// it, and its font configuration.
+			stale := shared
+			stale.fonts = old
+			delete(c.images, stale)
+		}
+		c.svgFonts[shared] = k.fonts
+	}
 	c.images[k] = img
 }
 
@@ -80,16 +106,47 @@ func NewGetter(ctx context.Context, fetcher urls.Fetcher, cache *Cache, opts Opt
 	if cache == nil {
 		cache = NewCache()
 	}
+	var owner svgFonts
+	if opts.FontConfig != nil {
+		owner = svgFonts{opts.FontConfig, opts.FontConfig.Generation()}
+	}
 	var getter Getter
+	// bound keeps the SVG images that the getter returned, bound to the
+	// rendering (see bind).
+	var mu sync.Mutex
+	bound := map[Image]Image{}
+	// bind returns an SVG image drawn with the environment of this
+	// rendering: the cache may hold an image parsed by another one, which
+	// would otherwise load its images with the fetcher of that rendering,
+	// log to its logger, and lay out its text with the fonts that later
+	// renderings register.
+	bind := func(img Image) Image {
+		svg, ok := img.(svgImage)
+		if !ok {
+			return img
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if b, ok := bound[img]; ok {
+			return b
+		}
+		env := SVGEnv{Context: ctx, Fetcher: fetcher, GetImage: getter, Logger: opts.Logger}
+		if opts.FontConfig != nil {
+			env.FontConfig = opts.FontConfig.Snapshot()
+		}
+		b := svg.WithEnv(env)
+		bound[img] = b
+		return b
+	}
 	getter = func(url, forcedMIME string, orientation Orientation) (Image, error) {
-		key := cacheKey{url, orientation, opts.variant(), nil}
+		key := cacheKey{url, orientation, opts.variant(), svgFonts{}}
 		if img, ok := cache.get(key); ok {
 			return img, nil
 		}
 		svgKey := key
-		svgKey.fonts = opts.FontConfig
+		svgKey.fonts = owner
 		if img, ok := cache.get(svgKey); ok {
-			return img, nil
+			return bind(img), nil
 		}
 		env := SVGEnv{Context: ctx, Fetcher: fetcher, GetImage: getter, FontConfig: opts.FontConfig, Logger: opts.Logger}
 		img, err := load(env, cache.store, url, forcedMIME, orientation, opts)
@@ -107,9 +164,18 @@ func NewGetter(ctx context.Context, fetcher urls.Fetcher, cache *Cache, opts Opt
 			key = svgKey
 		}
 		cache.put(key, img)
-		return img, nil
+		return bind(img), nil
 	}
 	return getter
+}
+
+// svgImage is an SVG image, which can be drawn with the environment of
+// another rendering.
+type svgImage interface {
+	Image
+	// WithEnv returns the image drawn with env. The parsed document is
+	// shared.
+	WithEnv(env SVGEnv) Image
 }
 
 func load(env SVGEnv, store Store, url, forcedMIME string, orientation Orientation, opts Options) (Image, error) {

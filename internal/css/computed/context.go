@@ -24,6 +24,9 @@ type Context struct {
 	Logger *slog.Logger
 
 	initial *Style
+	// varTokens counts the tokens kept for the custom properties of every
+	// style of the document.
+	varTokens int
 }
 
 // NewContext returns a context measuring fonts with fc. A nil fc uses the

@@ -38,11 +38,17 @@ import (
 var commit = "unknown"
 
 func main() {
+	handleInterrupts()
 	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 }
 
 // run executes the command and returns its exit status.
 func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	// Messages quote the URLs of the document; their passwords stay hidden.
+	hidden := newRedactor(stderr)
+	defer hidden.Flush()
+	stderr = hidden
+
 	cfg, err := parseArgs(args)
 	var usage *usageError
 	switch {
@@ -74,12 +80,9 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// convert renders the input and writes the PDF file.
-func convert(cfg *config, stdin io.Reader, stdout io.Writer) error {
-	fetcher, err := newFetcher(cfg)
-	if err != nil {
-		return err
-	}
+// buildOptions turns the command line into the options of the rendering,
+// without the cache, the stylesheets and the attachments, which need files.
+func buildOptions(cfg *config) pdfgen.Options {
 	opts := pdfgen.Options{
 		AttachmentRelationships: cfg.attachmentRelationships,
 		PDFVariant:              cfg.pdfVariant,
@@ -106,12 +109,24 @@ func convert(cfg *config, stdin io.Reader, stdout io.Writer) error {
 	if cfg.dpi != nil {
 		opts.DPI = *cfg.dpi
 	}
+	return opts
+}
+
+// convert renders the input and writes the PDF file.
+func convert(cfg *config, stdin io.Reader, stdout io.Writer) error {
+	fetcher, err := newFetcher(cfg)
+	if err != nil {
+		return err
+	}
+	opts := buildOptions(cfg)
 	if cfg.cacheFolder != "" {
 		cache, err := pdfgen.NewDiskCache(cfg.cacheFolder)
 		if err != nil {
 			return fmt.Errorf("cache folder: %w", err)
 		}
-		defer cache.Close()
+		// An interruption removes the files of the cache as well.
+		forget := cleanups.add(func() { _ = cache.Close() })
+		defer func() { forget(); _ = cache.Close() }()
 		opts.Cache = cache
 	}
 
@@ -163,7 +178,7 @@ func convert(cfg *config, stdin io.Reader, stdout io.Writer) error {
 		return err
 	}
 	if cfg.output != "-" {
-		return rendered.WriteFile(cfg.output, opts)
+		return writeOutput(cfg.output, func(w io.Writer) error { return rendered.WritePDF(w, opts) })
 	}
 	// A failure must not leave a truncated file on the pipe.
 	var buf bytes.Buffer
@@ -180,8 +195,10 @@ func convert(cfg *config, stdin io.Reader, stdout io.Writer) error {
 func newFetcher(cfg *config) (*pdfgen.DefaultFetcher, error) {
 	f := pdfgen.NewDefaultFetcher()
 	if cfg.timeoutSet {
-		// Larger values would overflow the duration.
-		f.Timeout = time.Duration(min(cfg.timeout, math.MaxInt64/int(time.Second))) * time.Second
+		// Larger values would overflow the duration. The arithmetic is in
+		// int64: an int may have 32 bits, and the constant would not fit.
+		const maxSeconds = math.MaxInt64 / int64(time.Second)
+		f.Timeout = time.Duration(min(int64(cfg.timeout), maxSeconds)) * time.Second
 		if cfg.timeout <= 0 {
 			// No time at all: requests fail at once. Zero or less would
 			// mean no limit to the fetcher.
@@ -202,6 +219,7 @@ func newFetcher(cfg *config) (*pdfgen.DefaultFetcher, error) {
 		f.AllowRedirects = false
 	}
 	f.FailOnErrors = cfg.failOnHTTPErrors
+	f.BlockPrivateNetworks = cfg.blockPrivate
 	for _, h := range cfg.httpHeaders {
 		if !strings.Contains(h, ":") {
 			return nil, errors.New(`":" needed to separate HTTP header and value`)

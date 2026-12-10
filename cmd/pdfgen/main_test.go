@@ -8,36 +8,53 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/pdfcpu/pdfcpu/pkg/api"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
 )
 
-// binary is the compiled command, built once for all the tests.
-var binary string
+// command returns the path of the compiled command, built on first use:
+// the tests that do not run it, and each worker process of a fuzz test,
+// start without compiling it.
+var command = sync.OnceValues(func() (string, error) {
+	path := filepath.Join(buildDir, "pdfgen")
+	if runtime.GOOS == "windows" {
+		path += ".exe"
+	}
+	if out, err := exec.Command("go", "build", "-o", path, ".").CombinedOutput(); err != nil {
+		return "", fmt.Errorf("build the command: %v\n%s", err, out)
+	}
+	return path, nil
+})
+
+// buildDir holds the compiled command for the duration of the tests.
+var buildDir string
 
 func TestMain(m *testing.M) {
-	os.Exit(buildAndRun(m))
+	os.Exit(runTests(m))
 }
 
-func buildAndRun(m *testing.M) int {
+func runTests(m *testing.M) int {
 	dir, err := os.MkdirTemp("", "pdfgen-cmd-test")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
 	defer os.RemoveAll(dir)
-
-	binary = filepath.Join(dir, "pdfgen")
-	if runtime.GOOS == "windows" {
-		binary += ".exe"
-	}
-	if out, err := exec.Command("go", "build", "-o", binary, ".").CombinedOutput(); err != nil {
-		fmt.Fprintf(os.Stderr, "build the command: %v\n%s", err, out)
-		return 1
-	}
+	buildDir = dir
 	return m.Run()
+}
+
+// binary returns the compiled command, or fails the test.
+func binary(t testing.TB) string {
+	t.Helper()
+	path, err := command()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return path
 }
 
 // fileURL returns the file: URL of an absolute path, with the leading
@@ -58,7 +75,7 @@ type result struct {
 // runCmd runs the command with the given standard input.
 func runCmd(t *testing.T, stdin string, args ...string) result {
 	t.Helper()
-	cmd := exec.Command(binary, args...)
+	cmd := exec.Command(binary(t), args...)
 	cmd.Stdin = strings.NewReader(stdin)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -67,7 +84,7 @@ func runCmd(t *testing.T, stdin string, args ...string) result {
 	if exitErr, ok := err.(*exec.ExitError); ok {
 		res.exit = exitErr.ExitCode()
 	} else if err != nil {
-		t.Fatalf("run %s: %v", binary, err)
+		t.Fatalf("run %s: %v", binary(t), err)
 	}
 	return res
 }

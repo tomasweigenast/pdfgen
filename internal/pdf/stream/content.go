@@ -320,8 +320,7 @@ func (c *Content) ShowTextSpaced(wordSpacing, charSpacing float64, text string) 
 // property list is given).
 func (c *Content) BeginMarkedContent(tag string, properties *writer.Dict) {
 	c.begin()
-	c.buf = append(c.buf, '/')
-	c.buf = append(c.buf, tag...)
+	c.buf = writer.Append(c.buf, writer.Name(tag))
 	if properties == nil {
 		c.begin()
 		c.buf = append(c.buf, "BMC"...)

@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"github.com/tomasweigenast/pdfgen/internal/css/props"
+	"github.com/tomasweigenast/pdfgen/internal/logging"
 )
 
 func isKind(k Kind) func(Box) bool { return func(b Box) bool { return b.Kind() == k } }
@@ -22,21 +23,58 @@ func isInternalTableBox(b Box) bool {
 // in box and its descendants (CSS 2.1 §17.2.1). Tables are replaced by
 // their wrapper boxes.
 func anonymousTableBoxes(box Box) Box {
+	m := &tableModel{budget: box.Base().budget}
+	if m.budget == nil {
+		m.budget = newTreeBudget()
+	}
+	return m.anonymousTableBoxes(box)
+}
+
+// collapsedFits reports whether the collapsed border grid of table fits in
+// the budget. Layout makes the anonymous boxes of footnotes again from
+// copies of the same boxes on each pass, so a table and its copies with the
+// same grid are charged once, unless they are in copies of a running
+// element: each page keeps its own grid.
+func (m *tableModel) collapsedFits(table *TableBox, width, height, boxes int) bool {
+	key := collapsedKey{table.origin, width, height, boxes}
+	cache := table.origin != nil && !table.perCopy
+	if cache {
+		if fits, ok := m.budget.collapsed[key]; ok {
+			return fits
+		}
+	}
+	fits := collapsedGridFits(width, height, boxes, &m.budget.collapsedSpare)
+	if cache {
+		m.budget.collapsed[key] = fits
+	}
+	return fits
+}
+
+// tableModel applies the table model to a box tree, with the budget of the
+// tree, which boxes built from elements carry.
+type tableModel struct {
+	budget *treeBudget
+}
+
+func (m *tableModel) anonymousTableBoxes(box Box) Box {
 	p, ok := box.(Parent)
 	if !ok || box.IsRunning() {
 		return box
 	}
+	if budget := box.Base().budget; budget != nil {
+		m.budget = budget
+	}
 	old := p.ParentBase().Children
 	children := make([]Box, len(old))
 	for i, child := range old {
-		children[i] = anonymousTableBoxes(child)
+		children[i] = m.anonymousTableBoxes(child)
 	}
-	return tableBoxesChildren(p, children)
+	return m.tableBoxesChildren(p, children)
 }
 
 // tableBoxesChildren applies the rules of the table model to the children
 // of box, which have already been processed, and sets them.
-func tableBoxesChildren(box Parent, children []Box) Box {
+func (m *tableModel) tableBoxesChildren(box Parent, children []Box) Box {
 	switch box.Kind() {
 	case KindTableColumn:
 		// Rule 1.1: columns have no children.
@@ -46,7 +84,7 @@ func tableBoxesChildren(box Parent, children []Box) Box {
 		span := box.(*TableColumnGroupBox).Span()
 		children = slices.DeleteFunc(children, func(c Box) bool { return c.Kind() != KindTableColumn })
 		if len(children) == 0 {
-			for range max(span, 1) {
+			for range m.budget.spans.take(span, box.Base().Style) {
 				children = append(children, AnonymousFrom(KindTableColumn, box, nil))
 			}
 		}
@@ -76,29 +114,29 @@ func tableBoxesChildren(box Parent, children []Box) Box {
 	switch kind {
 	case KindTable, KindInlineTable:
 		// Rule 2.1
-		children = wrapImproper(box, children, KindTableRow, isTableChild)
+		children = m.wrapImproper(box, children, KindTableRow, isTableChild)
 	case KindTableRowGroup:
 		// Rule 2.2
-		children = wrapImproper(box, children, KindTableRow, isKind(KindTableRow))
+		children = m.wrapImproper(box, children, KindTableRow, isKind(KindTableRow))
 	}
 	if kind == KindTableRow {
 		// Rule 2.3
-		children = wrapImproper(box, children, KindTableCell, isKind(KindTableCell))
+		children = m.wrapImproper(box, children, KindTableCell, isKind(KindTableCell))
 	} else {
 		// Rule 3.1
-		children = wrapImproper(box, children, KindTableRow, func(c Box) bool { return c.Kind() != KindTableCell })
+		children = m.wrapImproper(box, children, KindTableRow, func(c Box) bool { return c.Kind() != KindTableCell })
 	}
 	// Rule 3.2
 	if kind == KindInline {
-		children = wrapImproper(box, children, KindInlineTable, func(c Box) bool { return !isTableChild(c) })
+		children = m.wrapImproper(box, children, KindInlineTable, func(c Box) bool { return !isTableChild(c) })
 	} else {
-		children = wrapImproper(box, children, KindTable, func(c Box) bool {
+		children = m.wrapImproper(box, children, KindTable, func(c Box) bool {
 			return !isTableChild(c) || slices.Contains(ProperParents(c), kind)
 		})
 	}
 
 	if t, ok := box.(TableLike); ok {
-		return wrapTable(t, children)
+		return m.wrapTable(t, children)
 	}
 	box.ParentBase().Children = children
 	return box
@@ -107,11 +145,11 @@ func tableBoxesChildren(box Parent, children []Box) Box {
 // wrapImproper wraps the consecutive children that fail proper in
 // anonymous boxes of the given kind, to which the rules of the table model
 // apply in turn.
-func wrapImproper(box Parent, children []Box, kind Kind, proper func(Box) bool) []Box {
+func (m *tableModel) wrapImproper(box Parent, children []Box, kind Kind, proper func(Box) bool) []Box {
 	var out, improper []Box
 	flush := func() {
 		wrapper := AnonymousFrom(kind, box, nil)
-		out = append(out, tableBoxesChildren(wrapper, improper))
+		out = append(out, m.tableBoxesChildren(wrapper, improper))
 		improper = nil
 	}
 	for _, child := range children {
@@ -133,7 +171,7 @@ func wrapImproper(box Parent, children []Box, kind Kind, proper func(Box) bool) 
 // wrapTable returns a table in its wrapper box, with its children grouped
 // and ordered, and grid positions given to its columns and cells (CSS 2.1
 // §17.4, §17.5). The grid y of a cell is the index of its row.
-func wrapTable(box TableLike, children []Box) Box {
+func (m *tableModel) wrapTable(box TableLike, children []Box) Box {
 	var columns, rows, top, bottom []Box
 	for _, child := range children {
 		switch child.Kind() {
@@ -152,7 +190,7 @@ func wrapTable(box TableLike, children []Box) Box {
 
 	var groups []*TableColumnGroupBox
 	gridX := 0
-	for _, g := range wrapImproper(box, columns, KindTableColumnGroup, isKind(KindTableColumnGroup)) {
+	for _, g := range m.wrapImproper(box, columns, KindTableColumnGroup, isKind(KindTableColumnGroup)) {
 		group := g.(*TableColumnGroupBox)
 		groups = append(groups, group)
 		group.GridX = gridX
@@ -170,7 +208,7 @@ func wrapTable(box TableLike, children []Box) Box {
 
 	var header, footer Box
 	var body []Box
-	for _, group := range wrapImproper(box, rows, KindTableRowGroup, isKind(KindTableRowGroup)) {
+	for _, group := range m.wrapImproper(box, rows, KindTableRowGroup, isKind(KindTableRowGroup)) {
 		display := group.Base().Style.Display()
 		g := group.(*TableRowGroupBox)
 		switch {
@@ -195,14 +233,13 @@ func wrapTable(box TableLike, children []Box) Box {
 
 	// Rowspans cannot extend beyond their row group, so each group is
 	// independent (CSS 2.1 §17.5).
-	gridHeight := 0
+	gridHeight, cells := 0, 0
 	for _, group := range rowGroups {
 		rowsOfGroup := ChildrenOf(group)
-		// The columns occupied in each row by cells of the rows above.
-		occupied := make([]map[int]bool, len(rowsOfGroup))
-		for i := range occupied {
-			occupied[i] = map[int]bool{}
-		}
+		// busyUntil holds, for each column, the index of the last row of
+		// the group that a cell from a row above occupies, or -1. It
+		// costs one slot per column, not one per row and column.
+		var busyUntil []int
 		for i, row := range rowsOfGroup {
 			x := 0
 			for _, child := range ChildrenOf(row) {
@@ -210,27 +247,28 @@ func wrapTable(box TableLike, children []Box) Box {
 				if !ok {
 					continue
 				}
-				for occupied[i][x] {
+				for x < len(busyUntil) && busyUntil[x] >= i {
 					x++
 				}
+				cells++
 				cell.GridX = x
 				next := x + cell.ColSpan
 				// A rowspan of zero spans the rest of the group (HTML 4.01
 				// §11.2.6).
 				if cell.RowSpan != 1 {
-					maxRowSpan := len(rowsOfGroup) - i
-					var spanned []map[int]bool
+					rowsLeft := len(rowsOfGroup) - i
 					if cell.RowSpan == 0 {
-						spanned = occupied[i+1:]
-						cell.RowSpan = maxRowSpan
+						cell.RowSpan = rowsLeft
 					} else {
-						cell.RowSpan = min(cell.RowSpan, maxRowSpan)
-						spanned = occupied[i+1 : i+cell.RowSpan]
+						cell.RowSpan = min(cell.RowSpan, rowsLeft)
 					}
-					for _, cells := range spanned {
-						for xx := x; xx < next; xx++ {
-							cells[xx] = true
-						}
+					for len(busyUntil) < next {
+						busyUntil = append(busyUntil, -1)
+					}
+					for xx := x; xx < next; xx++ {
+						// Overlapping cells keep the longest span, as a
+						// union of occupied slots would.
+						busyUntil[xx] = max(busyUntil[xx], i+cell.RowSpan-1)
 					}
 				}
 				x = next
@@ -245,7 +283,12 @@ func wrapTable(box TableLike, children []Box) Box {
 	table.Style = table.Style.Copy()
 	table.ColumnGroups = groups
 	if table.Style.BorderCollapse() == "collapse" {
-		table.CollapsedBorderGrid = CollapseTableBorders(table, gridWidth, gridHeight)
+		if m.collapsedFits(table, gridWidth, gridHeight, cells+gridHeight+columnsOf(groups)) {
+			table.CollapsedBorderGrid = CollapseTableBorders(table, gridWidth, gridHeight)
+		} else {
+			logging.Warnf(table.Style.Logger(), "Table grid of %d×%d too large for its %d cells, border-collapse ignored", gridWidth, gridHeight, cells)
+			table.Style.Set(props.PropBorderCollapse, props.Keyword("separate"))
+		}
 	}
 
 	wrapperKind := KindBlock
@@ -267,4 +310,12 @@ func wrapTable(box TableLike, children []Box) Box {
 		}
 	}
 	return wrapper
+}
+
+func columnsOf(groups []*TableColumnGroupBox) int {
+	n := 0
+	for _, g := range groups {
+		n += len(g.Children)
+	}
+	return n
 }

@@ -84,8 +84,22 @@ func (s *Style) tabSize() linebreak.TabSize {
 	switch {
 	case l.Calc != nil:
 		return linebreak.TabSize{Length: s.resolveCalc(l.Calc, props.PropTabSize, 0), IsLength: true}
-	case l.Dimension.Unit == "" && l.Dimension.Value != 0:
-		return linebreak.TabSize{Spaces: int(l.Dimension.Value)}
+	case l.Dimension.Unit == "" && l.Dimension.Value > 0:
+		return linebreak.TabSize{Spaces: int(min(l.Dimension.Value, maxTabSpaces))}
+	case l.Dimension.Unit == "" && l.Dimension.Value < 0:
+		// A negative number of characters is no distance at all.
+		return linebreak.TabSize{IsLength: true}
 	}
-	return linebreak.TabSize{Length: l.Dimension.Value, IsLength: true}
+	return linebreak.TabSize{Length: min(max(l.Dimension.Value, 0), maxTabLength), IsLength: true}
 }
+
+const (
+	// maxTabSpaces is the largest tab-size, in characters, that is kept.
+	// Text layout sets a string of that many spaces to measure a tab stop,
+	// so a tab-size of billions took gigabytes.
+	// It matches the bound validation applies, so both layers agree.
+	maxTabSpaces = 1000
+	// maxTabLength is the largest tab-size, in px, that is kept: far past
+	// any page, and small enough to convert to layout units.
+	maxTabLength = 1 << 20
+)

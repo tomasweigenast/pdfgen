@@ -44,6 +44,8 @@ func drawGradientNode(s *SVG, node, gradient *Node, fontSize, opacity float64, s
 		colors = append(colors, stopColor)
 	}
 
+	// The stops written are charged to the document below.
+	s.charge(len(colors), stopsPerUnit, 0)
 	switch len(colors) {
 	case 0:
 		return false
@@ -131,6 +133,11 @@ func drawGradientNode(s *SVG, node, gradient *Node, fontSize, opacity float64, s
 		fail("unsupported gradient %q", gradient.Tag())
 	}
 
+	if repeating {
+		// A repeated gradient is written with the stops it was spread into.
+		s.charge(len(colors), stopsPerUnit, 0)
+	}
+	s.chargeDocument(len(colors) * stopWeight / 64)
 	alphas := make([]float64, len(colors))
 	for i, c := range colors {
 		alphas[i] = c.Alpha
@@ -424,6 +431,11 @@ func spreadRadialGradient(spread string, positions []float64, colors []syntax.Co
 	if partialRepeat == 0 {
 		// No partial repeat, return.
 		return positions, colors, coords()
+	}
+	if !(partialRepeat > 0 && partialRepeat < 1) {
+		// An inner circle larger than the outer one (or a NaN) gives a
+		// negative count, which has no stops to search.
+		fail("gradient repeat count out of range")
 	}
 
 	// Iterate through positions in reverse order, from the outer circle to

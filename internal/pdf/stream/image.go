@@ -106,6 +106,10 @@ func (reg *imageRegistry) prepare() {
 		go func() {
 			defer wg.Done()
 			defer func() { <-limit }()
+			// A panic would end the program from this goroutine. The image
+			// is left unprepared, and Embed, which encodes it again on the
+			// goroutine writing the file, meets the failure there.
+			defer func() { _ = recover() }()
 			_ = p.Prepare(reg.log, use.dpiRatio)
 		}()
 	}

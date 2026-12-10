@@ -74,10 +74,13 @@ func useTree(s *SVG, node *Node) *Node {
 	if child == nil {
 		return nil
 	}
-	tree := child.Copy()
-	s.useCache[parsed.fragment] = tree
-	return tree
+	// The cached copy is never drawn: the drawn one builds and keeps its
+	// children.
+	s.useCache[parsed.fragment] = child.Copy()
+	return child.Copy()
 }
+
+func noChildren() []*Node { return nil }
 
 // drawUse draws a use element: the referenced element becomes its only
 // child, moved by x and y. Referenced svg and symbol elements are drawn as
@@ -95,17 +98,20 @@ func drawUse(s *SVG, node *Node, fontSize float64) {
 			tree.Attrib["width"] = width
 			tree.Attrib["height"] = height
 		} else {
-			tree.SetTag("g")
 			box := emptyBoundingBox
 			if boundingBox != nil {
-				box = boundingBox(s, tree, fontSize, true)
+				drawAsGroup(tree, func() { box = boundingBox(s, tree, fontSize, true) })
 			}
 			if box.Valid() {
 				tree.Attrib["width"] = formatFloat(box[0] + box[2])
 				tree.Attrib["height"] = formatFloat(box[1] + box[3])
 			}
 		}
+		// The element is drawn as an svg element by this use element only:
+		// symbols are never drawn on their own. SVG 2 §5.5.
+		tag := tree.FullTag()
 		tree.SetTag("svg")
+		s.restores = append(s.restores, func() { tree.SetTag(tag) })
 	}
 
 	// Force the cascade to go through the children again.
@@ -119,6 +125,9 @@ func drawUse(s *SVG, node *Node, fontSize float64) {
 		consumed = true
 		return []*Node{tree}
 	})
+	// The copy is drawn once; the use element would otherwise keep it,
+	// with everything it expanded to, for as long as the document is kept.
+	s.restores = append(s.restores, func() { node.OverrideChildren(noChildren) })
 	x, y := s.point(node.Get("x", ""), node.Get("y", ""), fontSize)
 	s.stream.Transform(1, 0, 0, 1, x, y)
 }

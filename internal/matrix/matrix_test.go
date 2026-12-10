@@ -107,3 +107,35 @@ func TestTransformPointRotation(t *testing.T) {
 		t.Errorf("got (%v, %v), want (0, 1)", x, y)
 	}
 }
+
+// A matrix whose determinant is not a number, overflows or is so small that
+// the inverse overflows has no inverse that can be used: Invert reports it
+// instead of returning coefficients that are not finite.
+func TestInvertRejectsMatricesWithoutAUsableInverse(t *testing.T) {
+	for name, m := range map[string]Matrix{
+		"nan":                New(math.NaN(), 0, 0, 1, 0, 0),
+		"infinite":           New(math.Inf(1), 0, 0, 1, 0, 0),
+		"overflowing det":    New(1e200, 0, 0, 1e200, 0, 0),
+		"underflowing":       New(1e-200, 0, 0, 1e-200, 0, 0),
+		"subnormal det":      New(1e-160, 0, 0, 1e-160, 1, 1),
+		"huge translation":   New(1e-300, 0, 0, 1, 1e300, 0),
+		"overflowing result": New(1e-200, 0, 0, 1e200, 1e200, 1e200),
+	} {
+		inv, ok := m.Invert()
+		if ok {
+			for _, row := range inv {
+				for _, v := range row {
+					if math.IsNaN(v) || math.IsInf(v, 0) {
+						t.Errorf("%s: Invert reported success with %v", name, inv)
+						break
+					}
+				}
+			}
+		}
+	}
+	for _, m := range []Matrix{New(math.NaN(), 0, 0, 1, 0, 0), New(math.Inf(1), 0, 0, 1, 0, 0), New(1e200, 0, 0, 1e200, 0, 0)} {
+		if _, ok := m.Invert(); ok {
+			t.Errorf("Invert of %v reported success", m)
+		}
+	}
+}

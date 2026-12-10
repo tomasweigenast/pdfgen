@@ -147,10 +147,14 @@ func resolvePercentages(box boxes.Box, cb containingBlock) {
 	b.MarginRight = resolveOnePercentage(style, props.PropMarginRight, cb.Width)
 	b.MarginTop = resolveOnePercentage(style, props.PropMarginTop, verticalRef)
 	b.MarginBottom = resolveOnePercentage(style, props.PropMarginBottom, verticalRef)
-	b.PaddingLeft = resolveOnePercentage(style, props.PropPaddingLeft, cb.Width).Or(0)
-	b.PaddingRight = resolveOnePercentage(style, props.PropPaddingRight, cb.Width).Or(0)
-	b.PaddingTop = resolveOnePercentage(style, props.PropPaddingTop, verticalRef).Or(0)
-	b.PaddingBottom = resolveOnePercentage(style, props.PropPaddingBottom, verticalRef).Or(0)
+	// Paddings cannot be negative, and a math function that resolves to a
+	// negative padding is clamped to zero (CSS Box 3 §4.1, CSS Values 4
+	// §10.12). Without it, nested boxes with such a padding grow wider than
+	// their containing block at every level.
+	b.PaddingLeft = max(0, resolveOnePercentage(style, props.PropPaddingLeft, cb.Width).Or(0))
+	b.PaddingRight = max(0, resolveOnePercentage(style, props.PropPaddingRight, cb.Width).Or(0))
+	b.PaddingTop = max(0, resolveOnePercentage(style, props.PropPaddingTop, verticalRef).Or(0))
+	b.PaddingBottom = max(0, resolveOnePercentage(style, props.PropPaddingBottom, verticalRef).Or(0))
 	b.Width = resolveOnePercentage(style, props.PropWidth, cb.Width)
 	b.MinWidth = resolveOnePercentage(style, props.PropMinWidth, cb.Width)
 	b.MaxWidth = resolveOnePercentage(style, props.PropMaxWidth, cb.Width)

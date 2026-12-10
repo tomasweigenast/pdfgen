@@ -20,6 +20,10 @@ func WithoutBaseURL() Option { return func(o *Options) { o.NoBaseURL = true } }
 // the test one.
 func WithDefaultUA() Option { return func(o *Options) { o.DefaultUA = true } }
 
+// WithoutSystemFonts leaves the installed fonts out of the font
+// configuration, so that only the fonts declared by stylesheets are found.
+func WithoutSystemFonts() Option { return func(o *Options) { o.NoSystemFonts = true } }
+
 // WithForms adds the user agent stylesheet of form controls.
 func WithForms() Option { return func(o *Options) { o.Forms = true } }
 

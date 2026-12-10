@@ -2,6 +2,7 @@ package counters
 
 import (
 	"math"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -10,6 +11,15 @@ import (
 	tk "github.com/tomasweigenast/pdfgen/internal/css/tokens"
 	"github.com/tomasweigenast/pdfgen/internal/css/validation"
 )
+
+// maxRepresentationLen bounds, in bytes, the representation a counter style
+// generates for one value. Symbolic and additive systems repeat symbols once
+// per unit of the value, and pad adds a symbol per missing character, so
+// without a bound a counter value of 2^31 turns a one-character symbol into
+// gigabytes of text. A value whose representation would be longer is rendered
+// by the fallback style, as a value the style cannot represent (CSS Counter
+// Styles 3 §2.1).
+const maxRepresentationLen = 1 << 16
 
 // Style holds the descriptors of a counter style (CSS Counter Styles 3 §3).
 // A nil or empty field is a descriptor that was not given, which an
@@ -268,6 +278,17 @@ func (r Registry) render(value int, name string, style *Style, visited *[]string
 		return fallback(value)
 	}
 
+	// unbounded handles a representation over maxRepresentationLen. The
+	// built-in decimal style ends the chain so that a redefined decimal that
+	// is itself too long cannot loop.
+	original := value
+	unbounded := func() string {
+		if name == "decimal" {
+			return strconv.Itoa(original)
+		}
+		return fallback(original)
+	}
+
 	isNegative := value < 0
 	useNegative := false
 	var negativePrefix, negativeSuffix string
@@ -280,6 +301,10 @@ func (r Registry) render(value int, name string, style *Style, visited *[]string
 		negativeSuffix = symbolText(&negative[1], "")
 		switch system {
 		case "symbolic", "alphabetic", "numeric", "additive":
+			if value == math.MinInt {
+				// Its magnitude does not fit an int.
+				return unbounded()
+			}
 			useNegative = true
 			value = -value
 		}
@@ -309,7 +334,11 @@ func (r Registry) render(value int, name string, style *Style, visited *[]string
 		n := len(symbols)
 		index := floorMod(value-1, n)
 		repeat := floorDiv(value-1, n) + 1
-		initial = strings.Repeat(symbolText(&symbols[index], ""), max(repeat, 0))
+		symbol := symbolText(&symbols[index], "")
+		if len(symbol) > 0 && repeat > maxRepresentationLen/len(symbol) {
+			return unbounded()
+		}
+		initial = strings.Repeat(symbol, max(repeat, 0))
 	case "alphabetic":
 		n := len(symbols)
 		if n < 2 {
@@ -334,13 +363,15 @@ func (r Registry) render(value int, name string, style *Style, visited *[]string
 		if n < 2 {
 			return r.renderDecimal(value)
 		}
+		// The magnitude of the smallest int only fits an unsigned one.
+		magnitude := uint64(value)
 		if value < 0 {
-			value = -value
+			magnitude = -magnitude
 		}
 		var parts []string
-		for value != 0 {
-			parts = append(parts, symbolText(&symbols[value%n], ""))
-			value /= n
+		for magnitude != 0 {
+			parts = append(parts, symbolText(&symbols[magnitude%uint64(n)], ""))
+			magnitude /= uint64(n)
 		}
 		initial = joinReversed(parts)
 	case "additive":
@@ -361,7 +392,11 @@ func (r Registry) render(value int, name string, style *Style, visited *[]string
 					continue
 				}
 				repetitions := floorDiv(value, s.Width)
-				b.WriteString(strings.Repeat(symbolText(&s.Symbol, ""), max(repetitions, 0)))
+				symbol := symbolText(&s.Symbol, "")
+				if len(symbol) > 0 && repetitions > (maxRepresentationLen-b.Len())/len(symbol) {
+					return unbounded()
+				}
+				b.WriteString(strings.Repeat(symbol, max(repetitions, 0)))
 				value -= s.Width * repetitions
 				if value == 0 {
 					initial, found = b.String(), true
@@ -386,7 +421,11 @@ func (r Registry) render(value int, name string, style *Style, visited *[]string
 		difference -= utf8.RuneCountInString(negativePrefix) + utf8.RuneCountInString(negativeSuffix)
 	}
 	if difference > 0 {
-		initial = strings.Repeat(symbolText(&pad.Symbol, ""), difference) + initial
+		padding := symbolText(&pad.Symbol, "")
+		if len(padding) > 0 && difference > (maxRepresentationLen-len(initial))/len(padding) {
+			return unbounded()
+		}
+		initial = strings.Repeat(padding, difference) + initial
 	}
 	if isNegative && useNegative {
 		initial = negativePrefix + initial + negativeSuffix

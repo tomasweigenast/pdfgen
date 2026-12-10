@@ -102,23 +102,31 @@ func (e *Element) Link(logger *slog.Logger) *urls.Link {
 	return urls.GetLink(logger, href, e.doc.BaseURL)
 }
 
+// MaxSpan is the largest number of columns a col or colgroup element stands
+// for and a table cell spans. The HTML Living Standard clamps span and
+// colspan to 1000 (§4.9.4, §4.9.11); without the cap one attribute in a tiny
+// document makes the box builder allocate billions of column boxes or grid
+// slots.
+const MaxSpan = 1000
+
 // Span returns the number of columns a col or colgroup element stands for:
-// its span attribute, at least 1 (HTML Living Standard §4.9.4).
+// its span attribute, between 1 and MaxSpan (HTML Living Standard §4.9.4).
 func (e *Element) Span() int {
 	n, ok := ParseInteger(e.Get("span"))
 	if !ok {
 		return 1
 	}
-	return max(n, 1)
+	return min(max(n, 1), MaxSpan)
 }
 
-// ColSpan returns the number of columns a table cell spans, at least 1.
+// ColSpan returns the number of columns a table cell spans, between 1 and
+// MaxSpan (HTML Living Standard §4.9.11).
 func (e *Element) ColSpan() int {
 	n, ok := ParseInteger(e.Get("colspan"))
 	if !ok {
 		return 1
 	}
-	return max(n, 1)
+	return min(max(n, 1), MaxSpan)
 }
 
 // RowSpan returns the number of rows a table cell spans. Zero means that

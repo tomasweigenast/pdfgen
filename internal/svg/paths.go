@@ -15,6 +15,46 @@ func init() {
 
 const pathLetters = "achlmqstvzACHLMQSTVZ"
 
+// Work done by one node, in items per unit of the nodes budget. A node counts
+// as one unit by itself; the budget would otherwise not see a marker, a use
+// element or a pattern repeating a node with thousands of segments or
+// letters, and the work is the product of the two.
+const (
+	segmentsPerUnit = 32 // path segments and polyline points
+	lettersPerUnit  = 4  // letters of a text, which are laid out one by one
+	stopsPerUnit    = 4  // color stops of a gradient, written for each shape it paints
+)
+
+// Weight of an item in the budget of drawn nodes shared by all the vector
+// images of the page's document (stream.MaxDrawnNodes), in 64ths of a node.
+// That budget bounds what the images leave in the page content and
+// resources, a node leaving about 200 bytes, so the weights follow the
+// memory an item takes rather than the time it takes to draw.
+const (
+	segmentWeight   = 8   // about 25 bytes of path operators
+	letterWeight    = 48  // a glyph and its positioning, about 150 bytes
+	primitiveWeight = 16  // a transformation or blend mode, about 40 bytes
+	stopWeight      = 576 // two interpolation functions, about 1.8 kB
+)
+
+// charge adds the work of a node to the nodes budget, failing the drawing
+// when it is exhausted. items are counted perUnit to the unit, and weight
+// 64ths of a node each in the budget of the document.
+func (s *SVG) charge(items, perUnit, weight int) {
+	s.chargeDocument(items * weight / 64)
+	units := items / perUnit
+	if units == 0 {
+		return
+	}
+	if s.visited == nil {
+		s.visited = new(int)
+	}
+	*s.visited += units
+	if *s.visited > s.elements+maxExpandedNodes {
+		fail("too much drawn: the document is too large to expand")
+	}
+}
+
 // pathCommand is a path letter and the data that follows it.
 type pathCommand struct {
 	letter byte
@@ -112,7 +152,10 @@ func drawPath(s *SVG, node *Node, fontSize float64) {
 	var pending []pathCommand
 	next := 0
 
+	segments := 0
+	defer func() { s.charge(segments, segmentsPerUnit, segmentWeight) }()
 	for len(pending) > 0 || next < len(commands) {
+		segments++
 		var cmd pathCommand
 		if n := len(pending); n > 0 {
 			cmd, pending = pending[n-1], pending[:n-1]

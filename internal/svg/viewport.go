@@ -14,16 +14,14 @@ func drawSVG(s *SVG, node *Node, fontSize float64) {
 	case s.tree == node:
 		width, height = s.concreteWidth, s.concreteHeight
 	case !node.Has("width") || !node.Has("height"):
-		node.SetTag("g")
 		box := emptyBoundingBox
 		if boundingBox != nil {
-			box = boundingBox(s, node, fontSize, true)
+			drawAsGroup(node, func() { box = boundingBox(s, node, fontSize, true) })
 		}
 		if box.Valid() {
 			width = box[0] + box[2]
 			height = box[1] + box[3]
 		}
-		node.SetTag("svg")
 	default:
 		width, height = s.point(node.Get("width", ""), node.Get("height", ""), fontSize)
 	}

@@ -1,7 +1,6 @@
 package fonts
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -65,27 +64,35 @@ func NewFace(data []byte, index int) (*Face, error) {
 	if err != nil {
 		return nil, err
 	}
-	loaders, err := opentype.NewLoaders(bytes.NewReader(raw))
+	ld, err := loadFace(raw, index)
 	if err != nil {
 		return nil, fmt.Errorf("parsing font: %w", err)
 	}
-	if index < 0 || index >= len(loaders) {
-		return nil, fmt.Errorf("font index %d out of range (%d faces)", index, len(loaders))
-	}
-	if colr, err := loaders[index].RawTable(colrTag); err == nil && !colrSane(colr) {
+	if colr, err := ld.RawTable(colrTag); err == nil && !colrSane(colr) {
 		// The table is dropped before it is parsed, which could take
 		// forever. Raw keeps the original data for hashing and embedding.
-		hidden, err := opentype.NewLoaders(bytes.NewReader(withoutTable(raw, index, "COLR")))
-		if err != nil {
+		if ld, err = loadFace(withoutTable(raw, index, "COLR"), index); err != nil {
 			return nil, fmt.Errorf("parsing font: %w", err)
 		}
-		loaders = hidden
 	}
-	gt, err := font.NewFont(loaders[index])
+	gt, err := parseFont(ld)
 	if err != nil {
 		return nil, fmt.Errorf("loading font: %w", err)
 	}
-	return newFace(raw, index, loaders[index], gt), nil
+	return newFace(raw, index, ld, gt), nil
+}
+
+// parseFont parses the tables of a font. The parser sizes and indexes its
+// slices with counts read from the font, and counts that contradict each
+// other (more long metrics in hhea than glyphs in maxp, for one) make it
+// panic: such a font is reported as malformed instead.
+func parseFont(ld *opentype.Loader) (ft *font.Font, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			ft, err = nil, fmt.Errorf("malformed font tables: %v", r)
+		}
+	}()
+	return font.NewFont(ld)
 }
 
 func newFace(raw []byte, index int, ld *opentype.Loader, gt *font.Font) *Face {
@@ -128,6 +135,9 @@ func readAxes(ld *opentype.Loader) []Axis {
 func Decompress(data []byte) ([]byte, error) {
 	if len(data) < 4 || string(data[:3]) != "wOF" {
 		return data, nil
+	}
+	if err := checkInflation(data); err != nil {
+		return nil, fmt.Errorf("decoding WOFF: %w", err)
 	}
 	switch data[3] {
 	case 'F':

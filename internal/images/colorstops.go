@@ -10,7 +10,10 @@ import (
 )
 
 // maxHint is the exponent of a PDF interpolation function that stands for a
-// hint at the end of its segment, kept small enough to stay finite.
+// hint at the end of its segment, kept small enough to stay finite. It also
+// bounds the exponents of hints close to the end: a hint one ulp before the
+// next stop would give about 6e15, and with x^65536 the color already jumps
+// within the last 1e-5 of the segment, far below what can be rendered.
 const maxHint = 1 << 16
 
 // resolveLength returns the absolute value of l in px, percentages being
@@ -24,14 +27,23 @@ func resolveLength(logger *slog.Logger, l props.Length, ref float64) (float64, b
 		logging.Warnf(logger, "Unresolved calc() in a gradient, using the default instead")
 		return 0, false
 	}
+	var v float64
 	switch l.Dimension.Unit {
 	case "px", "":
-		return l.Dimension.Value, true
+		v = l.Dimension.Value
 	case "%":
-		return ref * l.Dimension.Value / 100, true
+		v = ref * l.Dimension.Value / 100
+	default:
+		logging.Warnf(logger, "Unsupported unit %q in a gradient, using the default instead", l.Dimension.Unit)
+		return 0, false
 	}
-	logging.Warnf(logger, "Unsupported unit %q in a gradient, using the default instead", l.Dimension.Unit)
-	return 0, false
+	// Numbers too large for a float64 ("1e400px") are infinite, and give
+	// no usable coordinate in the PDF.
+	if math.IsInf(v, 0) || math.IsNaN(v) {
+		logging.Warnf(logger, "Infinite length in a gradient, using the default instead")
+		return 0, false
+	}
+	return v, true
 }
 
 // processColorStops gives the color stops and hints positions along a
@@ -102,7 +114,20 @@ func processColorStops(logger *slog.Logger, vectorLength float64, positions []*p
 		case before == after:
 			pdfHints[i] = 1
 		default:
-			pdfHints[i] = math.Log(0.5) / math.Log((hint-before)/(after-before))
+			// Halved, which is exact, so that the distances between huge
+			// positions do not overflow.
+			ratio := (hint/2 - before/2) / (after/2 - before/2)
+			switch {
+			case ratio >= 1:
+				// Rounded to the end of a segment between huge positions.
+				pdfHints[i] = maxHint
+			case ratio <= 0:
+				pdfHints[i] = 0
+			case math.IsNaN(ratio):
+				pdfHints[i] = 1
+			default:
+				pdfHints[i] = min(math.Log(0.5)/math.Log(ratio), maxHint)
+			}
 		}
 	}
 
@@ -118,12 +143,14 @@ func processColorStops(logger *slog.Logger, vectorLength float64, positions []*p
 func normalizeStopPositions(positions []float64) (first, last float64, normalized []float64) {
 	first, last = positions[0], positions[len(positions)-1]
 	normalized = make([]float64, len(positions))
-	total := last - first
+	// Halved, which is exact, so that the distance between huge positions
+	// does not overflow.
+	total := last/2 - first/2
 	if total == 0 {
 		return first, last, normalized
 	}
 	for i, p := range positions {
-		normalized[i] = (p - first) / total
+		normalized[i] = (p/2 - first/2) / total
 	}
 	return first, last, normalized
 }

@@ -249,3 +249,17 @@ func TestMissingCodesDoNotTakeTheCodeOfAGlyph(t *testing.T) {
 		t.Errorf("MissingCID = %d, want 0 (.notdef)", got)
 	}
 }
+
+// A whole font of 65535 glyphs gives its first missing character the last
+// two-byte code, which the CIDSet of a PDF 1.4 file must still hold.
+func TestCIDSetHoldsTheLastCode(t *testing.T) {
+	f := newTestFont(t, true)
+	f.glyphCount = maxCID
+	if cid := f.MissingCID('☃', 500); cid != maxCID {
+		t.Fatalf("code = %d, want %d", cid, maxCID)
+	}
+	set := cidSet(f.widths)
+	if len(set) != (maxCID+1)/8 || set[len(set)-1] != 0x01 || set[0] != 0x80 {
+		t.Errorf("CIDSet of %d bytes ending with %x", len(set), set[len(set)-1])
+	}
+}

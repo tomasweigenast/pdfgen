@@ -111,6 +111,12 @@ func parseTables(tables map[string][]byte, version uint32) (*Font, error) {
 		tables["CFF "] = placeholderCFF(len(cid.charStrings))
 	}
 
+	// The font parser cannot be stopped once it loops on a DICT.
+	if table, ok := tables["CFF "]; ok {
+		if err := checkCFFRealNumbers(table); err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrUnsupported, err)
+		}
+	}
 	// A single face parses faster and without the collection directory.
 	standalone := writeSFNT(version, tables)
 	sf, err := parseSFNT(standalone)
@@ -134,7 +140,32 @@ func parseTables(tables map[string][]byte, version uint32) (*Font, error) {
 	if !sf.IsCFF && !sf.IsTrueType {
 		return nil, fmt.Errorf("%w: no outlines", ErrUnsupported)
 	}
+	if sf.IsTrueType && sf.Glyf != nil {
+		// Bounding the components of all the glyphs bounds those of any
+		// subset, which is then safe to compute.
+		all := make([]uint16, sf.NumGlyphs())
+		for g := range all {
+			all[g] = uint16(g)
+		}
+		if err := checkComposites(all, glyfData(sf)); err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrUnsupported, err)
+		}
+	}
 	return &Font{sfnt: sf, cid: cid}, nil
+}
+
+// glyfData returns the function that gives the glyf data of a glyph of sf,
+// nil for glyphs whose loca offsets fall outside the table: the font parser
+// slices the table with them unchecked.
+func glyfData(sf *tdfont.SFNT) func(uint16) []byte {
+	return func(g uint16) (data []byte) {
+		defer func() {
+			if recover() != nil {
+				data = nil
+			}
+		}()
+		return sf.Glyf.Get(g)
+	}
 }
 
 func parseSFNT(data []byte) (sf *tdfont.SFNT, err error) {
@@ -279,6 +310,11 @@ func (f *Font) Subset(glyphs []uint16, opts Options) ([]byte, error) {
 					tags = append(tags, t)
 				}
 			}
+		}
+	}
+	if f.sfnt.IsTrueType && f.sfnt.Glyf != nil {
+		if err := checkComposites(glyphs, glyfData(f.sfnt)); err != nil {
+			return nil, fmt.Errorf("subsetting font: %w", err)
 		}
 	}
 	// Subset gives up on glyphs it cannot find, and modifies the slice it is
@@ -454,8 +490,11 @@ func (f *Font) rewriteOutlines(tables map[string][]byte, glyphs []uint16, opts O
 		return nil
 	}
 	var notdef []byte
-	if opts.KeepNotdef && f.sfnt.Glyf != nil && !f.sfnt.Glyf.IsComposite(0) {
-		notdef = f.sfnt.Glyf.Get(0)
+	if opts.KeepNotdef && f.sfnt.Glyf != nil {
+		// A composite .notdef would need its components.
+		if data := glyfData(f.sfnt)(0); len(data) == 0 || data[0]&0x80 == 0 {
+			notdef = data
+		}
 	}
 	return rewriteGlyf(tables, func(i int, g []byte) []byte {
 		if i < len(glyphs) && glyphs[i] == 0 && notdef != nil {

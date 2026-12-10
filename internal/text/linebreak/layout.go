@@ -102,8 +102,9 @@ func (l *Line) extents() (y, height int) {
 
 func (r *Run) extents() (y, height int) {
 	// Every glyph, empty ones included, spans the ascent and descent of
-	// the font.
-	if len(r.Glyphs) == 0 {
+	// the font. A tab has a glyph even when no font is available, and
+	// then no extent.
+	if len(r.Glyphs) == 0 || r.Face == nil {
 		return 0, 0
 	}
 	m := r.Face.Metrics(r.Size)
@@ -222,9 +223,10 @@ func (l *Layout) setText(text string, justify bool) {
 	if justify {
 		wordSpacing += l.JustificationSpacing
 	}
+	wordSpacing = clampSpacing(wordSpacing)
 	letterSpacing := 0
 	if l.Style.LetterSpacing != 0 {
-		letterSpacing = int(l.Style.LetterSpacing * fonts.UnitsPerPx)
+		letterSpacing = int(clampSpacing(l.Style.LetterSpacing) * fonts.UnitsPerPx)
 	}
 	wordBreaking := l.Style.overflowWrapBreaksWords()
 
@@ -291,6 +293,19 @@ func (l *Layout) setText(text string, justify bool) {
 	l.lines, l.built = nil, false
 }
 
+// maxSpacing bounds letter-spacing and word-spacing, in px. Glyph
+// advances are 32-bit in 1/1024 px: a larger spacing would overflow them,
+// and is wider than any page anyway.
+const maxSpacing = 1 << 16
+
+// clampSpacing returns a spacing within ±maxSpacing, and 0 for NaN.
+func clampSpacing(v float64) float64 {
+	if math.IsNaN(v) {
+		return 0
+	}
+	return max(-maxSpacing, min(v, maxSpacing))
+}
+
 // resize returns a zeroed slice of n elements, reusing the array of s when
 // it is large enough.
 func resize[T any](s []T, n int) []T {
@@ -333,20 +348,45 @@ func (l *Layout) FirstLineRTL() bool {
 
 // tabWidth returns the distance between tab stops in 1/1024 px.
 func (l *Layout) tabWidth() int {
-	var width int
+	var w float64
 	if ts := l.Style.tabSize(); ts.IsLength {
-		width = int(ts.Length)
+		w = ts.Length
 	} else {
-		spaces := newLayout(l.ctx, l.Style, l.JustificationSpacing, nil)
-		spaces.SetText(strings.Repeat(" ", ts.Spaces))
-		w, _ := LineSize(spaces.FirstLine(), l.Style)
-		width = int(math.RoundToEven(w))
+		// Every space but the last adds the same advance, so a tab size
+		// larger than maxTabSpaces is measured on maxTabSpaces spaces and
+		// extended, instead of laying out as many spaces as it asks for.
+		n := max(ts.Spaces, 0)
+		measured := min(n, maxTabSpaces)
+		w = l.spacesWidth(measured)
+		if n > measured {
+			w += float64(n-measured) * (w - l.spacesWidth(measured-1))
+		}
+		w = math.RoundToEven(w)
 	}
+	// Negative and non-finite sizes are invalid; sizes wider than any line
+	// that wraps all put the next tab stop past the end of the line.
+	if math.IsNaN(w) || w < 0 {
+		w = 0
+	}
+	width := int(min(w, maxWrapWidth))
 	// A zero distance would make every tab stop the same.
 	if width == 0 {
 		width = 1
 	}
 	return width * fonts.UnitsPerPx
+}
+
+// maxTabSpaces is the largest number of spaces laid out to measure a
+// tab-size given in spaces (CSS Text 3 §4.2); larger sizes are extended
+// from the width of this many spaces.
+const maxTabSpaces = 64
+
+// spacesWidth returns the width in px of n spaces in the style of l.
+func (l *Layout) spacesWidth(n int) float64 {
+	spaces := newLayout(l.ctx, l.Style, l.JustificationSpacing, nil)
+	spaces.SetText(strings.Repeat(" ", max(n, 0)))
+	w, _ := LineSize(spaces.FirstLine(), l.Style)
+	return w
 }
 
 func (l *Layout) primaryFace() *fonts.Face {

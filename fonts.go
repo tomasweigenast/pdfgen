@@ -7,9 +7,19 @@ import "github.com/tomasweigenast/pdfgen/internal/text/fonts"
 // between renderings to reuse the index of system fonts and the fonts
 // already loaded; a zero Options makes a new one for each rendering.
 //
-// A FontConfiguration must not be used by several renderings at the same
-// time, nor by a rendering while documents rendered with it are written.
-// The documents rendered with one can be written at the same time.
+// A FontConfiguration can be shared by renderings running at the same time
+// in different goroutines, and by the writing of the documents rendered with
+// it: they take turns to use it, as its fonts keep what they find and
+// measure. Renderings that should run in parallel need configurations of
+// their own.
+//
+// A configuration keeps the @font-face fonts of the documents rendered with
+// it, and what it finds and measures for them. Before a rendering, once that
+// passes its limits (256 @font-face rules or 64 MiB of their fonts, 16384
+// remembered faces and measures, 1024 sizes of a face), it forgets what it
+// found and measured, and the @font-face fonts once no document rendered
+// with it can still be written. A document can only rely on the @font-face
+// fonts it declares: those of earlier documents may have been forgotten.
 type FontConfiguration struct {
 	config *fonts.FontConfiguration
 }

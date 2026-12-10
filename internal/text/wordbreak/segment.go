@@ -256,6 +256,10 @@ func (s *segmenter) word(pos, end int) int {
 	for next := pos + length; length > 0 && next < end && s.rules.suffix(s.char(next)) && s.char(next) != s.char(next-1); next = pos + length {
 		length++
 	}
+	// Nor before a mark following an absorbed suffix.
+	for pos+length < end && isMark(s.char(pos+length)) {
+		length++
+	}
 	return length
 }
 

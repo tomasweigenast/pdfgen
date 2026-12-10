@@ -1,6 +1,9 @@
 package svg
 
-import "github.com/tomasweigenast/pdfgen/internal/images"
+import (
+	"github.com/tomasweigenast/pdfgen/internal/images"
+	"github.com/tomasweigenast/pdfgen/internal/urls"
+)
 
 func init() {
 	tags["image"] = drawImage
@@ -22,6 +25,11 @@ func drawImage(s *SVG, node *Node, fontSize float64) {
 	}
 	image, err := s.env.GetImage(url, "image/*", images.OrientationFromImage)
 	if err != nil {
+		if urls.IsFatal(err) {
+			// The fetcher asks for the rendering to stop: drawing is what
+			// leaves the document without a way to return the error.
+			s.stream.SetFatal(err)
+		}
 		fail("%v", err)
 	}
 	if image == nil {
@@ -88,8 +96,11 @@ func drawImage(s *SVG, node *Node, fontSize float64) {
 		rendering = "auto"
 	}
 	if nested, ok := image.(*Image); ok {
-		// Nested documents count their nodes with those of this one.
-		nested.draw(s.stream, intrinsicWidth, intrinsicHeight, s.visited)
+		// Nested documents count their nodes and their nesting with those
+		// of this one: a document including itself, or a server answering
+		// each URL with a document including another URL, would otherwise
+		// nest images until the memory is exhausted.
+		nested.draw(s.stream, intrinsicWidth, intrinsicHeight, s.visited, s.depth)
 	} else {
 		image.Draw(s.stream, intrinsicWidth, intrinsicHeight, rendering)
 	}

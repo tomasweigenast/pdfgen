@@ -21,6 +21,7 @@ Inspired by [WeasyPrint](https://github.com/Kozea/WeasyPrint).
 - PDF output: subset fonts (TrueType, CFF, CID-keyed CFF, variable fonts at their instance, bitmap fonts), links, named destinations, outlines, document metadata, optional image recompression and resolution limits.
 - Tagged PDF for accessibility, PDF form fields from HTML form controls, embedded attachments, XMP metadata, ICC color profiles (`@color-profile`, `device-cmyk()`) and output intents.
 - PDF/A (1b, 2b, 3b, 2u, 3u, 4u, 1a, 2a, 3a, 4e, 4f), PDF/UA (1, 2) and PDF/X (1a, 3, 4, 5g) variants; see [PDF standards](#pdf-standards).
+- Fuzz-tested parsers and explicit resource limits; see [Untrusted documents](#untrusted-documents).
 
 ## Quick start
 
@@ -125,6 +126,7 @@ their value attached (`-j80`). `pdfgen -h` lists them all:
 | URL fetcher | `-t`, `--timeout SECONDS` | time limit of HTTP requests |
 | | `--allowed-protocols PROTOCOLS` | only fetch URLs of these comma-separated protocols |
 | | `--no-http-redirects` | do not follow HTTP redirects |
+| | `--block-private-networks` | do not connect to loopback, private or link-local addresses; with a proxy from the environment, the proxy is checked instead of the host |
 | | `--fail-on-http-errors` | stop at the first HTTP error |
 | | `--http-header NAME:VALUE` | add a header to HTTP requests; repeatable |
 | Logging | `-v`, `--verbose` | show warnings and the steps of the rendering |
@@ -386,6 +388,42 @@ options of the writing give another one:
 ```go
 doc, err := html.Render(pdfgen.Options{Logger: requestLogger})
 ```
+
+## Untrusted documents
+
+pdfgen is tested with malformed and hostile input. The parsers of HTML, CSS,
+SVG, fonts, images and URLs have fuzz tests, about 70 in total, and the whole
+pipeline is fuzzed with generated documents. A broken style sheet, font or
+image logs a warning and the rendering goes on; it is not meant to take the
+process down.
+
+Input that would grow without bound meets a limit: nesting depth, `@import`
+chains, `var()` substitution, table spans, grid tracks, SVG `<use>` expansion,
+decoded image size, decompressed fonts, response bodies and the number of
+pages, among others. Reaching a limit logs a warning and leaves out that part
+of the document.
+
+Two things are left to you, because the defaults suit documents you wrote
+yourself:
+
+- A document may load `file:` URLs and reach any host. For HTML you do not
+  control, restrict the fetcher with `--allowed-protocols https,data` and
+  `--block-private-networks`, or in Go:
+
+  ```go
+  fetcher := pdfgen.NewDefaultFetcher()
+  fetcher.AllowedProtocols = []string{"https", "data"}
+  fetcher.BlockPrivateNetworks = true
+  html, err := pdfgen.HTMLFromString(src, pdfgen.WithFetcher(fetcher))
+  ```
+
+- The limits bound memory and time, but a large document still costs what it
+  costs. Give renderings of untrusted input a memory limit and a timeout of
+  your own.
+
+If a document crashes pdfgen or makes it use an unreasonable amount of memory
+or time, please open an issue with the input. To report a way around the
+fetcher restrictions or another vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## Development
 

@@ -172,6 +172,70 @@ jobs:
       - run: go test ./...
         if: runner.os == 'Windows'
 
+  # The race detector needs cgo and is only exercised on Linux; the
+  # Linux/macOS/Windows matrix above runs the regular tests.
+  race:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Cache APT packages
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/apt-archives
+          key: apt-race-ubuntu-24.04-${{ runner.arch }}-ghostscript-v1
+      - name: Install Ghostscript
+        env:
+          APT_ARCHIVES: ${{ runner.temp }}/apt-archives
+        run: |
+          sudo mkdir -p "$APT_ARCHIVES/partial"
+          sudo chmod -R a+rwx "$APT_ARCHIVES"
+          sudo apt-get -o Dir::Cache::archives="$APT_ARCHIVES" update
+          sudo apt-get -o Dir::Cache::archives="$APT_ARCHIVES" install -y ghostscript
+          # apt leaves a root-only lock file that the cache cannot archive.
+          sudo rm -rf "$APT_ARCHIVES/lock" "$APT_ARCHIVES/partial"
+          sudo chmod -R a+rX "$APT_ARCHIVES"
+      - run: gs --version
+      # One package at a time: the detector multiplies memory use several
+      # times, and running the heavy packages together can exhaust the runner.
+      - run: go test -race -p 1 ./...
+
+  # Reports known vulnerabilities reachable from the code and from the Go
+  # standard library the toolchain in go.mod provides.
+  govulncheck:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Restore govulncheck
+        id: govulncheck-cache
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/govulncheck
+          key: govulncheck-${{ runner.os }}-${{ runner.arch }}-v1.10.0-${{ hashFiles('go.mod') }}
+      - name: Install govulncheck
+        if: steps.govulncheck-cache.outputs.cache-hit != 'true'
+        env:
+          GOBIN: ${{ runner.temp }}/govulncheck
+        run: go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+      - run: echo "$RUNNER_TEMP/govulncheck" >> "$GITHUB_PATH"
+      - run: govulncheck ./...
+
   # Exercise the release configuration and all six archives without publishing.
   packaging:
     runs-on: ubuntu-latest
@@ -329,7 +393,9 @@ jobs:
   result:
     name: CI result
     if: always()
-    needs: [lint, build, test, verapdf, packaging, container]
+    # race is not required yet: internal/layout needs more memory under -race
+    # than a first run has shown to fit. Add it once it has passed in CI.
+    needs: [lint, build, test, govulncheck, verapdf, packaging, container]
     runs-on: ubuntu-latest
     steps:
       - name: Require all checks

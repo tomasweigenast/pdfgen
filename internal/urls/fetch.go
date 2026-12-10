@@ -11,12 +11,14 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -91,8 +93,9 @@ const UserAgent = "pdfgen"
 // DefaultFetcher fetches file:, http:, https: and data: URLs. Other schemes,
 // FTP included, are rejected with an error.
 type DefaultFetcher struct {
-	// Timeout bounds connecting and waiting for the response headers. Zero
-	// or less means no limit.
+	// Timeout bounds connecting, waiting for the response headers and
+	// each wait for more of the body, like a socket timeout: a body that
+	// keeps arriving may take longer in total. Zero or less means no limit.
 	Timeout time.Duration
 	// TLSConfig configures HTTPS connections; nil uses the defaults.
 	TLSConfig *tls.Config
@@ -107,6 +110,18 @@ type DefaultFetcher struct {
 	AllowRedirects bool
 	// FailOnErrors makes every error a *FatalError.
 	FailOnErrors bool
+	// BlockPrivateNetworks refuses HTTP connections to loopback, private,
+	// link-local (such as the 169.254.169.254 metadata service), shared
+	// (100.64.0.0/10), multicast and unspecified addresses, so that a
+	// document cannot make the renderer reach the machine or network it
+	// runs on. The check is made on the address being dialled, after name
+	// resolution, so that it also holds for redirects and for names that
+	// resolve differently from one lookup to the next. When a proxy is
+	// configured in the environment, the proxy is what is dialled and
+	// checked, not the final host, and a proxy on a private address makes
+	// every HTTP fetch fail. It does not restrict file: URLs; use
+	// AllowedProtocols for that.
+	BlockPrivateNetworks bool
 
 	once   sync.Once
 	client *http.Client
@@ -127,22 +142,50 @@ const (
 
 func (f *DefaultFetcher) httpClient() *http.Client {
 	f.once.Do(func() {
+		dialer := &net.Dialer{Timeout: f.Timeout}
+		if f.BlockPrivateNetworks {
+			dialer.Control = func(_, address string, _ syscall.RawConn) error {
+				return blockedAddress(address)
+			}
+		}
 		transport := &http.Transport{
 			Proxy:                 http.ProxyFromEnvironment,
-			DialContext:           (&net.Dialer{Timeout: f.Timeout}).DialContext,
+			DialContext:           dialer.DialContext,
 			TLSClientConfig:       f.TLSConfig,
 			TLSHandshakeTimeout:   f.Timeout,
 			ResponseHeaderTimeout: f.Timeout,
 			ForceAttemptHTTP2:     true,
+			// A connection kept for the next request of a rendering keeps two
+			// goroutines and a socket; the renderings close them when they end
+			// (see CloseIdle), and this bounds how long a connection that
+			// nothing closes may stay open.
+			IdleConnTimeout: idleConnTimeout,
 		}
 		f.client = &http.Client{Transport: transport, CheckRedirect: f.checkRedirect}
 	})
 	return f.client
 }
 
+// idleConnTimeout is how long an unused HTTP connection stays open, the
+// value of http.DefaultTransport.
+const idleConnTimeout = 90 * time.Second
+
+// CloseIdle closes the HTTP connections that f keeps open for later requests,
+// when f is a *DefaultFetcher, so that a rendering leaves no connection, nor
+// the goroutines that serve it, behind. The requests in progress are not
+// affected, and later ones open new connections.
+func CloseIdle(f Fetcher) {
+	if d, ok := f.(*DefaultFetcher); ok && d != nil {
+		d.httpClient().CloseIdleConnections()
+	}
+}
+
 func (f *DefaultFetcher) checkRedirect(req *http.Request, via []*http.Request) error {
 	if !f.AllowRedirects {
 		return http.ErrUseLastResponse
+	}
+	if !f.protocolAllowed(req.URL.Scheme) {
+		return fmt.Errorf("redirect to a URI that uses a disallowed protocol: %s", req.URL)
 	}
 	target := req.URL.String()
 	seen := map[string]int{target: 1}
@@ -151,6 +194,72 @@ func (f *DefaultFetcher) checkRedirect(req *http.Request, via []*http.Request) e
 	}
 	if seen[target] >= maxRepeats || len(seen) >= maxRedirects {
 		return errors.New("redirect error: infinite loop detected")
+	}
+	return nil
+}
+
+func (f *DefaultFetcher) protocolAllowed(scheme string) bool {
+	return f.AllowedProtocols == nil || slices.ContainsFunc(f.AllowedProtocols, func(p string) bool {
+		return strings.EqualFold(p, scheme)
+	})
+}
+
+// blockedV4 lists the IPv4 ranges, besides loopback, private, link-local,
+// multicast and unspecified, that are not public unicast: "this network"
+// (RFC 1122), shared address space (RFC 6598), IETF protocol assignments
+// (RFC 6890), benchmarking (RFC 2544) and reserved, broadcast included
+// (RFC 1112).
+var blockedV4 = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"),
+	netip.MustParsePrefix("100.64.0.0/10"),
+	netip.MustParsePrefix("192.0.0.0/24"),
+	netip.MustParsePrefix("198.18.0.0/15"),
+	netip.MustParsePrefix("240.0.0.0/4"),
+}
+
+var (
+	// IPv6 ranges that carry an IPv4 address, which is what the packets
+	// reach: NAT64 (RFC 6052, RFC 8215), 6to4 (RFC 3056) and IPv4-compatible
+	// addresses (RFC 4291 §2.5.5.1).
+	nat64     = netip.MustParsePrefix("64:ff9b::/96")
+	nat64104  = netip.MustParsePrefix("64:ff9b:1::/48")
+	sixToFour = netip.MustParsePrefix("2002::/16")
+	v4Compat  = netip.MustParsePrefix("::/96")
+	// Teredo (RFC 4380) hides its IPv4 server and client addresses, so it
+	// is refused whole.
+	teredo = netip.MustParsePrefix("2001::/32")
+)
+
+// embeddedIPv4 returns the IPv4 address that an IPv6 address of a
+// translation or tunnelling range stands for.
+func embeddedIPv4(ip netip.Addr) (netip.Addr, bool) {
+	b := ip.As16()
+	switch {
+	case nat64.Contains(ip), nat64104.Contains(ip), v4Compat.Contains(ip) && !ip.IsUnspecified() && !ip.IsLoopback():
+		return netip.AddrFrom4([4]byte(b[12:16])), true
+	case sixToFour.Contains(ip):
+		return netip.AddrFrom4([4]byte(b[2:6])), true
+	}
+	return netip.Addr{}, false
+}
+
+// blockedAddress returns an error when address, an IP and port as dialled,
+// is not a public unicast address. IPv4 addresses mapped into or embedded
+// in IPv6 are judged as IPv4.
+func blockedAddress(address string) error {
+	ap, err := netip.ParseAddrPort(address)
+	if err != nil {
+		return fmt.Errorf("refusing to connect to %s: not an IP address", address)
+	}
+	ip := ap.Addr().Unmap()
+	if v4, ok := embeddedIPv4(ip); ok {
+		ip = v4
+	}
+	blocked := ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsUnspecified() ||
+		ip.IsMulticast() || teredo.Contains(ip) ||
+		slices.ContainsFunc(blockedV4, func(p netip.Prefix) bool { return p.Contains(ip) })
+	if blocked {
+		return fmt.Errorf("refusing to connect to %s: private network address", address)
 	}
 	return nil
 }
@@ -172,9 +281,7 @@ func (f *DefaultFetcher) fetch(ctx context.Context, url string, headers http.Hea
 	if scheme == "" {
 		return nil, fmt.Errorf("not an absolute URI: %s", url)
 	}
-	if f.AllowedProtocols != nil && !slices.ContainsFunc(f.AllowedProtocols, func(p string) bool {
-		return strings.EqualFold(p, scheme)
-	}) {
+	if !f.protocolAllowed(scheme) {
 		return nil, fmt.Errorf("URI uses disallowed protocol: %s", url)
 	}
 	switch scheme {
@@ -191,8 +298,10 @@ func (f *DefaultFetcher) fetch(ctx context.Context, url string, headers http.Hea
 }
 
 func (f *DefaultFetcher) fetchHTTP(ctx context.Context, url string, headers http.Header) (*Response, error) {
+	ctx, cancel := context.WithCancel(ctx)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
+		cancel()
 		return nil, err
 	}
 	req.Header.Set("User-Agent", UserAgent)
@@ -206,14 +315,16 @@ func (f *DefaultFetcher) fetchHTTP(ctx context.Context, url string, headers http
 
 	resp, err := f.httpClient().Do(req)
 	if err != nil {
+		cancel()
 		return nil, err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		resp.Body.Close()
+		cancel()
 		return nil, &HTTPError{Status: resp.StatusCode, URL: url}
 	}
 
-	body := decodeBody(resp.Body, resp.Header.Get("Content-Encoding"))
+	body := decodeBody(newIdleBody(resp.Body, f.Timeout, cancel), resp.Header.Get("Content-Encoding"))
 	resp.Header.Del("Content-Encoding")
 	out := &Response{
 		URL:    resp.Request.URL.String(),
@@ -238,14 +349,96 @@ func parseContentType(value string) (mimeType, charset string) {
 	return mt, params["charset"]
 }
 
-// decodeBody undoes a gzip content coding. Any other coding is left as is. The
-// decoder starts reading on first use, so an empty body is not an error until
-// it is read.
+// errBodyTimeout is returned when no body bytes arrive within the timeout.
+var errBodyTimeout = errors.New("timed out reading the response body")
+
+// idleBody cancels the request when a read waits longer than timeout, so a
+// server that stalls after the headers cannot hang the caller. Only the time
+// spent inside Read counts: a caller may pause between reads for as long as
+// it likes. Closing it releases the request.
+type idleBody struct {
+	src     io.ReadCloser
+	timeout time.Duration
+	cancel  context.CancelFunc
+	timer   *time.Timer
+
+	mu      sync.Mutex
+	reading bool
+	expired bool
+}
+
+func newIdleBody(src io.ReadCloser, timeout time.Duration, cancel context.CancelFunc) *idleBody {
+	b := &idleBody{src: src, timeout: timeout, cancel: cancel}
+	if timeout > 0 {
+		b.timer = time.AfterFunc(timeout, b.expire)
+		b.timer.Stop()
+	}
+	return b
+}
+
+// expire cancels the request if a read is still waiting; a timer that
+// fires just after the read returned does nothing.
+func (b *idleBody) expire() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.reading {
+		b.expired = true
+		b.cancel()
+	}
+}
+
+func (b *idleBody) setReading(reading bool) {
+	b.mu.Lock()
+	b.reading = reading
+	b.mu.Unlock()
+}
+
+func (b *idleBody) Read(p []byte) (int, error) {
+	if b.timer == nil {
+		return b.src.Read(p)
+	}
+	b.setReading(true)
+	b.timer.Reset(b.timeout)
+	n, err := b.src.Read(p)
+	b.timer.Stop()
+	b.setReading(false)
+	if err != nil && err != io.EOF {
+		b.mu.Lock()
+		if b.expired {
+			err = errBodyTimeout
+		}
+		b.mu.Unlock()
+	}
+	return n, err
+}
+
+func (b *idleBody) Close() error {
+	if b.timer != nil {
+		b.timer.Stop()
+	}
+	err := b.src.Close()
+	b.cancel()
+	return err
+}
+
+// maxDecodedBody bounds the size of an HTTP response body once its content
+// coding is undone. It is a variable only so that tests can lower it.
+// Deflate inflates up to about 1000 times, so without it a body of a few
+// megabytes expands to gigabytes in memory, and a server can stream a body
+// that never ends to a consumer that reads it whole. 256 MiB is far above
+// any stylesheet, image or attachment a page uses.
+var maxDecodedBody int64 = 256 << 20
+
+var errBodyTooLarge = errors.New("response body is too large")
+
+// decodeBody undoes a gzip content coding and bounds the size of the result
+// by maxDecodedBody. Any other coding is left as is. The decoder starts
+// reading on first use, so an empty body is not an error until it is read.
 func decodeBody(body io.ReadCloser, coding string) io.ReadCloser {
 	if coding == "gzip" {
 		return &decodedBody{src: body, open: func(r io.Reader) (io.Reader, error) { return gzip.NewReader(r) }}
 	}
-	return body
+	return &decodedBody{src: body, open: func(r io.Reader) (io.Reader, error) { return r, nil }}
 }
 
 type decodedBody struct {
@@ -253,6 +446,7 @@ type decodedBody struct {
 	open func(io.Reader) (io.Reader, error)
 	r    io.Reader
 	err  error
+	n    int64
 }
 
 func (d *decodedBody) Read(p []byte) (int, error) {
@@ -265,7 +459,14 @@ func (d *decodedBody) Read(p []byte) (int, error) {
 	if d.err != nil {
 		return 0, d.err
 	}
-	return d.r.Read(p)
+	n, err := d.r.Read(p)
+	if d.n += int64(n); d.n > maxDecodedBody {
+		n -= int(d.n - maxDecodedBody)
+		d.n = maxDecodedBody
+		d.err = errBodyTooLarge
+		return n, d.err
+	}
+	return n, err
 }
 
 func (d *decodedBody) Close() error { return d.src.Close() }
@@ -283,6 +484,11 @@ func fetchFile(url string) (*Response, error) {
 		path = path[1:]
 	}
 	path = filepath.FromSlash(path)
+	if runtime.GOOS == "windows" && isUNCPath(path) {
+		// Opening a share makes Windows authenticate to its host with the
+		// user's credentials, which a document must not be able to trigger.
+		return nil, fmt.Errorf("file URL names a network share: %s", url)
+	}
 	file, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -304,7 +510,24 @@ func fetchFile(url string) (*Response, error) {
 	header.Set("Content-Type", mimeType)
 	header.Set("Content-Length", fmt.Sprint(info.Size()))
 	header.Set("Last-Modified", info.ModTime().UTC().Format(http.TimeFormat))
-	return &Response{URL: url, Status: http.StatusOK, Header: header, MIMEType: mimeType, Body: file}, nil
+	var body io.ReadCloser = file
+	if !info.Mode().IsRegular() {
+		// A device or a pipe (file:///dev/zero) has no end: bound it like a
+		// response body. Regular files keep the *os.File, which consumers
+		// use to read unchanged files again.
+		body = &decodedBody{src: file, open: func(r io.Reader) (io.Reader, error) { return r, nil }}
+	}
+	return &Response{URL: url, Status: http.StatusOK, Header: header, MIMEType: mimeType, Body: body}, nil
+}
+
+// isUNCPath reports whether a Windows path names a network share or a
+// device namespace (\\server\share, \\?\..., \\.\..., \??\...), with either
+// kind of slash.
+func isUNCPath(path string) bool {
+	p := strings.ReplaceAll(path, "/", `\`)
+	// \??\ is passed through as an NT object path, where \??\UNC\ is a
+	// share as well.
+	return strings.HasPrefix(p, `\\`) || strings.HasPrefix(p, `\??\`)
 }
 
 // fetchData decodes a data: URL (RFC 2397). Percent escapes are decoded even

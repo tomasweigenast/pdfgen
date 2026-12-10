@@ -1,0 +1,7 @@
+go test fuzz v1
+byte('\x1a')
+float64(50)
+float64(37.5)
+float64(1200)
+float64(15)
+[]byte("10000 \xc0r@00000000100000\xc0r@00000000")

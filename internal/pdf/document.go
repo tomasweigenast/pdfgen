@@ -10,6 +10,7 @@ import (
 	"github.com/tomasweigenast/pdfgen/internal/matrix"
 	"github.com/tomasweigenast/pdfgen/internal/pdf/anchors"
 	"github.com/tomasweigenast/pdfgen/internal/pdf/stream"
+	"github.com/tomasweigenast/pdfgen/internal/urls"
 )
 
 // Page is a laid-out page ready to be painted.
@@ -23,6 +24,11 @@ type Page struct {
 	// Anchors, Links and Bookmarks are the positions of the page that the
 	// document structures point at, in CSS pixels from its top-left corner.
 	anchors.Data
+	// Fetcher opens the files that the links of the page name as
+	// attachments. It is the fetcher that rendered the page, so that pages
+	// combined into another document do not get the fetcher of that one. Nil
+	// means the fetcher of the document being written.
+	Fetcher urls.Fetcher
 }
 
 // NewPage returns the page of a page box, setting the transformation matrices

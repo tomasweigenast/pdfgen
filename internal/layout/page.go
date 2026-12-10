@@ -12,49 +12,106 @@ import (
 	"github.com/tomasweigenast/pdfgen/internal/css/computed"
 	"github.com/tomasweigenast/pdfgen/internal/css/props"
 	"github.com/tomasweigenast/pdfgen/internal/css/targets"
+	"github.com/tomasweigenast/pdfgen/internal/html"
 	"github.com/tomasweigenast/pdfgen/internal/units"
 )
 
 // maxPages stops a layout that does not progress from filling the memory
-// with pages.
-const maxPages = 1 << 17
+// with pages. Each page keeps its boxes and the styles of the page and of
+// its margin boxes, about 100 kB even when empty, and a page can cost two
+// bytes of a document: one letter and a space on a tiny page. Past it the
+// layout fails, which keeps such documents under about 2 GB.
+const maxPages = 1 << 14
 
 // maxStalledPages is the number of pages in a row after which a layout that
-// keeps ending pages where one of the two previous pages ended, with the
-// same number of reported footnotes and no out-of-flow box left to place,
-// is considered stuck. A blank page or a change of page size can stall a
-// page or two; a layout that stalls this long never ends.
+// keeps ending pages where one of the stallWindow previous pages ended, with
+// the same number of reported footnotes and the same out-of-flow boxes left
+// to place at the same points, is considered stuck. A blank page or a change
+// of page size can stall a page or two; a layout that stalls this long never
+// ends.
 const maxStalledPages = 16
+
+// maxFootnoteOnlyPages is the number of pages in a row, after the end of the
+// content, that may leave as many footnotes to place as an earlier one did.
+// Each of these pages takes footnotes from those reported to it and footnotes
+// that call other footnotes report new ones, so the number can grow for a
+// while, but footnotes that never fit, such as footnotes in columns that
+// each report the others again, went through a few counts in turn up to
+// maxPages without the pages ending at the same points.
+const maxFootnoteOnlyPages = 64
+
+// stallWindow is the number of previous pages whose ends a page is compared
+// with. A layout that does not progress can go through several ends in turn
+// rather than repeat one: footnotes in columns that never fit left pages
+// ending at four points, one after the other, up to maxPages.
+const stallWindow = 8
 
 // pageEnd is where a page leaves the content, to detect stuck layouts.
 type pageEnd struct {
 	resume   ResumeAt
 	reported int
+	// outOfFlow are the out-of-flow boxes broken on the page, which the
+	// next page goes on with.
+	outOfFlow []outOfFlowEnd
+}
+
+// outOfFlowEnd is where an out-of-flow box broken on a page resumes. The box
+// is known by its element, as the boxes laid out again on each page are
+// copies.
+type outOfFlowEnd struct {
+	element *html.Element
+	tag     string
+	resume  ResumeAt
+}
+
+// pageEndOf returns where the page that the layout of ctx just made ends.
+func pageEndOf(ctx *Context, resume ResumeAt, reported int) pageEnd {
+	end := pageEnd{resume: resume.Clone(), reported: reported}
+	for _, record := range ctx.brokenOutOfFlow {
+		base := record.Original.Base()
+		// A flow that stays where it is can break the same box again on
+		// each page, at the same point: those copies pile up without any
+		// of them progressing, so they count once.
+		repeated := slices.ContainsFunc(end.outOfFlow, func(o outOfFlowEnd) bool {
+			return o.element == base.Element && o.tag == base.ElementTag && o.resume.Equal(record.ResumeAt)
+		})
+		if !repeated {
+			end.outOfFlow = append(end.outOfFlow, outOfFlowEnd{base.Element, base.ElementTag, record.ResumeAt.Clone()})
+		}
+	}
+	return end
 }
 
 func (e pageEnd) equal(other pageEnd) bool {
-	return e.reported == other.reported && e.resume.Equal(other.resume)
+	return e.reported == other.reported && e.resume.Equal(other.resume) &&
+		slices.EqualFunc(e.outOfFlow, other.outOfFlow, func(a, b outOfFlowEnd) bool {
+			return a.element == b.element && a.tag == b.tag && a.resume.Equal(b.resume)
+		})
 }
 
-// stallDetector counts the pages in a row that end where one of the two
-// previous pages ended, which catches layouts stuck on one page and layouts
-// alternating between two.
+// stallDetector counts the pages in a row that end where one of the
+// stallWindow previous pages ended, which catches layouts stuck on one page
+// and layouts going through a few ends in turn. Out-of-flow boxes broken across pages are part of
+// the end: they progress while the flow stays where it is, but a box broken
+// at the same point on each page does not, which happens when a line that
+// does not fit on the page holds a fixed box that is broken again on every
+// page.
 type stallDetector struct {
-	ends    [2]pageEnd // the ends of the two previous pages
+	ends    [stallWindow]pageEnd // the ends of the previous pages, the last one first
 	pages   int
 	stalled int
 }
 
 // add records the end of the next page and reports whether the layout is
-// stuck. outOfFlow tells whether out-of-flow boxes are left to place, which
-// can progress while the flow stays where it is.
-func (d *stallDetector) add(end pageEnd, outOfFlow bool) bool {
-	if !outOfFlow && ((d.pages >= 1 && end.equal(d.ends[0])) || (d.pages >= 2 && end.equal(d.ends[1]))) {
+// stuck.
+func (d *stallDetector) add(end pageEnd) bool {
+	if slices.ContainsFunc(d.ends[:min(d.pages, stallWindow)], end.equal) {
 		d.stalled++
 	} else {
 		d.stalled = 0
 	}
-	d.ends[1], d.ends[0] = d.ends[0], end
+	copy(d.ends[1:], d.ends[:])
+	d.ends[0] = end
 	d.pages++
 	return d.stalled >= maxStalledPages
 }
@@ -158,7 +215,7 @@ func makePage(ctx *Context, root boxes.Box, pageType cascade.PageType, resume Re
 			ctx.fail(fmt.Errorf("the root box is a %s box without children", root.Kind()))
 			return pageResult{}
 		}
-		root = parent.CopyWithChildren(nil)
+		root = blankPageRoot(parent)
 	}
 
 	// CSS Display 3 §2.1: the root box is block-level.
@@ -169,6 +226,14 @@ func makePage(ctx *Context, root boxes.Box, pageType cascade.PageType, resume Re
 	ctx.CreateBFC(nil, nil)
 	ctx.CurrentPage = pageNumber
 	ctx.CurrentPageFootnotes = nil
+	if ctx.stalledPages == 0 {
+		ctx.footnoteAreaLayouts = 0
+	} else {
+		// The pages of a layout that stays where it is repeat the work of
+		// the first of them, so they share its allowance, with what a page
+		// of ordinary footnotes needs for each of them.
+		ctx.footnoteAreaLayouts = min(ctx.footnoteAreaLayouts, maxFootnoteAreaLayouts-stalledPageFootnoteAreaLayouts)
+	}
 	ctx.FootnoteArea = footnoteArea
 
 	reported := ctx.ReportedFootnotes
@@ -208,10 +273,13 @@ func makePage(ctx *Context, root boxes.Box, pageType cascade.PageType, resume Re
 		if record.Original.IsFloated() {
 			result := floatLayout(ctx, record.Original, record.ContainingBlock, positioned, 0, record.ResumeAt)
 			fragment, fragmentResume = result.Box, result.ResumeAt
-			if _, seen := preloaded[record.BFCRoot]; !seen {
-				preloadedRoots = append(preloadedRoots, record.BFCRoot)
+			// A float that leaves nothing on this page excludes nothing.
+			if fragment != nil {
+				if _, seen := preloaded[record.BFCRoot]; !seen {
+					preloadedRoots = append(preloadedRoots, record.BFCRoot)
+				}
+				preloaded[record.BFCRoot] = append(preloaded[record.BFCRoot], fragment)
 			}
-			preloaded[record.BFCRoot] = append(preloaded[record.BFCRoot], fragment)
 		} else {
 			fragment, fragmentResume = absoluteBoxLayout(ctx, record.Original, record.ContainingBlock, &positioned.Fixed, 0, record.ResumeAt)
 		}
@@ -321,8 +389,6 @@ func makePage(ctx *Context, root boxes.Box, pageType cascade.PageType, resume Re
 		nextPage = ctx.PageMaker[pageNumber-1].NextPage
 	}
 
-	// Line boxes of this page are never needed again.
-	clear(ctx.lineResume)
 	return pageResult{Page: page, ResumeAt: resume, NextPage: nextPage}
 }
 
@@ -683,6 +749,24 @@ func pageSide(root boxes.Box, pageBreak string) string {
 	return ""
 }
 
+// blankPageRoot returns the root box of a blank page, which shows none of
+// the content of the document (CSS Paged Media 3 §3.3, blank pages). The
+// root box keeps its own decoration. A table root is a wrapper whose box is
+// the table (CSS 2.1 §17.4): the wrapper keeps an empty copy of the table,
+// without its rows, columns and captions, which a table wrapper always needs
+// to be laid out.
+func blankPageRoot(root boxes.Parent) boxes.Box {
+	var children []boxes.Box
+	if root.Base().IsTableWrapper {
+		if table := boxes.GetWrappedTable(root); table != nil {
+			empty := table.CopyWithChildren(nil).(boxes.TableLike)
+			empty.TableBase().ColumnGroups = nil
+			children = []boxes.Box{empty}
+		}
+	}
+	return root.CopyWithChildren(children)
+}
+
 // remakePage lays out the page at an index of the page maker, from the state
 // it stores, and updates the entry of the following page with the state at the
 // end of this one. Pages are made again one by one when what they show
@@ -742,6 +826,9 @@ func remakePage(index int, ctx *Context, root boxes.Box) pageResult {
 			ctx.PageMaker[index+1] = item
 		}
 	}
+	following := &ctx.PageMaker[index+1]
+	following.reportedFootnotes = slices.Clone(ctx.ReportedFootnotes)
+	following.brokenOutOfFlow = slices.Clone(ctx.brokenOutOfFlow)
 	return result
 }
 
@@ -759,6 +846,10 @@ func makeAllPages(ctx *Context, root boxes.Box, previous []*boxes.PageBox) []*bo
 	var pages []*boxes.PageBox
 	ctx.RenderedNotes = nil
 	var stalls stallDetector
+	ctx.stalledPages = 0
+	// footnotePages counts the pages since the flow ended and the footnotes
+	// left to place were at their fewest, fewestReported.
+	footnotePages, fewestReported := 0, 0
 	for i := 0; ; i++ {
 		if i >= maxPages {
 			ctx.fail(fmt.Errorf("the document has more than %d pages", maxPages))
@@ -778,11 +869,29 @@ func makeAllPages(ctx *Context, root boxes.Box, previous []*boxes.PageBox) []*bo
 			reported = ctx.ReportedFootnotes
 			pages = append(pages, result.Page)
 		} else {
-			resume = ctx.PageMaker[i+1].ResumeAt
+			// The page is kept: what it passed on to the next page is
+			// passed on again.
+			following := ctx.PageMaker[i+1]
+			resume = following.ResumeAt
+			ctx.ReportedFootnotes = slices.Clone(following.reportedFootnotes)
+			ctx.brokenOutOfFlow = slices.Clone(following.brokenOutOfFlow)
+			reported = ctx.ReportedFootnotes
 			pages = append(pages, previous[i])
 		}
-		if stalls.add(pageEnd{resume.Clone(), len(reported)}, len(ctx.brokenOutOfFlow) > 0) {
+		stuck := stalls.add(pageEndOf(ctx, resume, len(reported)))
+		ctx.stalledPages = stalls.stalled
+		if stuck {
 			ctx.fail(fmt.Errorf("the layout does not progress: %d pages in a row end where a recent page ended", maxStalledPages))
+			return pages
+		}
+		// Once the flow has ended, the pages only place the footnotes
+		// reported by the previous ones.
+		if resume != nil {
+			footnotePages = 0
+		} else if footnotePages == 0 || len(reported) < fewestReported {
+			footnotePages, fewestReported = 1, len(reported)
+		} else if footnotePages++; footnotePages > maxFootnoteOnlyPages {
+			ctx.fail(fmt.Errorf("the layout does not progress: %d pages after the end of the content left as many footnotes to place", maxFootnoteOnlyPages))
 			return pages
 		}
 		if resume == nil && len(reported) == 0 {

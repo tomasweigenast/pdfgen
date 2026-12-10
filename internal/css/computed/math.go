@@ -100,11 +100,11 @@ func (s *Style) resolveCalc(c *props.Calc, id props.PropID, referTo float64) flo
 	}
 	switch t := resolved.(type) {
 	case *syntax.DimensionToken:
-		return s.ToPixels(t.Value, t.LowerUnit, id.Name())
+		return clampPixels(s.ToPixels(t.Value, t.LowerUnit, id.Name()))
 	case *syntax.PercentageToken:
-		return t.Value * referTo / 100
+		return clampPixels(t.Value * referTo / 100)
 	case *syntax.NumberToken:
-		return t.Value
+		return clampPixels(t.Value)
 	}
 	return 0
 }

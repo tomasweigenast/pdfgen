@@ -1,7 +1,8 @@
 package anchors
 
 import (
-	"sort"
+	"bytes"
+	"slices"
 
 	"github.com/tomasweigenast/pdfgen/internal/boxes"
 	"github.com/tomasweigenast/pdfgen/internal/matrix"
@@ -77,16 +78,27 @@ func Destinations(dests []Destination, page writer.Ref, m matrix.Matrix) []Named
 }
 
 // SetNameTree sets the /Dests entry of the catalog's /Names to a name tree of
-// dests, which is sorted by name as the format requires. It does nothing
-// when dests is empty.
+// dests, which is sorted by key as the format requires (ISO 32000-1 §7.9.6).
+// Readers compare the bytes of the keys as written, and the UTF-16BE of a
+// non-ASCII name does not sort like its UTF-8: a name with a code point above
+// U+FFFF sorts before one with a code point from U+E000 to U+FFFF. It does
+// nothing when dests is empty.
 func SetNameTree(catalog *writer.Dict, dests []NamedDestination) {
 	if len(dests) == 0 {
 		return
 	}
-	sort.SliceStable(dests, func(i, j int) bool { return dests[i].Name < dests[j].Name })
+	keys := make([]writer.String, len(dests))
+	for i, d := range dests {
+		keys[i] = writer.Text(d.Name)
+	}
+	order := make([]int, len(dests))
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortStableFunc(order, func(i, j int) int { return bytes.Compare(keys[i].Bytes(), keys[j].Bytes()) })
 	names := make(writer.Array, 0, 2*len(dests))
-	for _, d := range dests {
-		names = append(names, writer.Text(d.Name), d.Dest)
+	for _, i := range order {
+		names = append(names, keys[i], dests[i].Dest)
 	}
 	existing, _ := catalog.Get("Names")
 	tree, ok := existing.(*writer.Dict)

@@ -71,9 +71,10 @@ func appendEntry(index map[string][]entry, key string, e entry) map[string][]ent
 // added.
 func (m *Matcher) Match(el Element) []Match {
 	var out []Match
+	var cache memo
 
 	if id := el.ID(); id != "" {
-		out = collect(el, m.byID[id], out)
+		out = collect(el, m.byID[id], &cache, out)
 	}
 	if len(m.byClass) > 0 {
 		classes := el.Classes()
@@ -81,15 +82,15 @@ func (m *Matcher) Match(el Element) []Match {
 			if !firstOccurrence(classes, i) {
 				continue
 			}
-			out = collect(el, m.byClass[c], out)
+			out = collect(el, m.byClass[c], &cache, out)
 		}
 	}
-	out = collect(el, m.byLocalName[syntax.AsciiLower(el.LocalName())], out)
-	out = collect(el, m.byNamespace[el.Namespace()], out)
+	out = collect(el, m.byLocalName[syntax.AsciiLower(el.LocalName())], &cache, out)
+	out = collect(el, m.byNamespace[el.Namespace()], &cache, out)
 	if _, ok := el.Attr("", "lang"); ok {
-		out = collect(el, m.langAttr, out)
+		out = collect(el, m.langAttr, &cache, out)
 	}
-	out = collect(el, m.other, out)
+	out = collect(el, m.other, &cache, out)
 
 	sort.Slice(out, func(i, j int) bool {
 		if c := compareSpecificity(out[i].Specificity, out[j].Specificity); c != 0 {
@@ -109,9 +110,9 @@ func firstOccurrence(list []string, i int) bool {
 	return true
 }
 
-func collect(el Element, entries []entry, out []Match) []Match {
+func collect(el Element, entries []entry, m *memo, out []Match) []Match {
 	for _, e := range entries {
-		if e.selector.test.eval(el) {
+		if e.selector.test.eval(el, m) {
 			out = append(out, Match{
 				Specificity:   e.selector.Specificity,
 				Order:         e.order,

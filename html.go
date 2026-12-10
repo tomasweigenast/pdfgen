@@ -50,6 +50,7 @@ func HTMLFromFile(path string, o ...SourceOption) (*HTML, error) {
 func HTMLFromURL(url string, o ...SourceOption) (*HTML, error) {
 	c := newSourceConfig(o)
 	c.fetcher = c.fetcherOrDefault()
+	defer urls.CloseIdle(c.fetcher)
 	src, err := urls.OpenURL(context.Background(), c.fetcher, url, c.baseURL)
 	if err != nil {
 		return nil, fmt.Errorf("fetch document: %w", err)
@@ -61,6 +62,7 @@ func HTMLFromURL(url string, o ...SourceOption) (*HTML, error) {
 // WithBaseURL, relative references resolve against the name of r when it
 // has a Name method, as an opened *os.File other than the standard input
 // does; otherwise the document has no base URL and they cannot be resolved.
+// It does not close r.
 func HTMLFromReader(r io.Reader, o ...SourceOption) (*HTML, error) {
 	c := newSourceConfig(o)
 	return parseSource(urls.FromReader(r, readerName(r), c.baseURL), c)
@@ -71,6 +73,7 @@ func HTMLFromReader(r io.Reader, o ...SourceOption) (*HTML, error) {
 func HTMLGuess(s string, o ...SourceOption) (*HTML, error) {
 	c := newSourceConfig(o)
 	c.fetcher = c.fetcherOrDefault()
+	defer urls.CloseIdle(c.fetcher)
 	src, err := urls.Guess(context.Background(), c.fetcher, s, c.baseURL)
 	if err != nil {
 		return nil, err

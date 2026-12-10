@@ -326,6 +326,19 @@ func TestRightToLeftToUnicodeFromTheCommandLine(t *testing.T) {
 	}
 }
 
+// The ligature of lam and alef is one glyph that stands for two characters:
+// its ToUnicode entry maps it to both, in logical order.
+func TestRightToLeftLigatureToUnicodeFromTheCommandLine(t *testing.T) {
+	res := mustRun(t, t.TempDir(), `<div style="font-family: DejaVu Sans, sans">لا`, "--uncompressed-pdf", "-e", "utf-8", "-", "-")
+	if !bytes.Contains(res.stdout, []byte("<06270644>")) {
+		t.Errorf("ToUnicode does not map the ligature to <06270644>:\n%s",
+			regexp.MustCompile(`<[0-9a-f]{4}> <[0-9a-f]{4,}>`).FindAll(res.stdout, -1))
+	}
+	if len(res.stderr) != 0 {
+		t.Errorf("stderr = %q", res.stderr)
+	}
+}
+
 func TestOutputIsReproducible(t *testing.T) {
 	dir := t.TempDir()
 	copyFile(t, testutil.ResourcePath(t, "pattern.png"), dir, "pattern.png")

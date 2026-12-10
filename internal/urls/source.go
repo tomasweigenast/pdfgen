@@ -57,7 +57,8 @@ func OpenURL(ctx context.Context, f Fetcher, url, baseURL string) (*Source, erro
 
 // FromReader wraps a reader. The name stands for the file the reader comes
 // from, if any, and gives the base URL when none is passed. Names written
-// like "<stdin>" are not file names and are ignored.
+// like "<stdin>" are not file names and are ignored. Closing the source does
+// not close the reader: it belongs to the caller.
 func FromReader(r io.Reader, name, baseURL string) *Source {
 	switch {
 	case baseURL != "":
@@ -65,11 +66,7 @@ func FromReader(r io.Reader, name, baseURL string) *Source {
 	case name != "" && !strings.HasPrefix(name, "<"):
 		baseURL = EnsureURL(name)
 	}
-	rc, ok := r.(io.ReadCloser)
-	if !ok {
-		rc = io.NopCloser(r)
-	}
-	return &Source{Body: rc, BaseURL: baseURL}
+	return &Source{Body: io.NopCloser(r), BaseURL: baseURL}
 }
 
 // FromBytes wraps in-memory content.

@@ -11,6 +11,20 @@ import (
 	"github.com/tomasweigenast/pdfgen/internal/pdf/stream"
 )
 
+// maxShadowReach is the farthest, in pixels, that a box shadow may reach from
+// its box: the sum of its offsets, spread and twice its blur. It keeps the
+// sums and products of the shadow geometry far from the range of a PDF real.
+const maxShadowReach = 1e30
+
+// Weights of a box shadow in the budget of drawn nodes of the document
+// (stream.MaxDrawnNodes), a node standing for about 200 bytes of page
+// content and resources. A blurred shadow is painted with gradients and soft
+// masks for each of its sides and corners, about 50 kB.
+const (
+	shadowNodes     = 1
+	blurShadowNodes = 256
+)
+
 // drawBoxShadows paints the outer or, when inset is set, the inner box
 // shadows of style around the boxes that clip the background.
 func drawBoxShadows(s *stream.Stream, clipped []boxes.RoundedBox, style *computed.Style, inset bool) {
@@ -22,6 +36,13 @@ func drawBoxShadows(s *stream.Stream, clipped []boxes.RoundedBox, style *compute
 	for i := len(shadows) - 1; i >= 0; i-- {
 		sh := shadows[i]
 		if sh.Inset != inset {
+			continue
+		}
+		// A shadow that reaches farther than a PDF can hold is not drawn:
+		// its geometry would overflow into infinities.
+		reach := math.Abs(sh.X.Dimension.Value) + math.Abs(sh.Y.Dimension.Value) +
+			math.Abs(sh.Spread.Dimension.Value) + 2*math.Abs(sh.Blur.Dimension.Value)
+		if !(reach <= maxShadowReach) {
 			continue
 		}
 		spread := sh.Spread.Dimension.Value
@@ -39,13 +60,26 @@ func drawBoxShadows(s *stream.Stream, clipped []boxes.RoundedBox, style *compute
 			rendering: string(style.ImageRendering()),
 		}
 		for _, b := range clipped {
-			s.Artifact(func() {
-				s.PushState()
-				shadow.draw(s, b)
-				s.PopState()
-			})
+			shadow.paint(s, b)
 		}
 	}
+}
+
+// paint draws the shadow of b as an artifact. Past the budget of drawn nodes
+// of the document, shadows are left out.
+func (sh boxShadow) paint(s *stream.Stream, b boxes.RoundedBox) {
+	cost := shadowNodes
+	if sh.blur != 0 {
+		cost = blurShadowNodes
+	}
+	if !s.ChargeNodes(cost) {
+		return
+	}
+	s.Artifact(func() {
+		s.PushState()
+		sh.draw(s, b)
+		s.PopState()
+	})
 }
 
 type boxShadow struct {

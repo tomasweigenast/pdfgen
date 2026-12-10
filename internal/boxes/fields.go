@@ -77,6 +77,11 @@ type BoxFields struct {
 	FirstLetterStyle *computed.Style
 	FirstLineStyle   *computed.Style
 
+	// budget is the budget of the tree the box was built in, kept by its
+	// copies, so that the anonymous boxes that layout creates for each
+	// page share it.
+	budget *treeBudget
+
 	// RemoveDecorationSides are the sides whose decoration was removed by
 	// RemoveDecoration.
 	RemoveDecorationSides DecorationSides

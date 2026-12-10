@@ -73,7 +73,18 @@ func clipBorderSegment(s *stream.Stream, style props.Keyword, side string, borde
 		s.LineTo(mainOffset+px2, bby+bbh+py2)
 	}
 
-	if style == "dotted" || style == "dashed" {
+	// A side with more dashes than maxBorderDashes, or with dashes closer
+	// than minDashPeriod, is left solid: they would be smaller than anything
+	// a viewer shows. So are the sides past the budget of the document: each
+	// dash is a clipped path of its own.
+	// The dashes of a rounded corner follow its arc, which a radius much
+	// larger than the side makes much longer than the side.
+	dashed := length
+	if rounded1 || rounded2 {
+		dashed = max(length, lineLength+cornerHalfLength(a1, b1)+cornerHalfLength(a2, b2))
+	}
+	if (style == "dotted" || style == "dashed") && dashesFit(style, width, dashed, pageStretch(s)) &&
+		s.ChargeNodes(dashNodes*dashCount(style, width, dashed)) {
 		s.Clip(true)
 		s.EndPath()
 		d := dashedSegment{
@@ -94,6 +105,63 @@ func clipBorderSegment(s *stream.Stream, style props.Keyword, side string, borde
 	}
 	s.Clip(true)
 	s.EndPath()
+}
+
+// maxBorderDashes is the most dots or dashes that a side of a dotted or dashed
+// border is cut into. Past it the side is drawn solid, which is what the dashes
+// of such a side add up to. A side of a page-sized box needs less than a
+// thousand of them: this bound only meets sub-pixel widths and boxes that are
+// many pages long.
+const maxBorderDashes = 8192
+
+// minDashPeriod is the shortest period on the page, a dot or dash and the
+// space after it, of a dotted or dashed line that is drawn with its dots or
+// dashes: a device pixel at 1200 dpi, in points (0.08px without transforms).
+// A pixel that a shape touches, however little, is painted (ISO 32000-1
+// §10.6.5), so a finer pattern touches every pixel that the solid line
+// touches and prints the same up to that resolution, while each of its dots
+// is a path of its own: a box with a border of 0.02px dots on a small page is
+// a megabyte of content.
+const minDashPeriod = 72. / 1200
+
+// dashesFit reports whether a dotted or dashed side of the given width and
+// length is drawn with its dots or dashes: no more than maxBorderDashes of
+// them, and a period of at least minDashPeriod once stretched by stretch, the
+// pageStretch of the stream. Dots are as wide as the border and dashes three
+// times as wide, and a space follows each of them.
+func dashesFit(style props.Keyword, width, length, stretch float64) bool {
+	dash := width
+	if style == "dashed" {
+		dash = 3 * width
+	}
+	period := 2 * dash
+	// The negations also reject a NaN.
+	return period*stretch >= minDashPeriod && length/period <= maxBorderDashes
+}
+
+// pageStretch returns the most that a length drawn on s is stretched on the
+// page, in points per unit: the largest singular value of the linear part of
+// the transform from user space to the page. Taking the largest keeps the
+// dots of a side that a transform stretches along any direction.
+func pageStretch(s *stream.Stream) float64 {
+	a, b, c, d, _, _ := s.PageMatrix().Values()
+	mean := (a*a + b*b + c*c + d*d) / 2
+	return math.Sqrt(mean + math.Hypot((a*a+b*b-c*c-d*d)/2, a*c+b*d))
+}
+
+// dashNodes is the weight of a dot or dash cut out of a side in the budget
+// of drawn nodes of the document (stream.MaxDrawnNodes): a clipped path of
+// about 400 bytes.
+const dashNodes = 2
+
+// dashCount returns the number of dots or dashes of a side for which
+// dashesFit holds.
+func dashCount(style props.Keyword, width, length float64) int {
+	dash := width
+	if style == "dashed" {
+		dash = 3 * width
+	}
+	return int(math.Ceil(length / (2 * dash)))
 }
 
 // transitionPoint returns the point where the borders of two adjacent sides

@@ -2,8 +2,11 @@ package pdfgen
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"runtime"
+	"slices"
 
 	"github.com/tomasweigenast/pdfgen/internal/boxes"
 	"github.com/tomasweigenast/pdfgen/internal/css/cascade"
@@ -13,6 +16,7 @@ import (
 	"github.com/tomasweigenast/pdfgen/internal/logging"
 	"github.com/tomasweigenast/pdfgen/internal/pdf"
 	"github.com/tomasweigenast/pdfgen/internal/svg"
+	"github.com/tomasweigenast/pdfgen/internal/urls"
 )
 
 // Render lays out the document in pages. Invalid or unsupported content,
@@ -20,19 +24,33 @@ import (
 // reported through the logging output and skipped. The error is fatal: the
 // document cannot be rendered at all.
 func (h *HTML) Render(opts Options) (*Document, error) {
+	if h == nil || h.doc == nil {
+		return nil, errors.New("render: the HTML has no document: make it with one of the HTML functions")
+	}
 	if err := opts.validateRender(); err != nil {
 		return nil, err
 	}
+	defer closeIdle(h, opts.Stylesheets)
 	fontConfig := opts.FontConfig
 	if fontConfig == nil {
 		fontConfig = NewFontConfiguration()
 	}
-	// A font configuration is never used by two renderings at once, so it
-	// can report to the logger of the current one.
+	if fontConfig.config == nil {
+		return nil, errors.New("render: font configuration without fonts: make it with NewFontConfiguration")
+	}
+	// The faces of a font configuration cache what they find and measure, so
+	// the renderings sharing one take turns, as do the writings of the
+	// documents laid out with it. While it is held, the configuration reports
+	// to the logger of the current rendering.
+	fontConfig.config.Lock()
+	defer fontConfig.config.Unlock()
 	fontConfig.config.SetLogger(opts.Logger)
 	// Forget the logger once the rendering ends, so a reused configuration
 	// does not report to it.
 	defer fontConfig.config.SetLogger(nil)
+	// A configuration shared by the renderings of many documents would keep
+	// the fonts and measures of each of them.
+	fontConfig.config.Trim()
 	env := &cascade.Environment{
 		MediaType:    h.mediaType,
 		Fetcher:      h.fetcher,
@@ -102,10 +120,28 @@ func (h *HTML) Render(opts Options) (*Document, error) {
 	}
 	pdfDoc := pdf.NewDocument(pages, h.doc.Metadata(opts.Logger))
 	pdfDoc.ColorProfiles = env.ColorProfiles
+	// The pages draw the text of their SVG images with the @font-face fonts
+	// of the configuration, which it keeps while any of them can be drawn.
+	for _, page := range pdfDoc.Pages {
+		page.Fetcher = h.fetcher
+		runtime.AddCleanup(page, func(release func()) { release() }, fontConfig.config.Hold())
+	}
 	doc := newDocument(pdfDoc)
 	doc.fetcher = h.fetcher
 	doc.logger = opts.Logger
 	return doc, nil
+}
+
+// closeIdle closes the connections that the fetchers of a rendering of h with
+// the stylesheets keep for later requests, with the goroutines serving them,
+// so that nothing is left open when the rendering ends.
+func closeIdle(h *HTML, stylesheets []*CSS) {
+	urls.CloseIdle(h.fetcher)
+	for _, css := range slices.Concat(h.uaStylesheets, stylesheets) {
+		if css != nil {
+			urls.CloseIdle(css.fetcher)
+		}
+	}
 }
 
 // WritePDF renders the document and writes it as a PDF file to w.

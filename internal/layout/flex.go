@@ -10,6 +10,7 @@ import (
 	"github.com/tomasweigenast/pdfgen/internal/boxes"
 	"github.com/tomasweigenast/pdfgen/internal/css/computed"
 	"github.com/tomasweigenast/pdfgen/internal/css/props"
+	"github.com/tomasweigenast/pdfgen/internal/logging"
 	"github.com/tomasweigenast/pdfgen/internal/units"
 )
 
@@ -41,6 +42,142 @@ type flexLine struct {
 	lowerBaseline float64
 }
 
+// flexGridWorkBase, flexGridWorkPerItem and flexGridLevelFactor bound the
+// work of nested flex and grid containers. Each container lays its items out
+// several times, so nested containers multiply the work: a chain of them
+// costs about flexGridLevelFactor times as much for each level, and nine
+// levels of one item each took a gigabyte. Before an outermost container is
+// laid out, the number of its levels laid out as flex and grid containers is
+// chosen so that its boxes times the factor to the power of the levels stay
+// within a share for each of its containers and items plus what is left of
+// the base, which the outermost containers of a pass of the layout share: a
+// few deeply nested containers are laid out in full, and a document that
+// repeats them does not repeat their cost. Deeper block-level containers are
+// laid out as blocks, their items one after the other, and deeper
+// inline-level ones keep their box and lose their items. The base is a
+// variable only so that tests can lower it.
+var flexGridWorkBase = 5_000_000
+
+const (
+	flexGridWorkPerItem = 16
+	flexGridLevelFactor = 4
+)
+
+// flexGridCount is the work that the outermost flex or grid container being
+// laid out has caused and may cause. The context holds it while the container
+// is laid out.
+type flexGridCount struct {
+	// made counts a unit for each container laid out and one for each of its
+	// items, up to limit, a safety net past which containers lose their
+	// items.
+	made, limit int
+	// levels is the number of levels of containers, the outermost one
+	// included, laid out as flex and grid containers.
+	levels int
+	warned bool
+}
+
+// flexGridShape returns the number of flex and grid containers in a box plus
+// the number of their items, and the length of the longest chain of nested
+// containers.
+func flexGridShape(box boxes.Box) (cost, depth int) {
+	children := boxes.ChildrenOf(box)
+	for _, child := range children {
+		c, d := flexGridShape(child)
+		cost += c
+		depth = max(depth, d)
+	}
+	switch box.Kind() {
+	case boxes.KindFlex, boxes.KindInlineFlex, boxes.KindGrid, boxes.KindInlineGrid:
+		cost += 1 + len(children)
+		depth++
+	}
+	return cost, depth
+}
+
+// flexGridDepth returns the number of flex and grid containers that are being
+// laid out.
+func flexGridDepth(ctx *Context) int {
+	n := 0
+	for _, frame := range ctx.bfcStack {
+		if frame.SuppressFloats {
+			n++
+		}
+	}
+	return n
+}
+
+// flexGridMode is how a flex or grid container is laid out.
+type flexGridMode int
+
+const (
+	// asFlexGrid lays the container out as a flex or grid container.
+	asFlexGrid flexGridMode = iota
+	// asBlockOrEmpty lays a block-level container out as a block, and an
+	// inline-level one without its items.
+	asBlockOrEmpty
+	// withoutItems lays the container out without its items.
+	withoutItems
+)
+
+// chargeFlexGrid counts the layout of a flex or grid container against the
+// work of its outermost container, and tells how to lay it out. It returns
+// the function to defer for it to end the count, and warns once for each
+// outermost container whose deepest containers are not laid out as flex and
+// grid containers.
+func chargeFlexGrid(ctx *Context, box boxes.Box) (mode flexGridMode, done func()) {
+	level := flexGridDepth(ctx) + 1
+	if level == 1 {
+		cost, depth := flexGridShape(box)
+		share := flexGridWorkPerItem * cost
+		allowance := share + max(0, flexGridWorkBase-ctx.flexGridBaseUsed)
+		levels, work := 1, cost*flexGridLevelFactor
+		for levels < depth && work*flexGridLevelFactor <= allowance {
+			levels++
+			work *= flexGridLevelFactor
+		}
+		count := &flexGridCount{limit: flexGridLevelFactor * allowance, levels: levels}
+		if levels < depth {
+			count.warned = true
+			logging.Warnf(box.Base().Style.Logger(), "Too many nested flex and grid containers: the deepest are laid out as blocks")
+		}
+		ctx.flexGridWork = count
+		return asFlexGrid, func() {
+			ctx.flexGridBaseUsed += max(0, work-share)
+			ctx.flexGridWork = nil
+		}
+	}
+	count := ctx.flexGridWork
+	if count == nil {
+		return asFlexGrid, func() {}
+	}
+	if level > count.levels {
+		return asBlockOrEmpty, func() {}
+	}
+	count.made += 1 + len(boxes.ChildrenOf(box))
+	if count.made <= count.limit {
+		return asFlexGrid, func() {}
+	}
+	if !count.warned {
+		count.warned = true
+		logging.Warnf(box.Base().Style.Logger(), "Too many nested flex and grid containers: some have no items")
+	}
+	return withoutItems, func() {}
+}
+
+// asBlock returns a block box with the fields of a block-level flex or grid
+// container, laid out in its place when it is nested too deep, and false for
+// other boxes.
+func asBlock(box boxes.Box) (*boxes.BlockBox, bool) {
+	switch b := box.(type) {
+	case *boxes.FlexBox:
+		return &boxes.BlockBox{BlockContainerBox: boxes.BlockContainerBox{ParentFields: b.ParentFields}, BlockLevelBox: b.BlockLevelBox}, true
+	case *boxes.GridBox:
+		return &boxes.BlockBox{BlockContainerBox: boxes.BlockContainerBox{ParentFields: b.ParentFields}, BlockLevelBox: b.BlockLevelBox}, true
+	}
+	return nil, false
+}
+
 // flexLayout lays out a flex container and its items in fragments, as
 // described in CSS Flexbox 1 §9. Its items are laid out in the lines that
 // the main size of the container allows.
@@ -51,6 +188,12 @@ func flexLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) Bloc
 		ctx.fail(fmt.Errorf("flex layout of a %s box", box.Kind()))
 		return BlockResult{}
 	}
+	mode, endCount := chargeFlexGrid(ctx, box)
+	defer endCount()
+	if block, ok := asBlock(box); ok && mode == asBlockOrEmpty {
+		return blockBoxLayout(ctx, block, containing, opts)
+	}
+	tooDeep := mode != asFlexGrid
 	ctx.CreateFlexBFC(box)
 	b := box.Base()
 	style := b.Style
@@ -91,9 +234,18 @@ func flexLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) Bloc
 	blockLevelWidth(parentBase, cb, direction)
 
 	children := slices.Clone(container.ParentBase().Children)
+	if tooDeep {
+		children = nil
+	}
 	slices.SortStableFunc(children, func(a, b boxes.Box) int {
 		return cmp.Compare(int(a.Base().Style.Order()), int(b.Base().Style.Order()))
 	})
+	// The items of a reversed column are stacked from the last one: what is
+	// left for the next page are the children up to the one that did not
+	// fit. The lines of a reversed row are stacked from the first one, each
+	// with its items from the last, so the next page starts with a line, as
+	// in a row that is not reversed.
+	reverseStack := reverse && !row
 	skip := 0
 	var skipStack ResumeAt
 	if opts.SkipStack != nil {
@@ -104,7 +256,7 @@ func flexLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) Bloc
 			return BlockResult{}
 		}
 		skip, skipStack = index, inner
-		if reverse {
+		if reverseStack {
 			children = children[:min(skip+1, len(children))]
 		} else {
 			children = children[min(skip, len(children)):]
@@ -150,7 +302,13 @@ func flexLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) Bloc
 			continue
 		}
 
-		item := &flexItem{index: skip + pos, box: child}
+		// The index of the item among all the children: a reversed column
+		// that resumes keeps its children from the first one.
+		index := skip + pos
+		if reverseStack {
+			index = pos
+		}
+		item := &flexItem{index: index, box: child}
 		items[pos] = item
 		childContaining := containingBlock{Width: parentBase.Width, Height: units.F(availableMain)}
 		if row {
@@ -242,7 +400,9 @@ func flexLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) Bloc
 			if flexBasis.Auto {
 				flexBasis = *axisSize(cbase, row)
 			}
-			content = flexBasis.Auto
+			// A percentage of an indefinite main size is content
+			// (CSS Flexbox 1 §7.2.3).
+			content = flexBasis.Auto || math.IsInf(flexBasis.V, 0) || math.IsNaN(flexBasis.V)
 		}
 		if !content {
 			item.baseSize = flexBasis.V
@@ -788,9 +948,18 @@ func flexLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) Bloc
 	pageIsEmpty := opts.PageIsEmpty
 	childSkip := skipStack
 	done := false
-	for _, l := range lines {
+	for lineIndex, l := range lines {
 		for _, item := range l.items {
 			child := item.box
+			// Where the next page resumes when the item does not fit.
+			resumeIndex := item.index
+			if reverse && row && lineIndex > 0 {
+				// The items of the line that come next have lower
+				// indexes: the next page starts with the whole line.
+				for _, other := range l.items {
+					resumeIndex = min(resumeIndex, other.index)
+				}
+			}
 			laid := blockLevelLayoutSwitch(ctx, child, newBox, blockOptions{
 				BottomSpace: bottomSpace,
 				SkipStack:   childSkip,
@@ -800,11 +969,11 @@ func flexLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) Bloc
 			})
 			nextPage = laid.NextPage
 			if laid.Box == nil {
-				resumeIndex := 0
+				previous := 0
 				if key, ok := singleKey(resumeAt); ok {
-					resumeIndex = key - 1
+					previous = key - 1
 				}
-				resumeAt = ResumeAt{resumeIndex + item.index: nil}
+				resumeAt = ResumeAt{previous + resumeIndex: nil}
 			} else {
 				pageIsEmpty = false
 				newParent.Children = append(newParent.Children, laid.Box)

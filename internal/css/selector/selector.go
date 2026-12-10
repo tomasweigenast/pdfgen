@@ -26,7 +26,7 @@ func (s *Selector) NeverMatches() bool { return s.test.kind == kindNever }
 
 // Match reports whether el is the subject of the selector, ignoring the
 // pseudo-element.
-func (s *Selector) Match(el Element) bool { return s.test.eval(el) }
+func (s *Selector) Match(el Element) bool { return s.test.eval(el, &memo{}) }
 
 // Compile compiles a comma-separated list of selectors.
 //

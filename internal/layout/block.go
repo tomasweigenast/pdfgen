@@ -334,14 +334,19 @@ func relativePositioning(box boxes.Box, cb containingBlock) {
 
 // setLineResumeAt records where the content after a line box resumes.
 func (ctx *Context) setLineResumeAt(line boxes.Box, resume ResumeAt) {
-	if ctx.lineResume == nil {
-		ctx.lineResume = make(map[boxes.Box]ResumeAt)
+	if l, ok := line.(*boxes.LineBox); ok {
+		l.Resume = resume
 	}
-	ctx.lineResume[line] = resume
 }
 
 // lineResumeAt returns where the content after a line box resumes.
-func (ctx *Context) lineResumeAt(line boxes.Box) ResumeAt { return ctx.lineResume[line] }
+func (ctx *Context) lineResumeAt(line boxes.Box) ResumeAt {
+	if l, ok := line.(*boxes.LineBox); ok {
+		resume, _ := l.Resume.(ResumeAt)
+		return resume
+	}
+	return nil
+}
 
 func isBlockBox(box boxes.Box) bool {
 	switch box.Kind() {
@@ -518,6 +523,22 @@ func onlyResume(resume ResumeAt) (index int, inner ResumeAt, ok bool) {
 	return 0, nil, false
 }
 
+// blockResume returns the index of the child where a block resumes and the
+// continuation of that child. A block resumes at one child, but a flex or
+// grid container nested too deep is laid out as a block, and the allowance
+// that decides it shrinks from page to page: such a block gets the
+// continuation of a grid, with its rows and no items or several of them. It
+// resumes at the first of them, or at its first child.
+func blockResume(resume ResumeAt) (index int, inner ResumeAt) {
+	first := true
+	for i, r := range resume {
+		if first || i < index {
+			index, inner, first = i, r, false
+		}
+	}
+	return index, inner
+}
+
 // containerFlow holds what the layout of the children of a block container
 // shares between its steps.
 type containerFlow struct {
@@ -616,12 +637,7 @@ func blockContainerLayout(ctx *Context, box, _ boxes.Box, opts blockOptions) Blo
 
 	skip := 0
 	if !isStart {
-		var ok bool
-		if skip, skipStack, ok = onlyResume(skipStack); !ok {
-			ctx.fail(fmt.Errorf("invalid continuation of a %s box", box.Kind()))
-			finishContext(nil)
-			return BlockResult{}
-		}
+		skip, skipStack = blockResume(skipStack)
 	}
 
 	flow := &containerFlow{
@@ -633,6 +649,10 @@ func blockContainerLayout(ctx *Context, box, _ boxes.Box, opts blockOptions) Blo
 		discard:     discard,
 	}
 	children := container.ParentBase().Children
+	// A box laid out in columns on a page and as a block on the next one
+	// resumes at a column rather than at a child: past its children there
+	// is nothing left of it.
+	skip = min(skip, len(children))
 	var resumeAt ResumeAt
 	stopped := false
 	for index := skip; index < len(children); index++ {

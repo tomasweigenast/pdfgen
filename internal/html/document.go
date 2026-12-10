@@ -106,6 +106,12 @@ func parseText(s, baseURL string, o options) (*Document, error) {
 
 func (d *Document) build(n *nethtml.Node, parent *Element, index int) *Element {
 	e := &Element{doc: d, node: n, parent: parent, index: index, namespace: elementNamespace(n.Namespace)}
+	e.classes = selector.SplitWhitespace(e.Get("class"))
+	if e.classes == nil {
+		e.classes = []string{}
+	}
+	// The parent's language is already known.
+	e.lang = selector.InheritedLang(e, nil)
 	d.byNode[n] = e
 	d.elements = append(d.elements, e)
 	for c := n.FirstChild; c != nil; c = c.NextSibling {

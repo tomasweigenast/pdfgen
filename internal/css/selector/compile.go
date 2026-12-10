@@ -1,6 +1,7 @@
 package selector
 
 import (
+	"math/big"
 	"strings"
 
 	"github.com/tomasweigenast/pdfgen/internal/css/syntax"
@@ -11,7 +12,7 @@ import (
 // never match is not even added to a Matcher.
 type compiled struct {
 	kind compiledKind
-	fn   func(Element) bool
+	fn   func(Element, *memo) bool
 }
 
 type compiledKind uint8
@@ -27,16 +28,51 @@ var (
 	always = compiled{kind: kindAlways}
 )
 
-func predicate(fn func(Element) bool) compiled { return compiled{fn: fn} }
+func predicate(fn func(Element) bool) compiled {
+	return compiled{fn: func(el Element, _ *memo) bool { return fn(el) }}
+}
 
-func (c compiled) eval(el Element) bool {
+func predicateMemo(fn func(Element, *memo) bool) compiled { return compiled{fn: fn} }
+
+func (c compiled) eval(el Element, m *memo) bool {
 	switch c.kind {
 	case kindNever:
 		return false
 	case kindAlways:
 		return true
 	}
-	return c.fn(el)
+	return c.fn(el, m)
+}
+
+// memo caches results of the tests that search ancestors, siblings or
+// descendants during one match call. Without it, nested combinators and
+// :has() backtrack over the same elements again and again, which is
+// exponential in the nesting on deep or wide trees; with it every test runs
+// at most once per element.
+type memo struct {
+	results map[memoKey]bool
+}
+
+type memoKey struct {
+	test *byte
+	el   Element
+}
+
+// memoized returns fn with its results cached in the memo of the call.
+func memoized(fn func(Element, *memo) bool) func(Element, *memo) bool {
+	id := new(byte)
+	return func(el Element, m *memo) bool {
+		key := memoKey{id, el}
+		if v, ok := m.results[key]; ok {
+			return v
+		}
+		v := fn(el, m)
+		if m.results == nil {
+			m.results = map[memoKey]bool{}
+		}
+		m.results[key] = v
+		return v
+	}
 }
 
 func compileNode(n node) (compiled, error) {
@@ -92,51 +128,51 @@ func compileCombined(n *combined) (compiled, error) {
 	if left.kind == kindNever {
 		return never, nil
 	}
-	var leftTest func(Element) bool
+	var leftTest func(Element, *memo) bool
 	switch n.combinator {
 	case ' ':
 		if left.kind == kindAlways {
-			leftTest = func(el Element) bool { return el.Parent() != nil }
+			leftTest = func(el Element, _ *memo) bool { return el.Parent() != nil }
 		} else {
-			leftTest = func(el Element) bool {
+			leftTest = memoized(func(el Element, m *memo) bool {
 				for p := el.Parent(); p != nil; p = p.Parent() {
-					if left.fn(p) {
+					if left.fn(p, m) {
 						return true
 					}
 				}
 				return false
-			}
+			})
 		}
 	case '>':
 		if left.kind == kindAlways {
-			leftTest = func(el Element) bool { return el.Parent() != nil }
+			leftTest = func(el Element, _ *memo) bool { return el.Parent() != nil }
 		} else {
-			leftTest = func(el Element) bool {
+			leftTest = func(el Element, m *memo) bool {
 				p := el.Parent()
-				return p != nil && left.fn(p)
+				return p != nil && left.fn(p, m)
 			}
 		}
 	case '+':
 		if left.kind == kindAlways {
-			leftTest = func(el Element) bool { return el.PreviousSibling() != nil }
+			leftTest = func(el Element, _ *memo) bool { return el.PreviousSibling() != nil }
 		} else {
-			leftTest = func(el Element) bool {
+			leftTest = func(el Element, m *memo) bool {
 				p := el.PreviousSibling()
-				return p != nil && left.fn(p)
+				return p != nil && left.fn(p, m)
 			}
 		}
 	case '~':
 		if left.kind == kindAlways {
-			leftTest = func(el Element) bool { return el.PreviousSibling() != nil }
+			leftTest = func(el Element, _ *memo) bool { return el.PreviousSibling() != nil }
 		} else {
-			leftTest = func(el Element) bool {
+			leftTest = memoized(func(el Element, m *memo) bool {
 				for p := el.PreviousSibling(); p != nil; p = p.PreviousSibling() {
-					if left.fn(p) {
+					if left.fn(p, m) {
 						return true
 					}
 				}
 				return false
-			}
+			})
 		}
 	default:
 		return never, errorf(nil, "unknown combinator %q", n.combinator)
@@ -150,11 +186,11 @@ func compileCombined(n *combined) (compiled, error) {
 	case kindNever:
 		return never, nil
 	case kindAlways:
-		return predicate(leftTest), nil
+		return predicateMemo(leftTest), nil
 	}
 	// Combinators are evaluated right to left: the subject is the cheaper
 	// test and rules out most elements.
-	return predicate(func(el Element) bool { return right.fn(el) && leftTest(el) }), nil
+	return predicateMemo(func(el Element, m *memo) bool { return right.fn(el, m) && leftTest(el, m) }), nil
 }
 
 func compileCompound(n *compound) (compiled, error) {
@@ -179,9 +215,9 @@ func compileCompound(n *compound) (compiled, error) {
 			return never, nil
 		}
 	}
-	return predicate(func(el Element) bool {
+	return predicateMemo(func(el Element, m *memo) bool {
 		for _, c := range subs {
-			if !c.fn(el) {
+			if !c.fn(el, m) {
 				return false
 			}
 		}
@@ -215,9 +251,9 @@ func compileNegation(n *negation) (compiled, error) {
 	if len(subs) == 0 {
 		return never, nil
 	}
-	return predicate(func(el Element) bool {
+	return predicateMemo(func(el Element, m *memo) bool {
 		for _, c := range subs {
-			if c.eval(el) {
+			if c.eval(el, m) {
 				return false
 			}
 		}
@@ -241,9 +277,9 @@ func compileAnyOf(list []*parsedSelector) (compiled, error) {
 	if len(subs) == 0 {
 		return never, nil
 	}
-	return predicate(func(el Element) bool {
+	return predicateMemo(func(el Element, m *memo) bool {
 		for _, c := range subs {
-			if c.eval(el) {
+			if c.eval(el, m) {
 				return true
 			}
 		}
@@ -254,6 +290,8 @@ func compileAnyOf(list []*parsedSelector) (compiled, error) {
 type relativeTest struct {
 	combinator byte
 	test       compiled
+	// descendant is set for the descendant combinator.
+	descendant func(Element, *memo) bool
 }
 
 func compileRelational(n *relational) (compiled, error) {
@@ -266,37 +304,42 @@ func compileRelational(n *relational) (compiled, error) {
 		if c.kind == kindNever {
 			continue
 		}
-		subs = append(subs, relativeTest{sel.combinator, c})
+		s := relativeTest{combinator: sel.combinator, test: c}
+		if s.combinator == ' ' {
+			s.descendant = anyDescendant(c)
+		}
+		subs = append(subs, s)
 	}
 	if len(subs) == 0 {
 		return never, nil
 	}
-	return predicate(func(el Element) bool {
+	return predicateMemo(memoized(func(el Element, m *memo) bool {
 		for _, s := range subs {
-			if hasRelative(el, s.combinator, s.test) {
+			if hasRelative(el, s, m) {
 				return true
 			}
 		}
 		return false
-	}), nil
+	})), nil
 }
 
-func hasRelative(el Element, combinator byte, t compiled) bool {
-	switch combinator {
+func hasRelative(el Element, s relativeTest, m *memo) bool {
+	t := s.test
+	switch s.combinator {
 	case ' ':
-		return anyDescendant(el, t)
+		return s.descendant(el, m)
 	case '>':
 		for c := el.FirstChild(); c != nil; c = c.NextSibling() {
-			if t.eval(c) {
+			if t.eval(c, m) {
 				return true
 			}
 		}
 	case '+':
 		next := el.NextSibling()
-		return next != nil && t.eval(next)
+		return next != nil && t.eval(next, m)
 	case '~':
 		for s := el.NextSibling(); s != nil; s = s.NextSibling() {
-			if t.eval(s) {
+			if t.eval(s, m) {
 				return true
 			}
 		}
@@ -304,13 +347,20 @@ func hasRelative(el Element, combinator byte, t compiled) bool {
 	return false
 }
 
-func anyDescendant(el Element, t compiled) bool {
-	for c := el.FirstChild(); c != nil; c = c.NextSibling() {
-		if t.eval(c) || anyDescendant(c, t) {
-			return true
+// anyDescendant returns a test for elements having a descendant that
+// passes t. The search below each element is cached, so nested :has() visits
+// each element once per level.
+func anyDescendant(t compiled) func(Element, *memo) bool {
+	var test func(Element, *memo) bool
+	test = memoized(func(el Element, m *memo) bool {
+		for c := el.FirstChild(); c != nil; c = c.NextSibling() {
+			if t.eval(c, m) || test(c, m) {
+				return true
+			}
 		}
-	}
-	return false
+		return false
+	})
+	return test
 }
 
 func compileLocalName(n *localName) compiled {
@@ -636,7 +686,7 @@ func compileNth(f *functionalPseudoClass) (compiled, error) {
 		return never, errorf(nil, "Unknown pseudo-class %s", f.name)
 	}
 
-	var count func(Element) (int, bool)
+	var count func(Element, *memo) (int, bool)
 	if len(of) > 0 {
 		// The selector list of the filter is parsed without the namespace
 		// declarations of the enclosing selector.
@@ -648,21 +698,21 @@ func compileNth(f *functionalPseudoClass) (compiled, error) {
 		if err != nil {
 			return never, err
 		}
-		filter := func(el Element) bool {
+		filter := memoized(func(el Element, m *memo) bool {
 			for _, t := range trees {
-				if !t.eval(el) {
+				if !t.eval(el, m) {
 					return false
 				}
 			}
 			return true
-		}
-		count = func(el Element) (int, bool) {
-			if !filter(el) {
+		})
+		count = func(el Element, m *memo) (int, bool) {
+			if !filter(el, m) {
 				return 0, false
 			}
 			n := 0
 			for s := adjacent(el, !last); s != nil; s = adjacent(s, !last) {
-				if filter(s) && (!ofType || sameType(s, el)) {
+				if filter(s, m) && (!ofType || sameType(s, el)) {
 					n++
 				}
 			}
@@ -674,9 +724,9 @@ func compileNth(f *functionalPseudoClass) (compiled, error) {
 		}
 		switch {
 		case ofType:
-			count = func(el Element) (int, bool) { return countOfType(el, !last), true }
+			count = func(el Element, _ *memo) (int, bool) { return countOfType(el, !last), true }
 		case last:
-			count = func(el Element) (int, bool) {
+			count = func(el Element, _ *memo) (int, bool) {
 				n := 0
 				for s := el.NextSibling(); s != nil; s = s.NextSibling() {
 					n++
@@ -684,7 +734,7 @@ func compileNth(f *functionalPseudoClass) (compiled, error) {
 				return n, true
 			}
 		default:
-			count = func(el Element) (int, bool) { return el.Index(), true }
+			count = func(el Element, _ *memo) (int, bool) { return el.Index(), true }
 		}
 	}
 
@@ -692,18 +742,27 @@ func compileNth(f *functionalPseudoClass) (compiled, error) {
 	if !ok {
 		return never, invalid
 	}
-	// The element matches when some n >= 0 gives count = a*n + b - 1, count
-	// being the number of preceding (or following) siblings.
-	offset := b - 1
-	return predicate(func(el Element) bool {
-		n, ok := count(el)
-		if !ok {
-			return false
-		}
-		if a == 0 {
-			return n == offset
-		}
-		d := n - offset
-		return d%a == 0 && d/a >= 0
+	return predicateMemo(func(el Element, m *memo) bool {
+		n, ok := count(el, m)
+		return ok && nthMatches(a, b, n+1)
 	}), nil
+}
+
+// nthMatches reports whether a*n + b = position for some integer n >= 0.
+// Out-of-range A and B saturate to the int limits when tokenized, so the
+// difference is computed without overflow.
+func nthMatches(a, b, position int) bool {
+	if int64(b) < -1<<62 || int64(b) > 1<<62 {
+		d := new(big.Int).Sub(big.NewInt(int64(position)), big.NewInt(int64(b)))
+		if a == 0 {
+			return d.Sign() == 0
+		}
+		q, r := new(big.Int).QuoRem(d, big.NewInt(int64(a)), new(big.Int))
+		return r.Sign() == 0 && q.Sign() >= 0
+	}
+	d := position - b
+	if a == 0 {
+		return d == 0
+	}
+	return d%a == 0 && d/a >= 0
 }

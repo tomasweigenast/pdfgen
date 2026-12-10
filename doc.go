@@ -49,6 +49,7 @@
 //
 // Different documents can be rendered at the same time, and a [Document] can
 // be written by several goroutines at once. A [Cache] can be shared by
-// concurrent renderings; a [FontConfiguration] and a [CounterStyle] must not
-// be used by two renderings at the same time.
+// concurrent renderings. A [FontConfiguration] can be shared too, but the
+// renderings and writings using it take turns. A [CounterStyle] must not be
+// used by two renderings at the same time.
 package pdfgen

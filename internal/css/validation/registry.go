@@ -83,6 +83,11 @@ func validateNonShorthand(tokens []syntax.Node, name, baseURL string, required b
 	if !known || props.Table[id].Validate == nil {
 		return nil, tk.Invalid("property not supported yet")
 	}
+	if len(tokens) == 0 {
+		// The validators read the first token: refuse an empty value here,
+		// as declarations and Solve already do.
+		return nil, tk.Invalid("no value")
+	}
 
 	switch keyword := tk.GetSingleKeyword(tokens); keyword {
 	case "initial", "inherit":

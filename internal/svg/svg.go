@@ -1,6 +1,7 @@
 package svg
 
 import (
+	"maps"
 	"math"
 	"strings"
 
@@ -180,6 +181,43 @@ type SVG struct {
 
 	// elements is the number of elements of the document.
 	elements int
+
+	// restores undo the changes made to the elements of the document while
+	// a node is drawn, once the node and its children are drawn.
+	restores []func()
+
+	// rewrites undoes, once the document is drawn, the elements that the
+	// drawing turned into other ones (masks and patterns). It is shared with
+	// the documents of the patterns.
+	rewrites *rewriteLog
+}
+
+// rewriteLog remembers the original tag and attributes of the elements that
+// a drawing rewrites in place, so that drawing the same parsed document
+// again, as a cached image is, starts from the elements it was given.
+type rewriteLog struct {
+	seen map[*Node]bool
+	undo []func()
+}
+
+// remember records the state of node before it is rewritten, the first time
+// the drawing in course does so. Within one drawing the rewrites accumulate,
+// as they do for the shapes of one image that use the same pattern.
+func (s *SVG) remember(node *Node) {
+	log := s.rewrites
+	if log == nil || log.seen[node] {
+		return
+	}
+	if log.seen == nil {
+		log.seen = map[*Node]bool{}
+	}
+	log.seen[node] = true
+	tag, attrib := node.FullTag(), maps.Clone(node.Attrib)
+	log.undo = append(log.undo, func() {
+		node.SetTag(tag)
+		clear(node.Attrib)
+		maps.Copy(node.Attrib, attrib)
+	})
 }
 
 // visit counts a node drawn or measured, and stops the drawing when the
@@ -191,6 +229,17 @@ func (s *SVG) visit() {
 	*s.visited++
 	if *s.visited > s.elements+maxExpandedNodes {
 		fail("too many nodes drawn")
+	}
+	s.chargeDocument(1)
+}
+
+// chargeDocument counts nodes drawn or measured against the budget shared
+// by every vector image of the page's document, and stops the drawing when
+// it is exhausted: the limit of each document does not bound how often it
+// is drawn.
+func (s *SVG) chargeDocument(nodes int) {
+	if s.stream != nil && !s.stream.ChargeNodes(nodes) {
+		fail("too much drawn in the document")
 	}
 }
 
@@ -284,18 +333,34 @@ func (s *SVG) setSVGSize(node *Node, concreteWidth, concreteHeight float64) {
 // Draw draws the document into a concreteWidth×concreteHeight box at the
 // origin of the stream.
 func (s *SVG) Draw(st *stream.Stream, concreteWidth, concreteHeight float64, baseURL string) {
-	s.draw(st, concreteWidth, concreteHeight, baseURL, new(int))
+	s.draw(st, concreteWidth, concreteHeight, baseURL, new(int), 0)
 }
 
 // draw draws the document, counting the drawn nodes in visited, shared
-// with the drawing of the document that embeds it as an image.
-func (s *SVG) draw(st *stream.Stream, concreteWidth, concreteHeight float64, baseURL string, visited *int) {
+// with the drawing of the document that embeds it as an image, and starting
+// at the nesting depth of the image element that draws it.
+func (s *SVG) draw(st *stream.Stream, concreteWidth, concreteHeight float64, baseURL string, visited *int, depth int) {
+	// The drawing state is given back once the document is drawn: a
+	// document kept in a cache shared by renderings would otherwise keep
+	// the stream it was drawn on, and a document drawing itself as an
+	// image would change the state of the drawing that is going on.
+	saved := *s
+	defer func() { *s = saved }()
+	if s.rewrites == nil {
+		s.rewrites = &rewriteLog{}
+		defer func(log *rewriteLog) {
+			for i := len(log.undo) - 1; i >= 0; i-- {
+				log.undo[i]()
+			}
+		}(s.rewrites)
+	}
 	s.stream = st
 	// A previous drawing stopped by an error may have left text chunks.
 	s.textChunks, s.textStream = nil, nil
 	s.setSVGSize(s.tree, concreteWidth, concreteHeight)
 	s.baseURL = baseURL
 	s.visited = visited
+	s.depth = depth
 	s.drawNode(s.tree, size("12pt", none, none), true, nil)
 }
 
@@ -308,7 +373,28 @@ func (s *SVG) drawNode(node *Node, fontSize float64, fillStroke bool, context *N
 		return
 	}
 	s.depth++
-	defer func() { s.depth-- }()
+	// The stream may be a new text chunk when the node is drawn, the state
+	// is restored on the stream it was saved on. When the drawing stops
+	// half way, the state is restored all the same and the node's stream
+	// is current again, so that what is drawn after the document is not
+	// drawn with the transforms and clipping paths of its unfinished nodes.
+	pushed := s.stream
+	saved, done := false, false
+	restores := len(s.restores)
+	defer func() {
+		for len(s.restores) > restores {
+			last := len(s.restores) - 1
+			s.restores[last]()
+			s.restores = s.restores[:last]
+		}
+		s.depth--
+		if !done {
+			s.stream = pushed
+		}
+		if saved {
+			pushed.PopState()
+		}
+	}()
 	if s.depth > maxDrawDepth {
 		fail("nodes nested too deeply")
 	}
@@ -320,11 +406,9 @@ func (s *SVG) drawNode(node *Node, fontSize float64, fillStroke bool, context *N
 
 	callFillStroke := fillStroke && shapeTags[node.Tag()]
 
-	// The stream may be a new text chunk when the node is drawn, the state
-	// is restored on the stream it was saved on.
-	pushed := s.stream
 	if fillStroke {
 		pushed.PushState()
+		saved = true
 	}
 
 	if filter := s.filters.get(fragment(node.Get("filter", ""))); filter != nil && applyFilters != nil {
@@ -428,10 +512,7 @@ func (s *SVG) drawNode(node *Node, fontSize float64, fillStroke bool, context *N
 		s.cursorDPosition = [2]float64{}
 		s.textPathWidth = 0
 	}
-
-	if fillStroke {
-		pushed.PopState()
-	}
+	done = true
 }
 
 // startTextChunk starts a text chunk drawn in its own group, aligned once
@@ -526,10 +607,7 @@ func (s *SVG) clip(node, clipPath *Node, fontSize float64) {
 		width, height := s.point(node.Get("width", ""), node.Get("height", ""), fontSize)
 		s.stream.Transform(width, 0, 0, height, x, y)
 	}
-	originalTag := clipPath.FullTag()
-	clipPath.SetTag("g")
-	s.drawNode(clipPath, fontSize, false, nil)
-	clipPath.SetTag(originalTag)
+	drawAsGroup(clipPath, func() { s.drawNode(clipPath, fontSize, false, nil) })
 	// At least set the clipping area to an empty path, so that it's totally
 	// clipped when the clipping path is empty.
 	s.stream.Rectangle(0, 0, 0, 0)
@@ -540,6 +618,16 @@ func (s *SVG) clip(node, clipPath *Node, fontSize float64) {
 		inverse, _ := newCTM.Invert()
 		s.stream.Transform(oldCTM.Mul(inverse).Values())
 	}
+}
+
+// drawAsGroup calls f with the element of node changed into a g element,
+// and gives the element its tag back afterwards, even when f fails: the
+// element is shared by the drawings of the document.
+func drawAsGroup(node *Node, f func()) {
+	tag := node.FullTag()
+	defer node.SetTag(tag)
+	node.SetTag("g")
+	f()
 }
 
 // fillStroke paints the current path, or sets the text rendering mode.

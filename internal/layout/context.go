@@ -3,6 +3,7 @@ package layout
 import (
 	"errors"
 	"log/slog"
+	"math"
 	"slices"
 
 	"github.com/tomasweigenast/pdfgen/internal/boxes"
@@ -30,6 +31,23 @@ type Context struct {
 	ReportedFootnotes []boxes.Box
 	// CurrentPageFootnotes are the footnotes laid out on the current page.
 	CurrentPageFootnotes []boxes.Box
+	// flexGridWork is the work of the outermost flex or grid container being
+	// laid out, nil outside one, and flexGridBaseUsed the part of
+	// flexGridWorkBase that the outermost containers of the current pass of
+	// the layout used.
+	flexGridWork     *flexGridCount
+	flexGridBaseUsed int
+	// footnoteAreaLayouts is the number of times the footnote area of the
+	// current page was laid out, see maxFootnoteAreaLayouts, and
+	// footnoteWorkWarned is set once the warning about the limit is given.
+	footnoteAreaLayouts int
+	footnoteWorkWarned  bool
+	// stalledPages is the number of pages in a row, up to the previous
+	// one, that ended where a recent page ended.
+	stalledPages int
+	// footnoteLimitWarned is set once the warning about maxPageFootnotes is
+	// given, so that it is given once per document.
+	footnoteLimitWarned bool
 	// RenderedNotes are the notes already laid out on previous pages.
 	RenderedNotes []boxes.Box
 	FootnoteArea  *boxes.FootnoteAreaBox
@@ -40,12 +58,30 @@ type Context struct {
 	ForcedBreak   bool
 	InColumn      bool
 
-	lineResume      map[boxes.Box]ResumeAt
 	tables          map[*boxes.TableBox]tableWidths
 	bfcStack        []*bfcFrame
 	bfcFrames       map[boxes.Box]*bfcFrame
 	brokenOutOfFlow []brokenOutOfFlow
+	// leaderCopies counts the copies of leader texts made in the current
+	// pass of the layout, to bound them (see maxLeaderCopiesPerPass);
+	// leaderCopiesLimit lowers that limit in tests.
+	leaderCopies, leaderCopiesLimit int
+	// intrinsicWidths keeps the content widths of inline-blocks measured in
+	// the current pass of the layout (see cachedIntrinsicWidth).
+	intrinsicWidths map[intrinsicKey]float64
 	err             error
+
+	// repeatedBoxes counts the boxes that pages repeat, up to
+	// maxRepeatedBoxes; repeatedBoxesLimit lowers that limit in tests.
+	repeatedBoxes, repeatedBoxesLimit int
+	repeatedBoxesWarned               bool
+	// footnoteNesting is the number of footnote areas being laid out, and
+	// columnNesting the number of multi-column containers.
+	footnoteNesting, columnNesting int
+	// nestedColumnPasses is the number of times the multi-column containers
+	// inside the outermost one being laid out rendered their columns, see
+	// maxNestedColumnPasses.
+	nestedColumnPasses int
 }
 
 type bfcFrame struct {
@@ -146,9 +182,16 @@ func (ctx *Context) OverflowsPage(bottomSpace, positionY float64) bool {
 }
 
 // overflows reports whether a position is below a bottom, allowing for the
-// relative error that sums of CSS lengths accumulate.
+// relative error that sums of CSS lengths accumulate. The allowance is
+// relative to the size of the bottom: scaling a bottom above the top of the
+// page, as negative page margins put it, would move it further up instead,
+// and nothing would end exactly at it. An infinite bottom, which an
+// infinite or minus infinite bottom space gives, takes no allowance.
 func overflows(bottom, positionY float64) bool {
-	return positionY > bottom*(1+1e-9)
+	if math.IsInf(bottom, 0) {
+		return positionY > bottom
+	}
+	return positionY > bottom+math.Abs(bottom)*1e-9
 }
 
 // StringSetFor selects the named strings used by a page margin box.

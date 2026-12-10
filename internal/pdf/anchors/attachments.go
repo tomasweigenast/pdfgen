@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/tomasweigenast/pdfgen/internal/html"
 	"github.com/tomasweigenast/pdfgen/internal/logging"
@@ -292,19 +293,46 @@ func embedFile(file *writer.PDF, files *LinkedFiles, a Attachment, compress bool
 }
 
 // fileName returns the name of the attachment: the given one, the last
-// segment of the path of its URL, or "attachment.bin".
+// segment of the path of its URL, or "attachment.bin". Whatever its origin,
+// the name is cleaned by safeFileName.
 func fileName(a Attachment, src *urls.Source) string {
-	if a.Name != "" {
-		return a.Name
-	}
-	if src.BaseURL != "" && !strings.HasPrefix(src.BaseURL, "data:") {
+	name := a.Name
+	if name == "" && src.BaseURL != "" && !strings.HasPrefix(src.BaseURL, "data:") {
 		if u, err := url.Parse(src.BaseURL); err == nil && u.Path != "" {
 			if base := path.Base(u.Path); base != "/" && base != "." {
-				return base
+				name = base
 			}
 		}
 	}
-	return "attachment.bin"
+	return safeFileName(name)
+}
+
+// fallbackFileName names the attachments that have no usable name.
+const fallbackFileName = "attachment.bin"
+
+// safeFileName returns the last segment of name, taking both "/" and "\" as
+// separators, without a drive letter, control characters or invalid UTF-8,
+// which are the ways a file name can reach outside the directory a reader
+// extracts the file to (ISO 32000-1 §7.11.2 leaves the interpretation of the
+// string to the reader). It returns "attachment.bin" when nothing usable is
+// left.
+func safeFileName(name string) string {
+	if i := strings.LastIndexAny(name, `/\`); i >= 0 {
+		name = name[i+1:]
+	}
+	if len(name) >= 2 && name[1] == ':' && ('a' <= name[0]|0x20 && name[0]|0x20 <= 'z') {
+		name = name[2:]
+	}
+	name = strings.TrimSpace(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || r == '\u2028' || r == '\u2029' {
+			return -1
+		}
+		return r
+	}, strings.ToValidUTF8(name, "\ufffd")))
+	if name == "" || name == "." || name == ".." {
+		return fallbackFileName
+	}
+	return name
 }
 
 // mimeTypes holds the types the standard library of the platform may not

@@ -34,6 +34,17 @@ func NewImage(data []byte, url string, env Env) (*Image, error) {
 	return &Image{svg: doc, baseURL: url}, nil
 }
 
+// WithEnv returns the image drawn with the environment of another rendering:
+// its fetcher and image getter for the images it references, its fonts and
+// its logger. The parsed document is shared, and each drawing undoes the
+// changes it makes to it.
+func (i *Image) WithEnv(env images.SVGEnv) images.Image {
+	s := *i.svg
+	s.env = env
+	s.text = nil
+	return &Image{svg: &s, baseURL: i.baseURL}
+}
+
 // NewInlineLoader returns the function that makes the image of an svg
 // element of an HTML document, for boxes.Builder.InlineSVG.
 func NewInlineLoader(ctx context.Context, fetcher urls.Fetcher, getImage images.Getter, fontConfig *fonts.FontConfiguration, logger *slog.Logger) func(el *html.Element) (images.Image, error) {
@@ -46,6 +57,11 @@ func NewInlineLoader(ctx context.Context, fetcher urls.Fetcher, getImage images.
 		img, err := NewImage([]byte(el.SVGMarkup()), baseURL, env)
 		if err != nil {
 			return nil, err
+		}
+		// The text is laid out when the image is drawn, with the fonts
+		// registered so far, those of the image included.
+		if fontConfig != nil {
+			img.svg.env.FontConfig = fontConfig.Snapshot()
 		}
 		return img, nil
 	}
@@ -99,16 +115,21 @@ func (i *Image) IntrinsicSize(_, fontSize float64) (w, h, ratio units.MaybeFloat
 // Draw draws the document into a w×h box. A document that fails to draw is
 // reported and left out.
 func (i *Image) Draw(s *stream.Stream, w, h float64, _ string) {
-	i.draw(s, w, h, new(int))
+	i.draw(s, w, h, new(int), 0)
 }
 
-// draw draws the document, counting the drawn nodes in visited.
-func (i *Image) draw(s *stream.Stream, w, h float64, visited *int) {
+// draw draws the document, counting the drawn nodes in visited, its root
+// being nested depth nodes deep.
+func (i *Image) draw(s *stream.Stream, w, h float64, visited *int, depth int) {
+	if !s.NodesLeft() {
+		// Reported once, when the budget of the document ran out.
+		return
+	}
 	defer func() {
 		if r := recover(); r != nil {
 			logging.Errorf(s.Logger(), "Failed to render SVG image %s", i.baseURL)
 			logging.Debugf(s.Logger(), "Error while rendering SVG image: %v", r)
 		}
 	}()
-	i.svg.draw(s, w, h, i.baseURL, visited)
+	i.svg.draw(s, w, h, i.baseURL, visited, depth)
 }

@@ -10,6 +10,7 @@ import (
 	"github.com/tomasweigenast/pdfgen/internal/boxes"
 	"github.com/tomasweigenast/pdfgen/internal/css/computed"
 	"github.com/tomasweigenast/pdfgen/internal/css/props"
+	"github.com/tomasweigenast/pdfgen/internal/logging"
 	"github.com/tomasweigenast/pdfgen/internal/units"
 )
 
@@ -45,6 +46,13 @@ func iterLineBoxes(ctx *Context, box, containing boxes.Box, opts blockOptions, p
 			handleLeader(ctx, result.Line, containing)
 			positionY = result.Line.PositionY + result.Line.Height.V
 			if !yield(result) || result.ResumeAt == nil {
+				return
+			}
+			if result.ResumeAt.Equal(skip) {
+				// A line that resumes where it started would be followed by
+				// the same line forever: where nothing breaks the page, as
+				// in a table cell, the lines would take all the memory.
+				logging.Warnf(ctx.logger(), "Line layout does not progress; the rest of the content is ignored")
 				return
 			}
 			skip = result.ResumeAt
@@ -96,6 +104,11 @@ func getNextLinebox(
 	skip, exhausted := skipFirstWhitespace(linebox, skip)
 	if exhausted {
 		return lineResult{}
+	}
+	if hasDeclarations(firstLetterStyle) {
+		// The first letter moves into a box of its own, which changes the
+		// content that was measured.
+		ctx.forgetIntrinsicWidths()
 	}
 	skip = firstLetterToBox(linebox, skip, firstLetterStyle)
 

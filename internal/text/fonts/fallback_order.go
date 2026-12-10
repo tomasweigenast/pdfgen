@@ -303,7 +303,7 @@ func (fc *FontConfiguration) systemAt(loc fontscan.Location) *Face {
 		return nil
 	}
 	ld := loaders[loc.Index]
-	ft, err := font.NewFont(ld)
+	ft, err := parseFont(ld)
 	if err != nil {
 		logging.Or(fc.logger()).Debug("Failed to load font", "source", loc.File, "index", loc.Index, "error", err)
 		return nil

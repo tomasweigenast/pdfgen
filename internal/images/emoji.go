@@ -21,7 +21,11 @@ func DrawEmojis(s *stream.Stream, fontSize, x, y, baseline float64, rendering st
 		}
 		s.PushState()
 		s.Transform(e.A, 0, 0, e.D, x+e.E, y+f)
-		if e.SVG != nil {
+		switch {
+		case e.SVG != nil && !s.ChargeNodes(len(e.SVG)/stream.DocumentBytesPerNode):
+			// The glyph is parsed for each occurrence. Reported once,
+			// when the budget of the document runs out.
+		case e.SVG != nil:
 			// The document stands alone: it has no URL and no fonts.
 			img, err := decodeSVG(e.SVG, "", SVGEnv{Context: context.Background(), Logger: s.Logger()})
 			if err != nil {
@@ -29,7 +33,7 @@ func DrawEmojis(s *stream.Stream, fontSize, x, y, baseline float64, rendering st
 			} else {
 				img.Draw(s, fontSize, fontSize, rendering)
 			}
-		} else {
+		default:
 			(&emojiImage{emoji: e}).Draw(s, fontSize, fontSize, rendering)
 		}
 		s.PopState()
@@ -55,11 +59,14 @@ func (i *emojiImage) Draw(s *stream.Stream, w, h float64, rendering string) {
 }
 
 // Embed writes the image XObject, with its soft mask. Color glyphs are
-// stored as the font has them.
+// stored as the font has them. A glyph whose PNG cannot be decoded is
+// reported and written as a transparent pixel: the font is input like any
+// other, and the rest of the document is still written.
 func (i *emojiImage) Embed(logger *slog.Logger, pdf *writer.PDF, interpolate bool, dpiRatio float64) (writer.Ref, error) {
 	raster, err := NewRaster(i.emoji.ID, i.emoji.PNG, Orientation{}, Options{})
 	if err != nil {
-		return writer.Ref{}, err
+		logging.Errorf(logger, "Failed to load the color glyph %s: %s", i.emoji.ID, err)
+		raster = &Raster{id: i.emoji.ID, pixmap: pixmap{width: 1, height: 1, components: 1, samples: []byte{0}, alpha: []byte{0}}}
 	}
 	return raster.Embed(logger, pdf, interpolate, dpiRatio)
 }

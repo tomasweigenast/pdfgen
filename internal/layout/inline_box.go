@@ -54,6 +54,9 @@ func (o inlineOptions) withDefaults() inlineOptions {
 func splitInlineLevel(ctx *Context, box, containing boxes.Box, o inlineOptions) InlineResult {
 	o = o.withDefaults()
 	if hasDeclarations(o.FirstLineStyle) {
+		// The text transforms of the first line can change the text of
+		// the boxes that were measured.
+		ctx.forgetIntrinsicWidths()
 		box = box.Copy()
 		base := box.Base()
 		base.Style = base.Style.Copy()
@@ -200,18 +203,9 @@ func inlineBlockBoxLayout(
 	skip ResumeAt,
 	positioned *positionedBoxes,
 ) boxes.Box {
-	resolvePercentages(box, containingBlockOf(containing))
+	inlineBlockSize(ctx, box, containing)
 
-	// CSS 2.1 §10.3.9 and §10.6.6: auto margins of inline blocks are zero.
 	b := box.Base()
-	for _, margin := range []*units.MaybeFloat{&b.MarginLeft, &b.MarginRight, &b.MarginTop, &b.MarginBottom} {
-		if margin.Auto {
-			*margin = units.F(0)
-		}
-	}
-
-	inlineBlockWidth(ctx, box, containing)
-
 	b.PositionX = positionX
 	b.PositionY = 0
 	result := blockContainerLayout(ctx, box, containing, blockOptions{
@@ -227,6 +221,23 @@ func inlineBlockBoxLayout(
 	baseline := inlineBlockBaseline(result.Box)
 	result.Box.Base().Baseline = &baseline
 	return result.Box
+}
+
+// inlineBlockSize resolves the margins, paddings, borders and width of an
+// inline-block, which do not depend on where it is placed or on the layout
+// of its content.
+func inlineBlockSize(ctx *Context, box boxes.Box, containing boxes.Box) {
+	resolvePercentages(box, containingBlockOf(containing))
+
+	// CSS 2.1 §10.3.9 and §10.6.6: auto margins of inline blocks are zero.
+	b := box.Base()
+	for _, margin := range []*units.MaybeFloat{&b.MarginLeft, &b.MarginRight, &b.MarginTop, &b.MarginBottom} {
+		if margin.Auto {
+			*margin = units.F(0)
+		}
+	}
+
+	inlineBlockWidth(ctx, box, containing)
 }
 
 // inlineBlockBaseline returns the position of the baseline of an
@@ -349,7 +360,14 @@ type inlineSplit struct {
 	// children can no longer move to the next line: a break opportunity
 	// follows them. waiting children are not followed by one yet.
 	children, waiting []inlineChild
-	floats            floatWidths
+	// searched is the number of waiting children that breakWaiting found no
+	// place to cut in. Whether a child can be cut does not depend on the
+	// children that follow it, so a later search starts after them: without
+	// it a line with no break opportunity searched all its children again
+	// each time one more did not fit, and took time as the square of their
+	// number.
+	searched int
+	floats   floatWidths
 }
 
 // splitInlineBox fits as much of a line or inline box as possible between
@@ -417,6 +435,14 @@ func splitInlineBox(ctx *Context, box boxes.Parent, containing boxes.Box, o inli
 			opts.WaitingFloats = &childWaitingFloats
 			return opts
 		}
+		if previous := s.breakBeforeInlineBlock(child, childSkip, lastLetter); previous != nil {
+			if firstLetter.Kind == absentBoundary {
+				firstLetter = atomicBoundary
+			}
+			resume = previous
+			broke = true
+			break
+		}
 		result := splitInlineLevel(ctx, child, containing, childOptions())
 		endSpacing := rightSpacing
 		if rtl {
@@ -425,8 +451,11 @@ func splitInlineBox(ctx *Context, box boxes.Parent, containing boxes.Box, o inli
 		} else {
 			s.o.MaxX -= result.FloatWidths.Right
 		}
-		if isLastChild && endSpacing != 0 && result.ResumeAt == nil {
-			// The spacing after the last child must fit too.
+		if _, atomic := child.(boxes.AtomicInline); !atomic && isLastChild && endSpacing != 0 && result.ResumeAt == nil {
+			// The spacing after the last child must fit too. The layout of
+			// an atomic box does not depend on the room it has: laying it
+			// out again would give the same box, and would double the work
+			// at each level of nested inline-blocks.
 			availableWidth -= endSpacing
 			result = splitInlineLevel(ctx, child, containing, childOptions())
 		}
@@ -442,7 +471,7 @@ func splitInlineBox(ctx *Context, box boxes.Parent, containing boxes.Box, o inli
 		canBreak := s.canBreakBefore(child, lastLetter, result.FirstLetter)
 		if canBreak {
 			s.children = append(s.children, s.waiting...)
-			s.waiting = nil
+			s.waiting, s.searched = nil, 0
 		}
 
 		if firstLetter.Kind == absentBoundary {
@@ -574,6 +603,32 @@ func splitInlineBox(ctx *Context, box boxes.Parent, containing boxes.Box, o inli
 	return result
 }
 
+// breakBeforeInlineBlock returns where the line resumes when child is an
+// inline-block that does not fit on the line and the line can break before
+// it, and nil otherwise, which includes when the line would end with it. An
+// inline-block is laid out whole, its descendants included: laying out one
+// that does not fit and then again on the next line would double the work
+// at each level of nested inline-blocks. Its width does not depend on its
+// layout, so whether it fits is known without laying it out. The decision
+// and the changes to the state of the split are the ones that laying it out
+// would lead to.
+func (s *inlineSplit) breakBeforeInlineBlock(child boxes.Box, childSkip ResumeAt, lastLetter boundary) ResumeAt {
+	block, ok := child.(*boxes.InlineBlockBox)
+	if !ok || block.IsTableWrapper || childSkip != nil || hasDeclarations(s.o.FirstLineStyle) ||
+		len(s.children) == 0 && len(s.waiting) == 0 {
+		return nil
+	}
+	inlineBlockSize(s.ctx, block, s.containing)
+	if !(s.o.PositionX+block.MarginWidth() > s.o.MaxX) {
+		return nil
+	}
+	if s.canBreakBefore(child, lastLetter, atomicBoundary) {
+		s.children = append(s.children, s.waiting...)
+		s.waiting, s.searched = nil, 0
+	}
+	return s.breakWaiting()
+}
+
 // canBreakBefore reports whether a line can break between what was placed
 // before child, which ends with last, and child, which starts with first
 // (CSS Text 3 §5.1).
@@ -672,15 +727,64 @@ func (s *inlineSplit) outOfFlow(index int, child boxes.Box) {
 	}
 }
 
+// cutAtLastBreak cuts a waiting child at its last break opportunity: it
+// lays the child out again within one pixel less than its width, two pixels
+// less, and so on, and keeps the first layout that breaks. A child breaks
+// within any width less than one it breaks within, so the widths are tried
+// in growing steps until one breaks, then halved between it and the last
+// one that did not: the same width is found with a number of layouts that
+// grows as the logarithm of the width of the child, instead of one layout
+// for each pixel, which a padding of a billion pixels made endless.
+func (s *inlineSplit) cutAtLastBreak(child inlineChild, skip ResumeAt) (boxes.Box, ResumeAt) {
+	start := child.box.Base().PositionX
+	top := start + child.box.MarginWidth() - 1
+	// The widths tried are top - k for the integers k with top - k > start.
+	count := math.Ceil(top - start)
+	if !(count > 0) {
+		return nil, nil
+	}
+	split := func(k float64) (boxes.Box, ResumeAt) {
+		opts := s.o
+		opts.PositionX, opts.MaxX, opts.SkipStack = start, top-k, skip
+		result := splitInlineLevel(s.ctx, child.original, s.containing, opts)
+		return result.Box, result.ResumeAt
+	}
+	// Grow the step until a width breaks: none of the widths above the one
+	// tried before it does.
+	var cut boxes.Box
+	var resume ResumeAt
+	below, k := -1.0, 0.0
+	for {
+		if cut, resume = split(k); resume != nil {
+			break
+		}
+		if k == count-1 {
+			return nil, nil
+		}
+		below, k = k, min(2*k+1, count-1)
+	}
+	// Halve the gap between the widest width known to break and the
+	// narrowest one known not to.
+	for k-below > 1 {
+		middle := math.Floor((below + k) / 2)
+		if c, r := split(middle); r != nil {
+			cut, resume, k = c, r, middle
+		} else {
+			below = middle
+		}
+	}
+	return cut, resume
+}
+
 // breakWaiting looks for a place to cut the line when a child overflows:
 // inside one of the children that were waiting, starting from the last, or
 // before the last child that cannot move. It returns where the next line
 // resumes, nil when there is no better place than overflowing.
 func (s *inlineSplit) breakWaiting() ResumeAt {
-	remaining := slices.Clone(s.waiting)
-	for len(remaining) != 0 {
-		last := remaining[len(remaining)-1]
-		remaining = remaining[:len(remaining)-1]
+	searched := min(s.searched, len(s.waiting))
+	s.searched = len(s.waiting)
+	for i := len(s.waiting) - 1; i >= searched; i-- {
+		last := s.waiting[i]
 		child := last.box
 		if !child.IsInNormalFlow() || !canBreakInside(child) {
 			continue
@@ -691,25 +795,12 @@ func (s *inlineSplit) breakWaiting() ResumeAt {
 			childSkip = skip
 		}
 
-		// Cut the child at its last break opportunity by giving it one
-		// pixel less each time, until it breaks.
-		start := child.Base().PositionX
-		var cut boxes.Box
-		var cutResume ResumeAt
-		for maxX := start + child.MarginWidth() - 1; maxX > start; maxX-- {
-			opts := s.o
-			opts.PositionX, opts.MaxX, opts.SkipStack = start, maxX, childSkip
-			result := splitInlineLevel(s.ctx, last.original, s.containing, opts)
-			if result.ResumeAt != nil {
-				cut, cutResume = result.Box, result.ResumeAt
-				break
-			}
-		}
+		cut, cutResume := s.cutAtLastBreak(last, childSkip)
 		if cutResume == nil {
 			continue
 		}
 
-		s.children = append(s.children, remaining...)
+		s.children = append(s.children, s.waiting[:i]...)
 		if cut != nil {
 			s.children = append(s.children, inlineChild{last.index, cut, last.original})
 		}

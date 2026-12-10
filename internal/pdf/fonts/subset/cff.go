@@ -293,6 +293,15 @@ func replaceCFFGlyphs(table []byte, indices []int, charString []byte) ([]byte, e
 	if l.private >= 0 && l.private < l.csEnd {
 		return nil, errors.New("unexpected Private DICT position")
 	}
+	// The data between the Top DICT and the CharStrings is copied as it is.
+	if l.charStrings < l.topEnd {
+		return nil, errors.New("unexpected CharStrings position")
+	}
+	for _, e := range l.top {
+		if e.op == cffOpPrivate && len(e.values) != 2 {
+			return nil, errors.New("bad Private DICT operands")
+		}
+	}
 
 	items := append([][]byte(nil), l.items...)
 	for _, i := range indices {

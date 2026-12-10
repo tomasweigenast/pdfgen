@@ -59,13 +59,13 @@ func fixedTableLayout(t *boxes.TableBox) {
 	for _, cell := range firstRowCells {
 		spanned += cell.ColSpan
 	}
-	numColumns := max(len(columns), spanned)
+	numColumns := min(max(len(columns), spanned), maxTableColumns)
 
 	// known tells which widths are set: a width is unknown until a column or
 	// a cell that spans it gives one.
 	widths := make([]float64, numColumns)
 	known := make([]bool, numColumns)
-	for i, column := range columns {
+	for i, column := range columns[:min(len(columns), numColumns)] {
 		column.Width = resolveOnePercentage(column.Style, props.PropWidth, t.Width)
 		if !column.Width.Auto {
 			widths[i], known[i] = column.Width.V, true
@@ -457,6 +457,7 @@ func (l *tableLayouter) bodyGroupsLayout(skipStack ResumeAt, positionY, bottomSp
 	}
 	nextPage = PageBreak{Break: "any"}
 	ok = true
+	originalPageIsEmpty := pageIsEmpty
 	for i, child := range l.table.Children[min(skip, len(l.table.Children)):] {
 		g := rowGroupOf(child)
 		if g == nil || g.IsHeader || g.IsFooter {
@@ -479,7 +480,7 @@ func (l *tableLayouter) bodyGroupsLayout(skipStack ResumeAt, positionY, bottomSp
 		skipStack = nil
 		if newGroup == nil {
 			var kept []boxes.Box
-			kept, resumeAt = findEarlierRowBreak(l.ctx, g, indexGroup, children, pageIsEmpty, l.positioned)
+			kept, resumeAt = findEarlierRowBreak(l.ctx, g, indexGroup, children, originalPageIsEmpty, l.positioned)
 			if resumeAt == nil {
 				return nil, false, nil, next, positionY
 			}

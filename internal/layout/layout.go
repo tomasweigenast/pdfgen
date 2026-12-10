@@ -9,6 +9,7 @@ import (
 	"github.com/tomasweigenast/pdfgen/internal/boxes"
 	"github.com/tomasweigenast/pdfgen/internal/css/targets"
 	"github.com/tomasweigenast/pdfgen/internal/html"
+	"github.com/tomasweigenast/pdfgen/internal/logging"
 )
 
 // maxLayoutLoops is the number of passes over the document that layout does
@@ -53,35 +54,100 @@ func initializePageMaker(ctx *Context, root boxes.Box) {
 	}}
 }
 
+// maxRepeatedBoxes is the number of boxes that the pages of a document may
+// repeat: the copies of position: fixed boxes laid out on the other pages,
+// and the content of margin boxes, running elements and named strings
+// included. Every page repeats them, so they grow as the product of the
+// number of pages and of their size: a 15 kB document with a fixed box on
+// each of its 1000 pages asks for a million copies. A repeated box costs
+// about 4 kB until the document is written, and its text about 125 bytes a
+// character, which repeatedTextBytes counts as boxes: 2^19 boxes keep them
+// near 2 GB, and a document of maxPages pages may repeat 32 boxes on each.
+// Past the limit, the following pages get neither the fixed boxes of the
+// other pages nor margin boxes, and the flow of the document is kept.
+const maxRepeatedBoxes = 1 << 19
+
+// repeatedTextBytes is the length of text counted as one more repeated box:
+// sixteen margin boxes of a thousand letters on each of 2000 pages, 20 kB
+// of a document, took more than 4 GB as 48 boxes a page.
+const repeatedTextBytes = 32
+
+// fixedBox is a position: fixed box and the index of the page it belongs to.
+type fixedBox struct {
+	page int
+	box  boxes.Box
+}
+
+// fixedBoxesOf lists the position: fixed boxes of the pages, in page order.
+func fixedBoxesOf(pages []*boxes.PageBox) []fixedBox {
+	var fixed []fixedBox
+	for i, page := range pages {
+		for _, box := range page.FixedBoxes {
+			fixed = append(fixed, fixedBox{page: i, box: box})
+		}
+	}
+	return fixed
+}
+
 // layoutFixedBoxes lays out the position: fixed boxes of pages on another
 // page, along with the boxes positioned inside them (CSS Positioned Layout 3
 // §3.2: fixed boxes are repeated on every page).
-func layoutFixedBoxes(ctx *Context, pages []*boxes.PageBox, containing *boxes.PageBox) []boxes.Box {
+func layoutFixedBoxes(ctx *Context, fixed []fixedBox, containing *boxes.PageBox) []boxes.Box {
 	var laid []boxes.Box
-	for _, page := range pages {
-		for _, box := range page.FixedBoxes {
-			// Replaced boxes are not copied during layout, and each page
-			// needs its own.
-			if _, ok := box.(boxes.Replaced); ok {
-				box = box.Copy()
+	for _, entry := range fixed {
+		box := entry.box
+		// Replaced boxes are not copied during layout, and each page
+		// needs its own.
+		if _, ok := box.(boxes.Replaced); ok {
+			box = box.Copy()
+		}
+		// Absolute boxes inside fixed boxes are children of the fixed
+		// box, even when they are fixed themselves.
+		var nested []*boxes.AbsolutePlaceholder
+		fragment, _ := absoluteBoxLayout(ctx, box, containing, &nested, math.Inf(-1), nil)
+		if fragment != nil {
+			laid = append(laid, fragment)
+		}
+		for len(nested) != 0 {
+			var more []*boxes.AbsolutePlaceholder
+			for _, placeholder := range nested {
+				absoluteLayout(ctx, placeholder, containing, &more, math.Inf(-1), nil)
 			}
-			// Absolute boxes inside fixed boxes are children of the fixed
-			// box, even when they are fixed themselves.
-			var nested []*boxes.AbsolutePlaceholder
-			fragment, _ := absoluteBoxLayout(ctx, box, containing, &nested, math.Inf(-1), nil)
-			if fragment != nil {
-				laid = append(laid, fragment)
-			}
-			for len(nested) != 0 {
-				var more []*boxes.AbsolutePlaceholder
-				for _, placeholder := range nested {
-					absoluteLayout(ctx, placeholder, containing, &more, math.Inf(-1), nil)
-				}
-				nested = more
-			}
+			nested = more
 		}
 	}
 	return laid
+}
+
+// countRepeatedBoxes adds the boxes of repeated content to the count of the
+// document.
+func countRepeatedBoxes(ctx *Context, repeated []boxes.Box) {
+	for _, box := range repeated {
+		for descendant := range boxes.Descendants(box, true) {
+			ctx.repeatedBoxes++
+			if text, ok := descendant.(*boxes.TextBox); ok {
+				ctx.repeatedBoxes += len(text.Text) / repeatedTextBytes
+			}
+		}
+	}
+}
+
+// mayRepeatBoxes reports whether the pages may still repeat content, and
+// warns once when they may not.
+func mayRepeatBoxes(ctx *Context) bool {
+	limit := maxRepeatedBoxes
+	if ctx.repeatedBoxesLimit > 0 {
+		limit = ctx.repeatedBoxesLimit
+	}
+	if ctx.repeatedBoxes <= limit {
+		return true
+	}
+	if !ctx.repeatedBoxesWarned {
+		ctx.repeatedBoxesWarned = true
+		logging.Warnf(ctx.logger(), "The pages repeat more than %d boxes of fixed boxes, margin boxes and running elements: "+
+			"the following pages do not repeat them", limit)
+	}
+	return false
 }
 
 // LayoutDocument lays out a whole document: the line breaks, the page breaks
@@ -107,6 +173,9 @@ func LayoutDocument(doc *html.Document, root boxes.Box, ctx *Context, maxLoops i
 			ctx.Footnotes = slices.Clone(originalFootnotes)
 		}
 		initialTotalPages := actualTotalPages
+		ctx.leaderCopies = 0
+		ctx.flexGridBaseUsed = 0
+		ctx.forgetIntrinsicWidths()
 		if loop == 0 {
 			originalFootnotes = slices.Clone(ctx.Footnotes)
 		}
@@ -135,12 +204,27 @@ func LayoutDocument(doc *html.Document, root boxes.Box, ctx *Context, maxLoops i
 
 	collectPageContent(ctx, pages)
 
+	fixed := fixedBoxesOf(pages)
 	for i, page := range pages {
 		root := page.Children[0]
-		rootChildren := make([]boxes.Box, 0, len(boxes.ChildrenOf(root)))
-		rootChildren = append(rootChildren, layoutFixedBoxes(ctx, pages[:i], page)...)
+		// The fixed boxes of the pages before this one come first, those
+		// of the pages after it last.
+		split, _ := slices.BinarySearchFunc(fixed, i, func(entry fixedBox, page int) int { return entry.page - page })
+		end := split
+		for end < len(fixed) && fixed[end].page == i {
+			end++
+		}
+		var before, after []boxes.Box
+		if mayRepeatBoxes(ctx) {
+			before = layoutFixedBoxes(ctx, fixed[:split], page)
+			after = layoutFixedBoxes(ctx, fixed[end:], page)
+			countRepeatedBoxes(ctx, before)
+			countRepeatedBoxes(ctx, after)
+		}
+		rootChildren := make([]boxes.Box, 0, len(before)+len(boxes.ChildrenOf(root))+len(after))
+		rootChildren = append(rootChildren, before...)
 		rootChildren = append(rootChildren, boxes.ChildrenOf(root)...)
-		rootChildren = append(rootChildren, layoutFixedBoxes(ctx, pages[i+1:], page)...)
+		rootChildren = append(rootChildren, after...)
 		root.(boxes.Parent).ParentBase().Children = rootChildren
 		ctx.CurrentPage = i + 1
 
@@ -153,7 +237,11 @@ func LayoutDocument(doc *html.Document, root boxes.Box, ctx *Context, maxLoops i
 				children = append(children, area)
 			}
 		}
-		children = append(children, makeMarginBoxes(ctx, page, state)...)
+		if mayRepeatBoxes(ctx) {
+			marginBoxes := makeMarginBoxes(ctx, page, state)
+			countRepeatedBoxes(ctx, marginBoxes)
+			children = append(children, marginBoxes...)
+		}
 		page.Children = children
 		if err := layoutBackgrounds(page, ctx.GetImage); err != nil {
 			return nil, fmt.Errorf("layout: %w", err)
