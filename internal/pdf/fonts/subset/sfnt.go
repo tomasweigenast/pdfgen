@@ -111,6 +111,12 @@ func parseTables(tables map[string][]byte, version uint32) (*Font, error) {
 		tables["CFF "] = placeholderCFF(len(cid.charStrings))
 	}
 
+	// The font parser cannot be stopped once it loops on a DICT.
+	if table, ok := tables["CFF "]; ok {
+		if err := checkCFFRealNumbers(table); err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrUnsupported, err)
+		}
+	}
 	// A single face parses faster and without the collection directory.
 	standalone := writeSFNT(version, tables)
 	sf, err := parseSFNT(standalone)
