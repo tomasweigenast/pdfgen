@@ -134,6 +134,17 @@ func parseTables(tables map[string][]byte, version uint32) (*Font, error) {
 	if !sf.IsCFF && !sf.IsTrueType {
 		return nil, fmt.Errorf("%w: no outlines", ErrUnsupported)
 	}
+	if sf.IsTrueType && sf.Glyf != nil {
+		// Bounding the components of all the glyphs bounds those of any
+		// subset, which is then safe to compute.
+		all := make([]uint16, sf.NumGlyphs())
+		for g := range all {
+			all[g] = uint16(g)
+		}
+		if err := checkComposites(all, sf.Glyf.Get); err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrUnsupported, err)
+		}
+	}
 	return &Font{sfnt: sf, cid: cid}, nil
 }
 
@@ -279,6 +290,11 @@ func (f *Font) Subset(glyphs []uint16, opts Options) ([]byte, error) {
 					tags = append(tags, t)
 				}
 			}
+		}
+	}
+	if f.sfnt.IsTrueType && f.sfnt.Glyf != nil {
+		if err := checkComposites(glyphs, f.sfnt.Glyf.Get); err != nil {
+			return nil, fmt.Errorf("subsetting font: %w", err)
 		}
 	}
 	// Subset gives up on glyphs it cannot find, and modifies the slice it is
