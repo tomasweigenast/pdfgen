@@ -29,6 +29,13 @@ func paginateWithin(t *testing.T, limit time.Duration, source string, configure 
 // paginateWithinEnv is paginateWithin with the given environment.
 func paginateWithinEnv(t *testing.T, limit time.Duration, source string, env *cascade.Environment, configure ...func(*Context)) ([]*boxes.PageBox, error) {
 	t.Helper()
+	return paginateWithinLimits(t, limit, maxTestAllocation, source, env, configure...)
+}
+
+// paginateWithinLimits is paginateWithinEnv for a layout that may allocate
+// maxAllocation bytes before it fails the test.
+func paginateWithinLimits(t *testing.T, limit time.Duration, maxAllocation uint64, source string, env *cascade.Environment, configure ...func(*Context)) ([]*boxes.PageBox, error) {
+	t.Helper()
 	doc := csstest.Parse(t, source)
 	collector := targets.NewCollector()
 	styles := csstest.StyleFor(t, doc, cascade.Options{Environment: env, Targets: collector})
@@ -73,7 +80,7 @@ func paginateWithinEnv(t *testing.T, limit time.Duration, source string, env *ca
 			t.Logf("layout took %v", time.Since(start).Round(time.Millisecond))
 			return r.pages, r.err
 		case <-ticker.C:
-			if bytes := allocatedBytes() - allocated; bytes > maxTestAllocation {
+			if bytes := allocatedBytes() - allocated; bytes > maxAllocation {
 				t.Fatalf("layout allocated %d MiB after %v", bytes>>20, time.Since(start).Round(time.Millisecond))
 			}
 		case <-timer.C:

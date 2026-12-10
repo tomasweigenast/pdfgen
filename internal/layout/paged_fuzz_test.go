@@ -24,6 +24,15 @@ const pagedFuzzFeatures = fuzzdoc.FlowBlocks | fuzzdoc.Floats | fuzzdoc.Position
 // depend on the fonts of the machine.
 const pagedFuzzStyle = `<style>html{font-family:testfont;font-size:8px}</style>`
 
+// pagedFuzzAllocation is the memory that the layout of a generated document
+// may allocate, counting what was freed since. Generated documents reach 8 kB
+// of nested columns, floats and footnotes, whose layout allocates more than a
+// gigabyte in a couple of seconds while keeping a few megabytes alive. What
+// a layout holds is bounded by the heap budget of the execution, and how
+// long it runs by its time limit; this bound only stops a layout that
+// allocates without end before it takes the machine.
+const pagedFuzzAllocation = 8 << 30
+
 // FuzzPagedLayout lays out generated documents and checks the invariants
 // that hold for any input: the layout ends, without a panic, in a bounded
 // number of pages, and every box has finite geometry.
@@ -52,7 +61,7 @@ func FuzzPagedLayout(f *testing.F) {
 		// Without system fonts: the fallback for generated text, emoji
 		// above all, would load fonts of hundreds of megabytes on every
 		// execution, which is not what this target measures.
-		pages, err := paginateWithinEnv(t, time.Minute, doc, csstest.EnvironmentWithoutSystemFonts())
+		pages, err := paginateWithinLimits(t, time.Minute, pagedFuzzAllocation, doc, csstest.EnvironmentWithoutSystemFonts())
 		if err != nil {
 			// Layout errors are the documented limits, such as the
 			// maximum number of pages; they are not failures.
