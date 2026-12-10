@@ -260,3 +260,31 @@ func TestLabColorSpaces(t *testing.T) {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
 }
+
+// The matrix to the page of a form or a pattern follows the transforms of the
+// stream where it was created, and the matrix of the pattern.
+func TestPageMatrixFollowsFormsAndPatterns(t *testing.T) {
+	s := New(NewResources(writer.Ref{Num: 9}), Options{})
+	s.Transform(2, 0, 0, 2, 0, 0)
+	s.PushState()
+	s.Transform(1, 0, 0, 3, 5, 0)
+	group := s.AddGroup(0, 0, 10, 10)
+	s.PopState()
+	group.Transform(10, 0, 0, 10, 0, 0)
+	pattern := group.AddPattern(0, 0, 1, 1, 1, 1, matrix.New(0.5, 0, 0, 0.5, 0, 0))
+
+	for _, tt := range []struct {
+		name       string
+		s          *Stream
+		a, d, e, f float64
+	}{
+		{"page", s, 2, 2, 0, 0},
+		{"group", group, 20, 60, 10, 0},
+		{"pattern", pattern, 1, 3, 10, 0},
+	} {
+		a, b, c, d, e, f := tt.s.PageMatrix().Values()
+		if a != tt.a || b != 0 || c != 0 || d != tt.d || e != tt.e || f != tt.f {
+			t.Errorf("%s: PageMatrix = %v %v %v %v %v %v, want %v 0 0 %v %v %v", tt.name, a, b, c, d, e, f, tt.a, tt.d, tt.e, tt.f)
+		}
+	}
+}

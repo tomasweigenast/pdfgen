@@ -3,6 +3,7 @@ package layout
 import (
 	"errors"
 	"log/slog"
+	"math"
 	"slices"
 
 	"github.com/tomasweigenast/pdfgen/internal/boxes"
@@ -175,9 +176,16 @@ func (ctx *Context) OverflowsPage(bottomSpace, positionY float64) bool {
 }
 
 // overflows reports whether a position is below a bottom, allowing for the
-// relative error that sums of CSS lengths accumulate.
+// relative error that sums of CSS lengths accumulate. The allowance is
+// relative to the size of the bottom: scaling a bottom above the top of the
+// page, as negative page margins put it, would move it further up instead,
+// and nothing would end exactly at it. An infinite bottom, which an
+// infinite or minus infinite bottom space gives, takes no allowance.
 func overflows(bottom, positionY float64) bool {
-	return positionY > bottom*(1+1e-9)
+	if math.IsInf(bottom, 0) {
+		return positionY > bottom
+	}
+	return positionY > bottom+math.Abs(bottom)*1e-9
 }
 
 // StringSetFor selects the named strings used by a page margin box.

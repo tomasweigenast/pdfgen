@@ -12,6 +12,7 @@ import (
 	"github.com/tomasweigenast/pdfgen/internal/css/computed"
 	"github.com/tomasweigenast/pdfgen/internal/css/props"
 	"github.com/tomasweigenast/pdfgen/internal/css/targets"
+	"github.com/tomasweigenast/pdfgen/internal/html"
 	"github.com/tomasweigenast/pdfgen/internal/units"
 )
 
@@ -24,24 +25,54 @@ const maxPages = 1 << 14
 
 // maxStalledPages is the number of pages in a row after which a layout that
 // keeps ending pages where one of the two previous pages ended, with the
-// same number of reported footnotes and no out-of-flow box left to place,
-// is considered stuck. A blank page or a change of page size can stall a
-// page or two; a layout that stalls this long never ends.
+// same number of reported footnotes and the same out-of-flow boxes left to
+// place at the same points, is considered stuck. A blank page or a change of
+// page size can stall a page or two; a layout that stalls this long never
+// ends.
 const maxStalledPages = 16
 
 // pageEnd is where a page leaves the content, to detect stuck layouts.
 type pageEnd struct {
 	resume   ResumeAt
 	reported int
+	// outOfFlow are the out-of-flow boxes broken on the page, which the
+	// next page goes on with.
+	outOfFlow []outOfFlowEnd
+}
+
+// outOfFlowEnd is where an out-of-flow box broken on a page resumes. The box
+// is known by its element, as the boxes laid out again on each page are
+// copies.
+type outOfFlowEnd struct {
+	element *html.Element
+	tag     string
+	resume  ResumeAt
+}
+
+// pageEndOf returns where the page that the layout of ctx just made ends.
+func pageEndOf(ctx *Context, resume ResumeAt, reported int) pageEnd {
+	end := pageEnd{resume: resume.Clone(), reported: reported}
+	for _, record := range ctx.brokenOutOfFlow {
+		base := record.Original.Base()
+		end.outOfFlow = append(end.outOfFlow, outOfFlowEnd{base.Element, base.ElementTag, record.ResumeAt.Clone()})
+	}
+	return end
 }
 
 func (e pageEnd) equal(other pageEnd) bool {
-	return e.reported == other.reported && e.resume.Equal(other.resume)
+	return e.reported == other.reported && e.resume.Equal(other.resume) &&
+		slices.EqualFunc(e.outOfFlow, other.outOfFlow, func(a, b outOfFlowEnd) bool {
+			return a.element == b.element && a.tag == b.tag && a.resume.Equal(b.resume)
+		})
 }
 
 // stallDetector counts the pages in a row that end where one of the two
 // previous pages ended, which catches layouts stuck on one page and layouts
-// alternating between two.
+// alternating between two. Out-of-flow boxes broken across pages are part of
+// the end: they progress while the flow stays where it is, but a box broken
+// at the same point on each page does not, which happens when a line that
+// does not fit on the page holds a fixed box that is broken again on every
+// page.
 type stallDetector struct {
 	ends    [2]pageEnd // the ends of the two previous pages
 	pages   int
@@ -49,10 +80,9 @@ type stallDetector struct {
 }
 
 // add records the end of the next page and reports whether the layout is
-// stuck. outOfFlow tells whether out-of-flow boxes are left to place, which
-// can progress while the flow stays where it is.
-func (d *stallDetector) add(end pageEnd, outOfFlow bool) bool {
-	if !outOfFlow && ((d.pages >= 1 && end.equal(d.ends[0])) || (d.pages >= 2 && end.equal(d.ends[1]))) {
+// stuck.
+func (d *stallDetector) add(end pageEnd) bool {
+	if (d.pages >= 1 && end.equal(d.ends[0])) || (d.pages >= 2 && end.equal(d.ends[1])) {
 		d.stalled++
 	} else {
 		d.stalled = 0
@@ -161,7 +191,7 @@ func makePage(ctx *Context, root boxes.Box, pageType cascade.PageType, resume Re
 			ctx.fail(fmt.Errorf("the root box is a %s box without children", root.Kind()))
 			return pageResult{}
 		}
-		root = parent.CopyWithChildren(nil)
+		root = blankPageRoot(parent)
 	}
 
 	// CSS Display 3 §2.1: the root box is block-level.
@@ -687,6 +717,24 @@ func pageSide(root boxes.Box, pageBreak string) string {
 	return ""
 }
 
+// blankPageRoot returns the root box of a blank page, which shows none of
+// the content of the document (CSS Paged Media 3 §3.3, blank pages). The
+// root box keeps its own decoration. A table root is a wrapper whose box is
+// the table (CSS 2.1 §17.4): the wrapper keeps an empty copy of the table,
+// without its rows, columns and captions, which a table wrapper always needs
+// to be laid out.
+func blankPageRoot(root boxes.Parent) boxes.Box {
+	var children []boxes.Box
+	if root.Base().IsTableWrapper {
+		if table := boxes.GetWrappedTable(root); table != nil {
+			empty := table.CopyWithChildren(nil).(boxes.TableLike)
+			empty.TableBase().ColumnGroups = nil
+			children = []boxes.Box{empty}
+		}
+	}
+	return root.CopyWithChildren(children)
+}
+
 // remakePage lays out the page at an index of the page maker, from the state
 // it stores, and updates the entry of the following page with the state at the
 // end of this one. Pages are made again one by one when what they show
@@ -794,7 +842,7 @@ func makeAllPages(ctx *Context, root boxes.Box, previous []*boxes.PageBox) []*bo
 			reported = ctx.ReportedFootnotes
 			pages = append(pages, previous[i])
 		}
-		if stalls.add(pageEnd{resume.Clone(), len(reported)}, len(ctx.brokenOutOfFlow) > 0) {
+		if stalls.add(pageEndOf(ctx, resume, len(reported))) {
 			ctx.fail(fmt.Errorf("the layout does not progress: %d pages in a row end where a recent page ended", maxStalledPages))
 			return pages
 		}

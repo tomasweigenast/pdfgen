@@ -82,7 +82,14 @@ func skipFirstWhitespace(box boxes.Box, skip ResumeAt) (ResumeAt, bool) {
 		return ResumeAt{index: nil}, false
 	}
 	if box.Kind() != boxes.KindLine && box.Kind() != boxes.KindInline {
-		return nil, false
+		// An inline-level flex or grid container split by a forced break
+		// inside one of its items resumes inside it on the next line: its
+		// resume point is kept, or the line would start it over again and
+		// never get past the break.
+		if len(skip) == 0 {
+			return nil, false
+		}
+		return skip, false
 	}
 	children := boxes.ChildrenOf(box)
 	if len(children) == 0 && index == 0 {
