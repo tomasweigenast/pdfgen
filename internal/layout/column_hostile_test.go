@@ -252,3 +252,27 @@ func TestTooDeepColumnsBesideAFloat(t *testing.T) {
 		t.Errorf("section line at x=%v, want 30 beside the float", got)
 	}
 }
+
+// A column width and a gap of 0 fit as many columns as the count can hold.
+// Content that no column of the measured height takes, such as a float
+// wider than the columns, would be measured in each of them.
+func TestUnboundedColumnsWithContentThatDoesNotFit(t *testing.T) {
+	pages, err := paginateWithin(t, 20*time.Second, `
+      <style>
+        @page { size: 200px 200px; margin: 0 }
+        body { margin: 0; font-family: testfont; font-size: 8px }
+      </style>
+      <div style="columns: 0; column-gap: 0">a
+        <h1>b c d e
+          <p style="columns: 18">f<br></p>
+          <span style="float: right; font-size: 30px">g h <i style="display: block"></i></span>
+        </h1>
+      </div>`)
+	if err != nil {
+		t.Logf("layout: %v", err)
+		return
+	}
+	if len(pages) > 50 {
+		t.Fatalf("got %d pages", len(pages))
+	}
+}

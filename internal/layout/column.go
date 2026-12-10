@@ -351,7 +351,14 @@ func columnsLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) B
 					break
 				}
 				newBoxes = append(newBoxes, result.Box)
+				stalled := len(newBoxes) > 1 && result.ResumeAt != nil && result.ResumeAt.Equal(columnSkipStack)
 				columnSkipStack = result.ResumeAt
+				if stalled {
+					// The column ends where it starts: every other column
+					// of this height would be the same, and there can be
+					// as many as maxColumnsThatFit.
+					break
+				}
 
 				// The consumed height, the empty space and the height of the
 				// next box.
