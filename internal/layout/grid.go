@@ -730,6 +730,9 @@ func sizeAt(bounds trackBounds, useMax bool) float64 {
 // measured in.
 type spanEntry struct {
 	box, parent boxes.Box
+	// height is the margin height of the item laid out in parent, which
+	// is what the item contributes to the rows it spans.
+	height float64
 }
 
 // affectedKind selects the tracks that take the space an item needs (CSS Grid
@@ -795,12 +798,7 @@ func distributeExtraSpace(ctx *Context, useMax bool, kind affectedKind, contrib 
 					space = minContentWidth(ctx, entry.box, true)
 				}
 			} else {
-				item := entry.box.DeepCopy()
-				item.Base().PositionX, item.Base().PositionY = 0, 0
-				laid := gridItemLayout(ctx, item, entry.parent, blockOptions{BottomSpace: math.Inf(-1)}, false)
-				if laid.Box != nil {
-					space = laid.Box.Base().MarginHeight()
-				}
+				space = entry.height
 			}
 			for _, bounds := range sizes[i:min(i+span, len(sizes))] {
 				space -= sizeAt(bounds, useMax)
@@ -979,9 +977,25 @@ func resolveTracks(ctx *Context, box boxes.Box, fns []trackSizing, boxSize units
 			if !horizontal {
 				parent.Base().Width = units.F(sumOf(negativeSlice(orthogonal, p.x, p.x+p.width)))
 			}
-			if t, ok := wrapIndex(coord-implicitStart, len(fns)); ok {
-				entries[t] = append(entries[t], spanEntry{box: children[index], parent: parent})
+			t, ok := wrapIndex(coord-implicitStart, len(fns))
+			if !ok {
+				return
 			}
+			entry := spanEntry{box: children[index], parent: parent}
+			if !horizontal {
+				// The laid out height stands for every contribution of the
+				// item, so it is measured once for the five steps below
+				// rather than in each of them: a grid nested in a spanning
+				// item would otherwise be laid out five more times at each
+				// level, a cost that grows exponentially with the depth.
+				item := entry.box.DeepCopy()
+				item.Base().PositionX, item.Base().PositionY = 0, 0
+				laid := gridItemLayout(ctx, item, parent, blockOptions{BottomSpace: math.Inf(-1)}, false)
+				if laid.Box != nil {
+					entry.height = laid.Box.Base().MarginHeight()
+				}
+			}
+			entries[t] = append(entries[t], entry)
 		})
 		distributeExtraSpace(ctx, false, affectedIntrinsic, contributionMinimum, entries, fns, sizes, span, horizontal)
 		distributeExtraSpace(ctx, false, affectedContentBased, contributionMinContent, entries, fns, sizes, span, horizontal)

@@ -727,6 +727,55 @@ func (s *inlineSplit) outOfFlow(index int, child boxes.Box) {
 	}
 }
 
+// cutAtLastBreak cuts a waiting child at its last break opportunity: it
+// lays the child out again within one pixel less than its width, two pixels
+// less, and so on, and keeps the first layout that breaks. A child breaks
+// within any width less than one it breaks within, so the widths are tried
+// in growing steps until one breaks, then halved between it and the last
+// one that did not: the same width is found with a number of layouts that
+// grows as the logarithm of the width of the child, instead of one layout
+// for each pixel, which a padding of a billion pixels made endless.
+func (s *inlineSplit) cutAtLastBreak(child inlineChild, skip ResumeAt) (boxes.Box, ResumeAt) {
+	start := child.box.Base().PositionX
+	top := start + child.box.MarginWidth() - 1
+	// The widths tried are top - k for the integers k with top - k > start.
+	count := math.Ceil(top - start)
+	if !(count > 0) {
+		return nil, nil
+	}
+	split := func(k float64) (boxes.Box, ResumeAt) {
+		opts := s.o
+		opts.PositionX, opts.MaxX, opts.SkipStack = start, top-k, skip
+		result := splitInlineLevel(s.ctx, child.original, s.containing, opts)
+		return result.Box, result.ResumeAt
+	}
+	// Grow the step until a width breaks: none of the widths above the one
+	// tried before it does.
+	var cut boxes.Box
+	var resume ResumeAt
+	below, k := -1.0, 0.0
+	for {
+		if cut, resume = split(k); resume != nil {
+			break
+		}
+		if k == count-1 {
+			return nil, nil
+		}
+		below, k = k, min(2*k+1, count-1)
+	}
+	// Halve the gap between the widest width known to break and the
+	// narrowest one known not to.
+	for k-below > 1 {
+		middle := math.Floor((below + k) / 2)
+		if c, r := split(middle); r != nil {
+			cut, resume, k = c, r, middle
+		} else {
+			below = middle
+		}
+	}
+	return cut, resume
+}
+
 // breakWaiting looks for a place to cut the line when a child overflows:
 // inside one of the children that were waiting, starting from the last, or
 // before the last child that cannot move. It returns where the next line
@@ -746,20 +795,7 @@ func (s *inlineSplit) breakWaiting() ResumeAt {
 			childSkip = skip
 		}
 
-		// Cut the child at its last break opportunity by giving it one
-		// pixel less each time, until it breaks.
-		start := child.Base().PositionX
-		var cut boxes.Box
-		var cutResume ResumeAt
-		for maxX := start + child.MarginWidth() - 1; maxX > start; maxX-- {
-			opts := s.o
-			opts.PositionX, opts.MaxX, opts.SkipStack = start, maxX, childSkip
-			result := splitInlineLevel(s.ctx, last.original, s.containing, opts)
-			if result.ResumeAt != nil {
-				cut, cutResume = result.Box, result.ResumeAt
-				break
-			}
-		}
+		cut, cutResume := s.cutAtLastBreak(last, childSkip)
 		if cutResume == nil {
 			continue
 		}

@@ -3,6 +3,9 @@ package layout
 import (
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/tomasweigenast/pdfgen/internal/html"
 )
 
 func TestLayoutThatDoesNotProgressFails(t *testing.T) {
@@ -19,6 +22,28 @@ func TestLayoutThatDoesNotProgressFails(t *testing.T) {
 		`</div></td></table>`)
 	if err == nil || !strings.Contains(err.Error(), "does not progress") {
 		t.Fatalf("got %d pages and error %v, want a layout that does not progress", len(pages), err)
+	}
+}
+
+func TestFixedBoxBrokenAgainOnEveryPageFails(t *testing.T) {
+	// The page has no room for the flow, so each page shows only the rest
+	// of the fixed boxes broken on the previous page and lays out the
+	// stuck line again, which breaks its fixed box at the same point
+	// again: the flow and the out-of-flow boxes both end where they ended.
+	before := allocatedBytes()
+	pages, err := paginateWithin(t, time.Minute, `<style>
+	  @page { size: 100px; margin: 60px }
+	  body { margin: 0; font: 8px testfont }
+	  .fixed { position: fixed }
+	</style>x<div class="fixed">b y</div><span> t</span><span class="fixed">s t</span>`)
+	if err == nil || !strings.Contains(err.Error(), "does not progress") {
+		t.Fatalf("got %d pages and error %v, want a layout that does not progress", len(pages), err)
+	}
+	if len(pages) > 2*maxStalledPages {
+		t.Errorf("got %d pages before the layout stopped", len(pages))
+	}
+	if allocated := allocatedBytes() - before; allocated > 64<<20 {
+		t.Errorf("the layout allocated %d MiB", allocated>>20)
 	}
 }
 
@@ -55,27 +80,36 @@ func TestStuckGridOfTablesFails(t *testing.T) {
 }
 
 func TestStallDetector(t *testing.T) {
-	a := pageEnd{ResumeAt{0: {3: nil}}, 0}
-	b := pageEnd{ResumeAt{1: nil}, 1}
-	c := pageEnd{ResumeAt{2: nil}, 0}
+	a := pageEnd{resume: ResumeAt{0: {3: nil}}}
+	b := pageEnd{resume: ResumeAt{1: nil}, reported: 1}
+	c := pageEnd{resume: ResumeAt{2: nil}}
+	element := &html.Element{}
+	broken := func(at int) pageEnd {
+		return pageEnd{resume: a.resume, outOfFlow: []outOfFlowEnd{{element, "div", ResumeAt{0: {at: nil}}}}}
+	}
 	tests := []struct {
-		name      string
-		ends      []pageEnd
-		outOfFlow bool
-		want      bool
+		name string
+		ends func(i int) pageEnd
+		want bool
 	}{
-		{"same end", []pageEnd{a}, false, true},
-		{"two ends in turn", []pageEnd{a, b}, false, true},
-		{"three ends in turn", []pageEnd{a, b, c}, false, false},
-		{"out-of-flow boxes left", []pageEnd{a}, true, false},
-		{"same flow, footnote count in turn", []pageEnd{a, {a.resume, 1}}, false, true},
+		{"same end", func(int) pageEnd { return a }, true},
+		{"two ends in turn", func(i int) pageEnd { return []pageEnd{a, b}[i%2] }, true},
+		{"three ends in turn", func(i int) pageEnd { return []pageEnd{a, b, c}[i%3] }, false},
+		{"out-of-flow box progressing", broken, false},
+		{"out-of-flow box broken at the same point", func(int) pageEnd { return broken(1) }, true},
+		{"out-of-flow boxes of other elements in turn", func(i int) pageEnd {
+			end := broken(1)
+			end.outOfFlow[0].element = []*html.Element{element, {}, {}}[i%3]
+			return end
+		}, false},
+		{"same flow, footnote count in turn", func(i int) pageEnd { return pageEnd{resume: a.resume, reported: i % 2} }, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var d stallDetector
 			stuck := false
 			for i := 0; i <= maxStalledPages+1 && !stuck; i++ {
-				stuck = d.add(tt.ends[i%len(tt.ends)], tt.outOfFlow)
+				stuck = d.add(tt.ends(i))
 			}
 			if stuck != tt.want {
 				t.Errorf("stuck = %v, want %v", stuck, tt.want)
@@ -87,8 +121,8 @@ func TestStallDetector(t *testing.T) {
 func TestStallDetectorForgivesShortStalls(t *testing.T) {
 	var d stallDetector
 	for i := range 1000 {
-		end := pageEnd{ResumeAt{i / maxStalledPages: nil}, 0}
-		if d.add(end, false) {
+		end := pageEnd{resume: ResumeAt{i / maxStalledPages: nil}}
+		if d.add(end) {
 			t.Fatalf("stuck at page %d", i)
 		}
 	}
