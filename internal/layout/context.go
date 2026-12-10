@@ -78,6 +78,10 @@ type Context struct {
 	// footnoteNesting is the number of footnote areas being laid out, and
 	// columnNesting the number of multi-column containers.
 	footnoteNesting, columnNesting int
+	// nestedColumnPasses is the number of times the multi-column containers
+	// inside the outermost one being laid out rendered their columns, see
+	// maxNestedColumnPasses.
+	nestedColumnPasses int
 }
 
 type bfcFrame struct {

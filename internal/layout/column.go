@@ -25,6 +25,9 @@ func multiColumnBoxLayout(ctx *Context, box, containing boxes.Box, opts blockOpt
 		logging.Warnf(ctx.logger(), "Multi-column layout nested more than %d levels deep ignored", maxColumnNesting)
 		return singleColumnLayout(ctx, box, containing, opts)
 	}
+	if ctx.columnNesting == 0 {
+		ctx.nestedColumnPasses = 0
+	}
 	ctx.columnNesting++
 	defer func() { ctx.columnNesting-- }()
 
@@ -50,6 +53,17 @@ func multiColumnBoxLayout(ctx *Context, box, containing boxes.Box, opts blockOpt
 // 4 GB, and each level made 100 kB of text 5 times slower. Deeper containers
 // are laid out as blocks.
 const maxColumnNesting = 2
+
+// maxNestedColumnPasses is the number of times that the multi-column
+// containers inside another one render their columns while the outer one is
+// laid out. The outer container renders its content for each of its
+// balancing passes, and each inner container balances its own columns every
+// time, so the passes multiply: a document of 1.7 kB whose margins made the
+// columns a million pixels high took 24 000 inner passes and 13 seconds.
+// Ordinary nested columns balance in a few passes at each level. Past the
+// limit, the inner containers keep the height that their content fits in
+// without balancing, as with column-fill: auto.
+const maxNestedColumnPasses = 4096
 
 // singleColumnLayout lays out a multi-column container as the block box it
 // would be without columns.
@@ -425,6 +439,16 @@ func columnsLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) B
 				break
 			}
 
+			if balancing && ctx.columnNesting > 1 {
+				ctx.nestedColumnPasses++
+				if ctx.nestedColumnPasses > maxNestedColumnPasses && columnSkipStack != nil {
+					if ctx.nestedColumnPasses == maxNestedColumnPasses+1 {
+						logging.Warnf(ctx.logger(), "Too much work to balance nested columns: the inner columns are not balanced")
+					}
+					height = maxHeight
+					break
+				}
+			}
 			if balancing {
 				passes++
 				if passes > maxLinearBalancingPasses {
