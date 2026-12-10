@@ -240,6 +240,12 @@ func flexLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) Bloc
 	slices.SortStableFunc(children, func(a, b boxes.Box) int {
 		return cmp.Compare(int(a.Base().Style.Order()), int(b.Base().Style.Order()))
 	})
+	// The items of a reversed column are stacked from the last one: what is
+	// left for the next page are the children up to the one that did not
+	// fit. The lines of a reversed row are stacked from the first one, each
+	// with its items from the last, so the next page starts with a line, as
+	// in a row that is not reversed.
+	reverseStack := reverse && !row
 	skip := 0
 	var skipStack ResumeAt
 	if opts.SkipStack != nil {
@@ -250,7 +256,7 @@ func flexLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) Bloc
 			return BlockResult{}
 		}
 		skip, skipStack = index, inner
-		if reverse {
+		if reverseStack {
 			children = children[:min(skip+1, len(children))]
 		} else {
 			children = children[min(skip, len(children)):]
@@ -296,7 +302,13 @@ func flexLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) Bloc
 			continue
 		}
 
-		item := &flexItem{index: skip + pos, box: child}
+		// The index of the item among all the children: a reversed column
+		// that resumes keeps its children from the first one.
+		index := skip + pos
+		if reverseStack {
+			index = pos
+		}
+		item := &flexItem{index: index, box: child}
 		items[pos] = item
 		childContaining := containingBlock{Width: parentBase.Width, Height: units.F(availableMain)}
 		if row {
@@ -936,9 +948,18 @@ func flexLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) Bloc
 	pageIsEmpty := opts.PageIsEmpty
 	childSkip := skipStack
 	done := false
-	for _, l := range lines {
+	for lineIndex, l := range lines {
 		for _, item := range l.items {
 			child := item.box
+			// Where the next page resumes when the item does not fit.
+			resumeIndex := item.index
+			if reverse && row && lineIndex > 0 {
+				// The items of the line that come next have lower
+				// indexes: the next page starts with the whole line.
+				for _, other := range l.items {
+					resumeIndex = min(resumeIndex, other.index)
+				}
+			}
 			laid := blockLevelLayoutSwitch(ctx, child, newBox, blockOptions{
 				BottomSpace: bottomSpace,
 				SkipStack:   childSkip,
@@ -948,11 +969,11 @@ func flexLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) Bloc
 			})
 			nextPage = laid.NextPage
 			if laid.Box == nil {
-				resumeIndex := 0
+				previous := 0
 				if key, ok := singleKey(resumeAt); ok {
-					resumeIndex = key - 1
+					previous = key - 1
 				}
-				resumeAt = ResumeAt{resumeIndex + item.index: nil}
+				resumeAt = ResumeAt{previous + resumeIndex: nil}
 			} else {
 				pageIsEmpty = false
 				newParent.Children = append(newParent.Children, laid.Box)
