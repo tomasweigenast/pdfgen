@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	gtfont "github.com/go-text/typesetting/font"
+
+	"github.com/tomasweigenast/pdfgen/internal/testutil/heapbudget"
 )
 
 func FuzzParseAndSubset(f *testing.F) {
@@ -24,6 +26,7 @@ func FuzzParseAndSubset(f *testing.F) {
 		f.Add(data)
 	}
 	f.Fuzz(func(t *testing.T, data []byte) {
+		defer heapbudget.Watch(t, heapbudget.FuzzLimit)()
 		if len(data) > 2<<20 {
 			t.Skip()
 		}

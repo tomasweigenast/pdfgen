@@ -12,6 +12,7 @@ import (
 	"github.com/tomasweigenast/pdfgen/internal/layout"
 	"github.com/tomasweigenast/pdfgen/internal/testutil/boxtest"
 	"github.com/tomasweigenast/pdfgen/internal/testutil/fuzzdoc"
+	"github.com/tomasweigenast/pdfgen/internal/testutil/heapbudget"
 )
 
 // maxFuzzPages is far above what the generated documents need. A layout that
@@ -58,6 +59,7 @@ func FuzzFlexGridLayout(f *testing.F) {
 	}
 	cfg := fuzzdoc.Config{Features: fuzzdoc.Flex | fuzzdoc.Grid | fuzzdoc.FlowBlocks, MaxNodes: 48, MaxSpan: 40}
 	f.Fuzz(func(t *testing.T, data []byte) {
+		defer heapbudget.Watch(t, heapbudget.FuzzLimit)()
 		doc := fuzzdoc.Generate(data, cfg)
 		var pages []*boxes.PageBox
 		failure := &layoutError{TB: t}

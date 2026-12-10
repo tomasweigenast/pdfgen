@@ -16,6 +16,7 @@ import (
 	"github.com/tomasweigenast/pdfgen"
 	"github.com/tomasweigenast/pdfgen/internal/testutil"
 	"github.com/tomasweigenast/pdfgen/internal/testutil/fuzzdoc"
+	"github.com/tomasweigenast/pdfgen/internal/testutil/heapbudget"
 )
 
 // offlineFetcher serves data: URLs and the test resources on disk, and fails
@@ -58,6 +59,7 @@ func FuzzRender(f *testing.F) {
 	fetcher := offlineFetcher{pdfgen.NewDefaultFetcher()}
 	api.DisableConfigDir()
 	f.Fuzz(func(t *testing.T, data []byte) {
+		defer heapbudget.Watch(t, heapbudget.FuzzLimit)()
 		// Nested footnotes in columns lay out the footnote area hundreds of
 		// times: 8 s and 400 MB, which the race detector takes past 4 GB.
 		if raceEnabled && strings.Contains(t.Name(), "footnote_columns_nesting") {

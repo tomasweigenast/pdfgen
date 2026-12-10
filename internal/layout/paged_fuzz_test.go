@@ -9,6 +9,7 @@ import (
 
 	"github.com/tomasweigenast/pdfgen/internal/boxes"
 	"github.com/tomasweigenast/pdfgen/internal/testutil/fuzzdoc"
+	"github.com/tomasweigenast/pdfgen/internal/testutil/heapbudget"
 )
 
 // pagedFuzzFeatures are the grammar groups that exercise pagination and
@@ -38,6 +39,7 @@ func FuzzPagedLayout(f *testing.F) {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, data []byte) {
+		defer heapbudget.Watch(t, heapbudget.FuzzLimit)()
 		doc := fuzzdoc.Generate(data, fuzzdoc.Config{Features: pagedFuzzFeatures, MaxBytes: 8 << 10})
 		doc = strings.Replace(doc, "<head>", "<head>"+pagedFuzzStyle, 1)
 		if strings.Contains(doc, "leader(") {
