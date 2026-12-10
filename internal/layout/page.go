@@ -24,12 +24,18 @@ import (
 const maxPages = 1 << 14
 
 // maxStalledPages is the number of pages in a row after which a layout that
-// keeps ending pages where one of the two previous pages ended, with the
-// same number of reported footnotes and the same out-of-flow boxes left to
-// place at the same points, is considered stuck. A blank page or a change of
-// page size can stall a page or two; a layout that stalls this long never
+// keeps ending pages where one of the stallWindow previous pages ended, with
+// the same number of reported footnotes and the same out-of-flow boxes left
+// to place at the same points, is considered stuck. A blank page or a change
+// of page size can stall a page or two; a layout that stalls this long never
 // ends.
 const maxStalledPages = 16
+
+// stallWindow is the number of previous pages whose ends a page is compared
+// with. A layout that does not progress can go through several ends in turn
+// rather than repeat one: footnotes in columns that never fit left pages
+// ending at four points, one after the other, up to maxPages.
+const stallWindow = 8
 
 // pageEnd is where a page leaves the content, to detect stuck layouts.
 type pageEnd struct {
@@ -74,15 +80,15 @@ func (e pageEnd) equal(other pageEnd) bool {
 		})
 }
 
-// stallDetector counts the pages in a row that end where one of the two
-// previous pages ended, which catches layouts stuck on one page and layouts
-// alternating between two. Out-of-flow boxes broken across pages are part of
+// stallDetector counts the pages in a row that end where one of the
+// stallWindow previous pages ended, which catches layouts stuck on one page
+// and layouts going through a few ends in turn. Out-of-flow boxes broken across pages are part of
 // the end: they progress while the flow stays where it is, but a box broken
 // at the same point on each page does not, which happens when a line that
 // does not fit on the page holds a fixed box that is broken again on every
 // page.
 type stallDetector struct {
-	ends    [2]pageEnd // the ends of the two previous pages
+	ends    [stallWindow]pageEnd // the ends of the previous pages, the last one first
 	pages   int
 	stalled int
 }
@@ -90,12 +96,13 @@ type stallDetector struct {
 // add records the end of the next page and reports whether the layout is
 // stuck.
 func (d *stallDetector) add(end pageEnd) bool {
-	if (d.pages >= 1 && end.equal(d.ends[0])) || (d.pages >= 2 && end.equal(d.ends[1])) {
+	if slices.ContainsFunc(d.ends[:min(d.pages, stallWindow)], end.equal) {
 		d.stalled++
 	} else {
 		d.stalled = 0
 	}
-	d.ends[1], d.ends[0] = d.ends[0], end
+	copy(d.ends[1:], d.ends[:])
+	d.ends[0] = end
 	d.pages++
 	return d.stalled >= maxStalledPages
 }

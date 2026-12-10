@@ -94,7 +94,13 @@ func TestStallDetector(t *testing.T) {
 	}{
 		{"same end", func(int) pageEnd { return a }, true},
 		{"two ends in turn", func(i int) pageEnd { return []pageEnd{a, b}[i%2] }, true},
-		{"three ends in turn", func(i int) pageEnd { return []pageEnd{a, b, c}[i%3] }, false},
+		{"three ends in turn", func(i int) pageEnd { return []pageEnd{a, b, c}[i%3] }, true},
+		{"as many ends in turn as the window", func(i int) pageEnd {
+			return pageEnd{resume: ResumeAt{i % stallWindow: nil}}
+		}, true},
+		{"more ends in turn than the window", func(i int) pageEnd {
+			return pageEnd{resume: ResumeAt{i % (stallWindow + 1): nil}}
+		}, false},
 		{"out-of-flow box progressing", broken, false},
 		{"out-of-flow box broken at the same point", func(int) pageEnd { return broken(1) }, true},
 		{"out-of-flow boxes of other elements in turn", func(i int) pageEnd {
@@ -108,7 +114,7 @@ func TestStallDetector(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			var d stallDetector
 			stuck := false
-			for i := 0; i <= maxStalledPages+1 && !stuck; i++ {
+			for i := 0; i <= maxStalledPages+stallWindow && !stuck; i++ {
 				stuck = d.add(tt.ends(i))
 			}
 			if stuck != tt.want {
