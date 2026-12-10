@@ -102,3 +102,25 @@ func TestFootnotesInColumnsInFootnotesTerminate(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Nested footnotes in columns that never fit make every page the same: the
+// pages that follow the first share its allowance of footnote area layouts
+// instead of using it whole until the layout is seen as stuck.
+func TestStalledPagesShareTheFootnoteAreaLayouts(t *testing.T) {
+	const source = `
+      <style>
+        @page { size: 200px 150px; margin: 10px }
+        html { font-family: testfont; font-size: 8px }
+        * { display: inline-block; float: footnote; columns: 12 }
+      </style>
+      <body></body>`
+	before := allocatedBytes()
+	_, err := paginateWithin(t, 20*time.Second, source)
+	allocated := allocatedBytes() - before
+	if err == nil || !strings.Contains(err.Error(), "does not progress") {
+		t.Fatalf("err = %v, want a layout that does not progress", err)
+	}
+	if limit := uint64(512 << 20); allocated > limit {
+		t.Fatalf("allocated %d MiB, want at most %d", allocated>>20, limit>>20)
+	}
+}

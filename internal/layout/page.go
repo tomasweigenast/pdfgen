@@ -210,7 +210,14 @@ func makePage(ctx *Context, root boxes.Box, pageType cascade.PageType, resume Re
 	ctx.CreateBFC(nil, nil)
 	ctx.CurrentPage = pageNumber
 	ctx.CurrentPageFootnotes = nil
-	ctx.footnoteAreaLayouts = 0
+	if ctx.stalledPages == 0 {
+		ctx.footnoteAreaLayouts = 0
+	} else {
+		// The pages of a layout that stays where it is repeat the work of
+		// the first of them, so they share its allowance, with what a page
+		// of ordinary footnotes needs for each of them.
+		ctx.footnoteAreaLayouts = min(ctx.footnoteAreaLayouts, maxFootnoteAreaLayouts-stalledPageFootnoteAreaLayouts)
+	}
 	ctx.FootnoteArea = footnoteArea
 
 	reported := ctx.ReportedFootnotes
@@ -820,6 +827,7 @@ func makeAllPages(ctx *Context, root boxes.Box, previous []*boxes.PageBox) []*bo
 	var pages []*boxes.PageBox
 	ctx.RenderedNotes = nil
 	var stalls stallDetector
+	ctx.stalledPages = 0
 	for i := 0; ; i++ {
 		if i >= maxPages {
 			ctx.fail(fmt.Errorf("the document has more than %d pages", maxPages))
@@ -848,7 +856,9 @@ func makeAllPages(ctx *Context, root boxes.Box, previous []*boxes.PageBox) []*bo
 			reported = ctx.ReportedFootnotes
 			pages = append(pages, previous[i])
 		}
-		if stalls.add(pageEndOf(ctx, resume, len(reported))) {
+		stuck := stalls.add(pageEndOf(ctx, resume, len(reported)))
+		ctx.stalledPages = stalls.stalled
+		if stuck {
 			ctx.fail(fmt.Errorf("the layout does not progress: %d pages in a row end where a recent page ended", maxStalledPages))
 			return pages
 		}

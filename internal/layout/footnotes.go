@@ -37,6 +37,14 @@ const maxPageFootnotes = 32
 // last layout gave.
 const maxFootnoteAreaLayouts = 256
 
+// stalledPageFootnoteAreaLayouts is the number of layouts of the footnote
+// area left to a page that follows pages ending where a recent page ended,
+// whatever those used. Such pages are the same page again, up to
+// maxStalledPages times: with the whole allowance each, a document of 300
+// bytes whose nested footnotes in columns never fit allocated 1 GB before
+// the layout gave up.
+const stalledPageFootnoteAreaLayouts = 16
+
 // layoutFootnote places a footnote in the footnote area of the current page
 // and reports whether the area overflows.
 func (ctx *Context) layoutFootnote(footnote boxes.Box) bool {

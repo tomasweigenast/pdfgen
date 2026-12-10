@@ -42,6 +42,9 @@ type Context struct {
 	// footnoteWorkWarned is set once the warning about the limit is given.
 	footnoteAreaLayouts int
 	footnoteWorkWarned  bool
+	// stalledPages is the number of pages in a row, up to the previous
+	// one, that ended where a recent page ended.
+	stalledPages int
 	// footnoteLimitWarned is set once the warning about maxPageFootnotes is
 	// given, so that it is given once per document.
 	footnoteLimitWarned bool
