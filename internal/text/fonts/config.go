@@ -309,6 +309,12 @@ func (fc *FontConfiguration) AddFontFace(rule FontFaceRule, fetch Fetcher) error
 			continue
 		}
 		face, err := NewFace(data, 0)
+		if err == nil {
+			// Composite glyphs that use themselves or expand without
+			// bound cannot be subset, and viewers given the whole font
+			// follow them without end: such a font is not used.
+			err = checkComposites(face.loader)
+		}
 		if err != nil {
 			logging.Or(fc.logger()).Debug("Failed to load font", "source", src.Value, "error", err)
 			continue
