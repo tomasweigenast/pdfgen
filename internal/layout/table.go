@@ -457,6 +457,7 @@ func (l *tableLayouter) bodyGroupsLayout(skipStack ResumeAt, positionY, bottomSp
 	}
 	nextPage = PageBreak{Break: "any"}
 	ok = true
+	originalPageIsEmpty := pageIsEmpty
 	for i, child := range l.table.Children[min(skip, len(l.table.Children)):] {
 		g := rowGroupOf(child)
 		if g == nil || g.IsHeader || g.IsFooter {
@@ -479,7 +480,7 @@ func (l *tableLayouter) bodyGroupsLayout(skipStack ResumeAt, positionY, bottomSp
 		skipStack = nil
 		if newGroup == nil {
 			var kept []boxes.Box
-			kept, resumeAt = findEarlierRowBreak(l.ctx, g, indexGroup, children, pageIsEmpty, l.positioned)
+			kept, resumeAt = findEarlierRowBreak(l.ctx, g, indexGroup, children, originalPageIsEmpty, l.positioned)
 			if resumeAt == nil {
 				return nil, false, nil, next, positionY
 			}
