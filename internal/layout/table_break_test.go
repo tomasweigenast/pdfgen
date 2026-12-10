@@ -794,3 +794,46 @@ func TestTableTdBreakInsideAvoid(t *testing.T) {
 		t.Errorf("got %d pages, want 2", len(pages))
 	}
 }
+
+// A forced break to a side of the page between the rows of a root element
+// laid out as a table leaves a blank page, whose root box is the table
+// wrapper with an empty table. Like a block root on a blank page, the table
+// continues there: it keeps its side borders and loses the top one.
+func TestBlankPageOfTableRootKeepsAnEmptyTable(t *testing.T) {
+	for _, collapse := range []string{"separate", "collapse"} {
+		t.Run(collapse, func(t *testing.T) {
+			pages := boxtest.RenderPages(t, fmt.Sprintf(`
+      <style>
+        html { display: table; border: 2px solid; border-collapse: %s }
+        head { display: table-row }
+        body { display: table-row; break-before: right }
+        col { width: 10px }
+      </style>
+      <colgroup><col></colgroup>
+      <caption>caption</caption>
+      <body>a</body>
+    `, collapse))
+			if len(pages) != 3 {
+				t.Fatalf("got %d pages, want 3", len(pages))
+			}
+			wrapper := child(t, pages[1])
+			if !wrapper.Base().IsTableWrapper {
+				t.Fatalf("blank page shows %v, want a table wrapper", wrapper)
+			}
+			table, ok := child(t, wrapper).(*boxes.TableBox)
+			if !ok {
+				t.Fatalf("blank page wraps %v, want a table", child(t, wrapper))
+			}
+			if n := len(table.Children); n != 0 {
+				t.Errorf("blank page table has %d row groups, want none", n)
+			}
+			if len(table.ColumnGroups) != 0 {
+				t.Errorf("blank page table has %d column groups, want none", len(table.ColumnGroups))
+			}
+			if table.BorderLeftWidth == 0 || table.BorderTopWidth != 0 {
+				t.Errorf("blank page table borders: left %g, top %g; want 2 and 0",
+					table.BorderLeftWidth, table.BorderTopWidth)
+			}
+		})
+	}
+}

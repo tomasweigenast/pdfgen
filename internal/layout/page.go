@@ -161,7 +161,7 @@ func makePage(ctx *Context, root boxes.Box, pageType cascade.PageType, resume Re
 			ctx.fail(fmt.Errorf("the root box is a %s box without children", root.Kind()))
 			return pageResult{}
 		}
-		root = parent.CopyWithChildren(nil)
+		root = blankPageRoot(parent)
 	}
 
 	// CSS Display 3 §2.1: the root box is block-level.
@@ -685,6 +685,24 @@ func pageSide(root boxes.Box, pageBreak string) string {
 		return "left"
 	}
 	return ""
+}
+
+// blankPageRoot returns the root box of a blank page, which shows none of
+// the content of the document (CSS Paged Media 3 §3.3, blank pages). The
+// root box keeps its own decoration. A table root is a wrapper whose box is
+// the table (CSS 2.1 §17.4): the wrapper keeps an empty copy of the table,
+// without its rows, columns and captions, which a table wrapper always needs
+// to be laid out.
+func blankPageRoot(root boxes.Parent) boxes.Box {
+	var children []boxes.Box
+	if root.Base().IsTableWrapper {
+		if table := boxes.GetWrappedTable(root); table != nil {
+			empty := table.CopyWithChildren(nil).(boxes.TableLike)
+			empty.TableBase().ColumnGroups = nil
+			children = []boxes.Box{empty}
+		}
+	}
+	return root.CopyWithChildren(children)
 }
 
 // remakePage lays out the page at an index of the page maker, from the state
