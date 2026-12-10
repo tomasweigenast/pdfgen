@@ -25,8 +25,9 @@ func drawLine(s *stream.Stream, x1, y1, x2, y2, thickness float64, style props.K
 	if !(thickness >= 0) || !finite(x1, y1, x2, y2, thickness) || thickness == 0 && (style == "dashed" || style == "dotted") {
 		return
 	}
-	// Too many dashes are as slow to draw as paths: draw the line solid.
-	if (style == "dashed" || style == "dotted") && !dashesFit(style, thickness, math.Abs(x2-x1)+math.Abs(y2-y1)) {
+	// Too many dashes are as slow to draw as paths, and dashes closer than a
+	// device pixel print as a solid line: draw the line solid.
+	if (style == "dashed" || style == "dotted") && !dashesFit(style, thickness, math.Abs(x2-x1)+math.Abs(y2-y1), pageStretch(s)) {
 		style = "solid"
 	}
 	// shifted draws the segment moved by d across its direction.
@@ -86,7 +87,8 @@ func drawLine(s *stream.Stream, x1, y1, x2, y2, thickness float64, style props.K
 const maxWaveCurves = 1 << 12
 
 // drawWave builds the path of a wave of the given thickness along y, clipped
-// to its own height, from x1 to x2.
+// to its own height, from x1 to x2, or of a straight line as thick as the wave
+// when its period is under a device pixel.
 func drawWave(s *stream.Stream, x1, y, x2, thickness, offset float64) {
 	radius := 0.75 * thickness
 	x := x1 - offset
@@ -96,6 +98,15 @@ func drawWave(s *stream.Stream, x1, y, x2, thickness, offset float64) {
 		return
 	}
 	period := 2 * radius
+	// A wave shorter than a device pixel touches every pixel of the band that
+	// it sweeps, like the pattern of a dotted line (see minDashPeriod): it is
+	// a straight line as thick as the band.
+	if !(period*pageStretch(s) >= minDashPeriod) {
+		s.SetLineWidth(2*radius + thickness)
+		s.MoveTo(x1, y)
+		s.LineTo(x2, y)
+		return
+	}
 	if (x2-x)/period > maxWaveCurves {
 		period = (x2 - x) / maxWaveCurves
 	}
