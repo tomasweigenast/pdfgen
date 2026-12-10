@@ -145,6 +145,7 @@ func FuzzTableLayout(f *testing.F) {
 		f.Add([]byte(s))
 	}
 	f.Fuzz(func(t *testing.T, data []byte) {
+		skipSavedInputUnderRace(t)
 		doc := fuzzdoc.Generate(data, fuzzdoc.Config{
 			Features: fuzzdoc.Tables | fuzzdoc.FlowBlocks | fuzzdoc.PageRules,
 			MaxNodes: 96,

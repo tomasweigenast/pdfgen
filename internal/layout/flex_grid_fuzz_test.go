@@ -59,6 +59,7 @@ func FuzzFlexGridLayout(f *testing.F) {
 	}
 	cfg := fuzzdoc.Config{Features: fuzzdoc.Flex | fuzzdoc.Grid | fuzzdoc.FlowBlocks, MaxNodes: 48, MaxSpan: 40}
 	f.Fuzz(func(t *testing.T, data []byte) {
+		skipSavedInputUnderRace(t)
 		defer heapbudget.Watch(t, heapbudget.FuzzLimit)()
 		doc := fuzzdoc.Generate(data, cfg)
 		var pages []*boxes.PageBox
@@ -89,4 +90,15 @@ func FuzzFlexGridLayout(f *testing.F) {
 			assertFiniteGeometry(t, p)
 		}
 	})
+}
+
+// skipSavedInputUnderRace skips the inputs saved by the fuzzer when the race
+// detector is on. They are the costliest documents found, and the detector
+// multiplies the memory of each by several times without giving it back
+// between them; they run without it, and the seeds in the code with it.
+func skipSavedInputUnderRace(t *testing.T) {
+	t.Helper()
+	if raceEnabled && !strings.Contains(t.Name(), "/seed#") {
+		t.Skip("saved inputs are not run under the race detector")
+	}
 }

@@ -49,6 +49,7 @@ func FuzzPagedLayout(f *testing.F) {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, data []byte) {
+		skipSavedInputUnderRace(t)
 		defer heapbudget.Watch(t, heapbudget.FuzzLimit)()
 		doc := fuzzdoc.Generate(data, fuzzdoc.Config{Features: pagedFuzzFeatures, MaxBytes: 8 << 10})
 		doc = strings.Replace(doc, "<head>", "<head>"+pagedFuzzStyle, 1)
@@ -82,6 +83,17 @@ func FuzzPagedLayout(f *testing.F) {
 			}
 		}
 	})
+}
+
+// skipSavedInputUnderRace skips the inputs saved by the fuzzer when the race
+// detector is on. They are the costliest documents found, and the detector
+// multiplies the memory of each by several times without giving it back
+// between them; they run without it, and the seeds in the code with it.
+func skipSavedInputUnderRace(t *testing.T) {
+	t.Helper()
+	if raceEnabled && !strings.Contains(t.Name(), "/seed#") {
+		t.Skip("saved inputs are not run under the race detector")
+	}
 }
 
 // nonFiniteGeometry returns the name and value of a position, size or
