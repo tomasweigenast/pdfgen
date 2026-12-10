@@ -31,6 +31,15 @@ const maxPages = 1 << 14
 // ends.
 const maxStalledPages = 16
 
+// maxFootnoteOnlyPages is the number of pages in a row, after the end of the
+// content, that may leave as many footnotes to place as an earlier one did.
+// Each of these pages takes footnotes from those reported to it and footnotes
+// that call other footnotes report new ones, so the number can grow for a
+// while, but footnotes that never fit, such as footnotes in columns that
+// each report the others again, went through a few counts in turn up to
+// maxPages without the pages ending at the same points.
+const maxFootnoteOnlyPages = 64
+
 // stallWindow is the number of previous pages whose ends a page is compared
 // with. A layout that does not progress can go through several ends in turn
 // rather than repeat one: footnotes in columns that never fit left pages
@@ -838,6 +847,9 @@ func makeAllPages(ctx *Context, root boxes.Box, previous []*boxes.PageBox) []*bo
 	ctx.RenderedNotes = nil
 	var stalls stallDetector
 	ctx.stalledPages = 0
+	// footnotePages counts the pages since the flow ended and the footnotes
+	// left to place were at their fewest, fewestReported.
+	footnotePages, fewestReported := 0, 0
 	for i := 0; ; i++ {
 		if i >= maxPages {
 			ctx.fail(fmt.Errorf("the document has more than %d pages", maxPages))
@@ -870,6 +882,16 @@ func makeAllPages(ctx *Context, root boxes.Box, previous []*boxes.PageBox) []*bo
 		ctx.stalledPages = stalls.stalled
 		if stuck {
 			ctx.fail(fmt.Errorf("the layout does not progress: %d pages in a row end where a recent page ended", maxStalledPages))
+			return pages
+		}
+		// Once the flow has ended, the pages only place the footnotes
+		// reported by the previous ones.
+		if resume != nil {
+			footnotePages = 0
+		} else if footnotePages == 0 || len(reported) < fewestReported {
+			footnotePages, fewestReported = 1, len(reported)
+		} else if footnotePages++; footnotePages > maxFootnoteOnlyPages {
+			ctx.fail(fmt.Errorf("the layout does not progress: %d pages after the end of the content left as many footnotes to place", maxFootnoteOnlyPages))
 			return pages
 		}
 		if resume == nil && len(reported) == 0 {
