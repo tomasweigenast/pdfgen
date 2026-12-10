@@ -54,7 +54,15 @@ func pageEndOf(ctx *Context, resume ResumeAt, reported int) pageEnd {
 	end := pageEnd{resume: resume.Clone(), reported: reported}
 	for _, record := range ctx.brokenOutOfFlow {
 		base := record.Original.Base()
-		end.outOfFlow = append(end.outOfFlow, outOfFlowEnd{base.Element, base.ElementTag, record.ResumeAt.Clone()})
+		// A flow that stays where it is can break the same box again on
+		// each page, at the same point: those copies pile up without any
+		// of them progressing, so they count once.
+		repeated := slices.ContainsFunc(end.outOfFlow, func(o outOfFlowEnd) bool {
+			return o.element == base.Element && o.tag == base.ElementTag && o.resume.Equal(record.ResumeAt)
+		})
+		if !repeated {
+			end.outOfFlow = append(end.outOfFlow, outOfFlowEnd{base.Element, base.ElementTag, record.ResumeAt.Clone()})
+		}
 	}
 	return end
 }

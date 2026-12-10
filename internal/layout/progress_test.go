@@ -127,3 +127,21 @@ func TestStallDetectorForgivesShortStalls(t *testing.T) {
 		}
 	}
 }
+
+// A flow that does not progress can break the same float again on every
+// page: the copies left to place pile up, each at the same point, and the
+// pages must still end at the same place for the stall to be seen.
+func TestPageEndCountsABoxBrokenAgainAtTheSamePointOnce(t *testing.T) {
+	float := parseBox(t, `<div style="float: left">`, "div")
+	ctx := &Context{}
+	ctx.CreateBFC(nil, nil)
+	var d stallDetector
+	stuck := false
+	for i := 0; i <= maxStalledPages+1 && !stuck; i++ {
+		ctx.addBrokenOutOfFlow(float.Copy(), float, float, ResumeAt{2: nil})
+		stuck = d.add(pageEndOf(ctx, ResumeAt{0: nil}, 0))
+	}
+	if !stuck {
+		t.Fatalf("not stuck with %d copies of a float broken at the same point", len(ctx.brokenOutOfFlow))
+	}
+}
