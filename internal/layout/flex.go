@@ -388,7 +388,9 @@ func flexLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) Bloc
 			if flexBasis.Auto {
 				flexBasis = *axisSize(cbase, row)
 			}
-			content = flexBasis.Auto
+			// A percentage of an indefinite main size is content
+			// (CSS Flexbox 1 §7.2.3).
+			content = flexBasis.Auto || math.IsInf(flexBasis.V, 0) || math.IsNaN(flexBasis.V)
 		}
 		if !content {
 			item.baseSize = flexBasis.V
