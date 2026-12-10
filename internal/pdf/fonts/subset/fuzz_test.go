@@ -2,13 +2,33 @@ package subset
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"testing"
+	"time"
 
 	gtfont "github.com/go-text/typesetting/font"
 
 	"github.com/tomasweigenast/pdfgen/internal/testutil/heapbudget"
 )
+
+// fuzzExecLimit bounds the wall-clock time of one execution of the fuzz
+// targets. A legitimate execution takes milliseconds; one that runs for
+// tens of seconds is a cost explosion even on a loaded machine, and stopping
+// the worker makes the fuzzing coordinator save the input instead of stalling
+// until the overall deadline.
+const fuzzExecLimit = 30 * time.Second
+
+// watchExecution ends the process with a panic, which the coordinator records
+// as a crash of the input being run, if the execution outlives limit. Defer
+// the returned stop.
+func watchExecution(t *testing.T, limit time.Duration) (stop func()) {
+	name := t.Name()
+	timer := time.AfterFunc(limit, func() {
+		panic(fmt.Sprintf("%s: one execution ran for more than %v", name, limit))
+	})
+	return func() { timer.Stop() }
+}
 
 func FuzzParseAndSubset(f *testing.F) {
 	for _, name := range []string{"testfont.otf", "testfont.otb"} {
@@ -27,6 +47,7 @@ func FuzzParseAndSubset(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, data []byte) {
 		defer heapbudget.Watch(t, heapbudget.FuzzLimit)()
+		defer watchExecution(t, timeLimit(fuzzExecLimit))()
 		if len(data) > 2<<20 {
 			t.Skip()
 		}
@@ -75,6 +96,8 @@ func FuzzCIDKeyedCFF(f *testing.F) {
 	}
 	f.Add(tables["CFF "])
 	f.Fuzz(func(t *testing.T, table []byte) {
+		defer heapbudget.Watch(t, heapbudget.FuzzLimit)()
+		defer watchExecution(t, timeLimit(fuzzExecLimit))()
 		c, err := parseCIDCFF(table)
 		if err != nil {
 			return
@@ -108,6 +131,8 @@ func FuzzInstance(f *testing.F) {
 		f.Add(data, 700.0, 80.0)
 	}
 	f.Fuzz(func(t *testing.T, data []byte, wght, wdth float64) {
+		defer heapbudget.Watch(t, heapbudget.FuzzLimit)()
+		defer watchExecution(t, timeLimit(fuzzExecLimit))()
 		if len(data) > 2<<20 {
 			t.Skip()
 		}
