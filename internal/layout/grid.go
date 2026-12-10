@@ -2135,7 +2135,12 @@ func (g *gridFragment) run() BlockResult {
 	}
 
 	// The rows that break keep their bottom at the bottom of the page, and
-	// keep their advancement for the next page.
+	// keep their advancement for the next page. Without a page bottom, as
+	// for an inline-level grid split by a forced break inside an item, there
+	// is no blank space to fill: the boxes keep the height of their
+	// content, as block containers do, instead of an infinite one that no
+	// line or page can hold.
+	fillPage := !math.IsInf(bottomSpace, -1)
 	hasRows := len(newChildrenByRow) != 0
 	lastPageRow := maxKeyOf(newChildrenByRow)
 	nextFirstRow, nextLastRow := minKeyOf(resumeAt), maxKeyOf(resumeAt)
@@ -2152,9 +2157,11 @@ func (g *gridFragment) run() BlockResult {
 			if broken && cbase.Style.BoxDecorationBreak() != "clone" {
 				cbase.RemoveDecoration(false, true)
 			}
-			cbase.Height = units.F(max(0, ctx.PageBottom-bottomSpace-cbase.PositionY-
-				cbase.MarginTop.V-cbase.BorderTopWidth-cbase.PaddingTop-
-				cbase.MarginBottom.V-cbase.BorderBottomWidth-cbase.PaddingBottom))
+			if fillPage {
+				cbase.Height = units.F(max(0, ctx.PageBottom-bottomSpace-cbase.PositionY-
+					cbase.MarginTop.V-cbase.BorderTopWidth-cbase.PaddingTop-
+					cbase.MarginBottom.V-cbase.BorderBottomWidth-cbase.PaddingBottom))
+			}
 			key := [2]int{rc.x, y}
 			if broken {
 				height := cbase.MarginHeight()
@@ -2174,11 +2181,15 @@ func (g *gridFragment) run() BlockResult {
 		}
 	}
 
-	nb.Height = units.F(ctx.PageBottom - bottomSpace - nb.PositionY - nb.MarginTop.V -
-		nb.BorderTopWidth - nb.PaddingTop)
+	if fillPage {
+		nb.Height = units.F(ctx.PageBottom - bottomSpace - nb.PositionY - nb.MarginTop.V -
+			nb.BorderTopWidth - nb.PaddingTop)
+	}
 	if nb.Style.BoxDecorationBreak() != "clone" {
 		nb.RemoveDecoration(false, true)
-		nb.Height.V -= nb.MarginBottom.V + nb.BorderBottomWidth + nb.PaddingBottom
+		if fillPage {
+			nb.Height.V -= nb.MarginBottom.V + nb.BorderBottomWidth + nb.PaddingBottom
+		}
 	}
 	ctx.FinishBFC(nil)
 	return BlockResult{Box: newBox, ResumeAt: resumeAt, NextPage: nextPage, AdjoiningMargins: &marginList{}}
