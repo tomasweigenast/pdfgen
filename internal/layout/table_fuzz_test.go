@@ -102,7 +102,14 @@ func cellsInsideTables(box boxes.Box) string {
 					}
 					x0 := cell.BorderBoxX()
 					x1 := x0 + cell.BorderWidth()
-					if x0 < left-slack*scale || x1 > right+overflow+slack*scale {
+					// The columns start at the right of a table that is
+					// laid out from right to left, and overflow it on the
+					// left.
+					before, after := 0.0, overflow
+					if t.Style.Direction() == "rtl" {
+						before, after = overflow, 0
+					}
+					if x0 < left-before-slack*scale || x1 > right+after+slack*scale {
 						return fmt.Sprintf("cell [%g, %g] outside table [%g, %g]", x0, x1, left, right)
 					}
 				}
