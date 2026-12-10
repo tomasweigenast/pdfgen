@@ -244,9 +244,22 @@ func drawText(s *SVG, node *Node, fontSize float64) {
 
 	// Set the state once the bounding box is known for gradients and
 	// patterns, before drawing.
-	s.stream.PushState()
+	// A text that cannot be drawn stops in the middle of this state, on a
+	// stream that the caller does not restore when it is the group of a
+	// text chunk: the stream is left balanced.
+	textStream, inState, inText := s.stream, true, false
+	textStream.PushState()
+	defer func() {
+		if inText {
+			textStream.EndText()
+		}
+		if inState {
+			textStream.PopState()
+		}
+	}()
 	fill, stroke := s.setGraphicalState(node, fontSize, nil)
 	s.stream.BeginText()
+	inText = true
 
 	type emojiLine struct {
 		x, y, baseline float64
@@ -270,6 +283,7 @@ func drawText(s *SVG, node *Node, fontSize float64) {
 
 	s.stream.EndText()
 	s.stream.PopState()
+	inText, inState = false, false
 
 	// Color glyphs are drawn at the position of their letter, without the
 	// offsets, scale and rotation of the text.
