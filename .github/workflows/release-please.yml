@@ -28,14 +28,19 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Changes were already validated in their PR; only revalidate when the push
+  # is the merge of the release PR (merge or squash commit).
   ci:
-    if: github.event_name == 'push'
+    if: >-
+      github.event_name == 'push' &&
+      (contains(github.event.head_commit.message, 'release-please--branches--main') ||
+      startsWith(github.event.head_commit.message, 'chore(main): release'))
     permissions:
       contents: read
     uses: ./.github/workflows/ci.yml
 
   release:
-    if: github.event_name == 'push'
+    if: ${{ !cancelled() && github.event_name == 'push' && needs.ci.result != 'failure' }}
     needs: ci
     runs-on: ubuntu-latest
     outputs:
@@ -53,7 +58,7 @@ jobs:
 
   publish:
     needs: [ci, release]
-    if: needs.release.outputs.created == 'true'
+    if: ${{ !cancelled() && needs.release.outputs.created == 'true' && needs.ci.result == 'success' }}
     permissions:
       contents: write
       packages: write
