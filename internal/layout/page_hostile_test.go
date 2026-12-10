@@ -87,3 +87,22 @@ func wantRepeatedBoxesLimit(t *testing.T, source string, limit, wantPageCount in
 		}
 	}
 }
+
+// A running element is copied into the page margins. Its own content is
+// not a page margin: an element whose content shows the running element
+// again would be copied inside each of its copies.
+func TestRunningElementThatShowsItselfIsCopiedOnce(t *testing.T) {
+	pages, err := paginateWithin(t, 20*time.Second, `
+      <style>
+        @page { size: 200px 150px; margin: 30px; @top-center { content: element(e) } }
+        html { font-family: testfont; font-size: 8px }
+        * { position: running(e); content: element(e) }
+      </style>
+      <body><span>a b <span>c </span></span></body>`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pages) != 1 {
+		t.Fatalf("got %d pages, want 1", len(pages))
+	}
+}

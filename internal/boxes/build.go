@@ -45,6 +45,9 @@ type Builder struct {
 	err  error
 	// budget bounds what span attributes and tables make in the tree.
 	budget *treeBudget
+	// runningCopies is the number of copies of running elements whose
+	// generated content is being built, one inside another.
+	runningCopies int
 }
 
 // Err returns the error that stopped the loading of images, if any. It is

@@ -235,7 +235,10 @@ items:
 				*c.quoteDepth++
 			}
 		case "element()":
-			if !inPageContext {
+			// The content of a running element is not a page margin: an
+			// element that showed itself, or two that showed each other,
+			// would be copied without end.
+			if !inPageContext || b.runningCopies > 0 {
 				logging.Warnf(b.Logger, `"element(%s)" is only allowed in page margins`, strings.Join(item.Args, " "))
 				continue
 			}
@@ -283,6 +286,8 @@ func (b *Builder) runningElementCopy(running Box, keyword string, c contentList)
 	if keyword == "all-once" {
 		return box
 	}
+	b.runningCopies++
+	defer func() { b.runningCopies-- }()
 	for d := range Descendants(box, false) {
 		p, ok := d.(Parent)
 		if !ok {
