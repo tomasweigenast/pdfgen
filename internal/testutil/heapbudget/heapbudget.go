@@ -52,6 +52,9 @@ const heapObjects = "/memory/classes/heap/objects:bytes"
 // heapLive is the heap that the most recent collection found reachable.
 const heapLive = "/gc/heap/live:bytes"
 
+// gcCycles is the number of collections completed so far.
+const gcCycles = "/gc/cycles/total:gc-cycles"
+
 // inWorker reports whether the process is a fuzz worker. The flag is set by
 // cmd/go on the workers it starts; the coordinator and plain runs leave it
 // unset. It is a variable so the tests of this package can exercise both
@@ -91,7 +94,8 @@ var exit = os.Exit
 // external RSS guard remains the backstop for those.
 func Watch(tb testing.TB, limit uint64) (stop func()) {
 	tb.Helper()
-	w := &watcher{tb: tb, limit: limit, done: make(chan struct{}), exited: make(chan struct{})}
+	_, _, cycles := heapSizes()
+	w := &watcher{tb: tb, limit: limit, startCycles: cycles, done: make(chan struct{}), exited: make(chan struct{})}
 	go w.run()
 	return w.stop
 }
@@ -99,6 +103,11 @@ func Watch(tb testing.TB, limit uint64) (stop func()) {
 type watcher struct {
 	tb    testing.TB
 	limit uint64
+	// startCycles is the number of completed collections when the watch
+	// started. The live heap of a collection counts only once a whole
+	// cycle has run after it: before that, the figure is what a previous
+	// execution held, which would be blamed on this one.
+	startCycles uint64
 
 	once   sync.Once
 	done   chan struct{}
@@ -134,7 +143,7 @@ func (w *watcher) stop() {
 
 // check reports whether the budget was exceeded, after having reported it.
 func (w *watcher) check() bool {
-	got, over := exceeds(w.limit)
+	got, over := exceeds(w.limit, w.startCycles)
 	if !over {
 		return false
 	}
@@ -158,22 +167,25 @@ func (w *watcher) check() bool {
 // exceeds reports the heap size when it is over limit. Two figures count: the
 // live heap that the last collection marked, which still shows a peak that
 // was freed before the execution ended, and the heap objects at this moment,
-// which are confirmed after a collection so that garbage does not count.
-func exceeds(limit uint64) (uint64, bool) {
-	objects, live := heapSizes()
-	if live > limit {
+// which are confirmed after a collection so that garbage does not count. The
+// live heap counts only when a collection began and ended after startCycles
+// collections: a cycle that was running when the watch started marked what
+// the previous execution still held.
+func exceeds(limit, startCycles uint64) (uint64, bool) {
+	objects, live, cycles := heapSizes()
+	if cycles >= startCycles+2 && live > limit {
 		return live, true
 	}
 	if objects <= limit {
 		return objects, false
 	}
 	runtime.GC()
-	objects, _ = heapSizes()
+	objects, _, _ = heapSizes()
 	return objects, objects > limit
 }
 
-func heapSizes() (objects, live uint64) {
-	s := []metrics.Sample{{Name: heapObjects}, {Name: heapLive}}
+func heapSizes() (objects, live, cycles uint64) {
+	s := []metrics.Sample{{Name: heapObjects}, {Name: heapLive}, {Name: gcCycles}}
 	metrics.Read(s)
 	if s[0].Value.Kind() == metrics.KindUint64 {
 		objects = s[0].Value.Uint64()
@@ -181,5 +193,8 @@ func heapSizes() (objects, live uint64) {
 	if s[1].Value.Kind() == metrics.KindUint64 {
 		live = s[1].Value.Uint64()
 	}
-	return objects, live
+	if s[2].Value.Kind() == metrics.KindUint64 {
+		cycles = s[2].Value.Uint64()
+	}
+	return objects, live, cycles
 }

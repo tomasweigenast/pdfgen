@@ -88,6 +88,32 @@ func TestWatchIgnoresGarbage(t *testing.T) {
 	}
 }
 
+func TestWatchIgnoresWhatThePreviousExecutionHeld(t *testing.T) {
+	hold(128)
+	runtime.GC() // the last collection finds 128 MiB live
+	sink = nil   // freed by the previous execution, with no collection since
+	rec := &recorder{TB: t}
+	stop := Watch(rec, 64<<20)
+	time.Sleep(2 * sampleInterval)
+	stop()
+	if n := rec.count(); n != 0 {
+		t.Fatalf("%d failures for the heap of a previous execution", n)
+	}
+}
+
+func TestWatchCountsAPeakFreedBeforeStop(t *testing.T) {
+	rec := &recorder{TB: t}
+	stop := Watch(rec, 64<<20)
+	hold(128)
+	runtime.GC()
+	runtime.GC() // a whole cycle marks the peak while the execution runs
+	sink = nil
+	stop()
+	if n := rec.count(); n != 1 {
+		t.Fatalf("%d failures, want 1 for a peak freed before stop", n)
+	}
+}
+
 func TestStopEndsTheSampler(t *testing.T) {
 	before := runtime.NumGoroutine()
 	rec := &recorder{TB: t}
