@@ -59,7 +59,7 @@ func FuzzParseAndSubset(f *testing.F) {
 		for g := 1; g < font.NumGlyphs() && g < 8; g++ {
 			glyphs = append(glyphs, uint16(g))
 		}
-		_, srcErr := gtfont.ParseTTF(bytes.NewReader(data))
+		_, srcErr := parseTTF(data)
 		sourceParses := srcErr == nil
 		for _, opts := range []Options{{}, {Hinting: true, KeepNotdef: true}, {KeepCharStrings: true, KeepNotdef: true}, {Blank: true}} {
 			out, err := font.Subset(glyphs, opts)
@@ -69,7 +69,7 @@ func FuzzParseAndSubset(f *testing.F) {
 			// The subset is what the PDF embeds: it parses whenever the
 			// source does, and glyph i of it is glyphs[i]; composites may
 			// add more.
-			if _, err := gtfont.ParseTTF(bytes.NewReader(out)); err != nil && sourceParses {
+			if _, err := parseTTF(out); err != nil && sourceParses {
 				t.Fatalf("%+v: the subset does not parse: %v", opts, err)
 			}
 			if n, err := GlyphCount(out, 0); err != nil || n < len(glyphs) {
@@ -77,7 +77,7 @@ func FuzzParseAndSubset(f *testing.F) {
 			}
 		}
 		if out, err := FullBlank(data, 0); err == nil && sourceParses {
-			if _, err := gtfont.ParseTTF(bytes.NewReader(out)); err != nil {
+			if _, err := parseTTF(out); err != nil {
 				t.Fatalf("the blank font does not parse: %v", err)
 			}
 		}
@@ -138,8 +138,8 @@ func FuzzInstance(f *testing.F) {
 		}
 		coords := []Coord{{"wght", wght}, {"wdth", wdth}}
 		if full, err := FullInstance(data, 0, coords); err == nil {
-			if _, err := gtfont.ParseTTF(bytes.NewReader(full)); err != nil {
-				if _, srcErr := gtfont.ParseTTF(bytes.NewReader(data)); srcErr == nil {
+			if _, err := parseTTF(full); err != nil {
+				if _, srcErr := parseTTF(data); srcErr == nil {
 					t.Fatalf("the instance does not parse: %v", err)
 				}
 			}
@@ -159,11 +159,23 @@ func FuzzInstance(f *testing.F) {
 		// Tables the subset copies, such as cmap, may be as broken as
 		// in the source: only a source that parses must give a subset
 		// that does.
-		if _, err := gtfont.ParseTTF(bytes.NewReader(out)); err != nil {
-			if _, srcErr := gtfont.ParseTTF(bytes.NewReader(data)); srcErr == nil {
+		if _, err := parseTTF(out); err != nil {
+			if _, srcErr := parseTTF(data); srcErr == nil {
 				t.Fatalf("the subset of the instance does not parse: %v", err)
 			}
 		}
 		font.Subset(glyphs, Options{Hinting: true})
 	})
+}
+
+// parseTTF parses a font with the parser that reads the fonts of a document.
+// A font that makes it panic does not parse: the loader of fonts recovers
+// from it and reports the font as malformed.
+func parseTTF(data []byte) (face *gtfont.Face, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			face, err = nil, fmt.Errorf("font parser panic: %v", r)
+		}
+	}()
+	return gtfont.ParseTTF(bytes.NewReader(data))
 }
