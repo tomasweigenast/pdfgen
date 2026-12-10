@@ -638,6 +638,10 @@ func blockContainerLayout(ctx *Context, box, _ boxes.Box, opts blockOptions) Blo
 		discard:     discard,
 	}
 	children := container.ParentBase().Children
+	// A box laid out in columns on a page and as a block on the next one
+	// resumes at a column rather than at a child: past its children there
+	// is nothing left of it.
+	skip = min(skip, len(children))
 	var resumeAt ResumeAt
 	stopped := false
 	for index := skip; index < len(children); index++ {
