@@ -1,6 +1,7 @@
 package syntax
 
 import (
+	"math"
 	"strconv"
 	"testing"
 	"unicode/utf8"
@@ -232,10 +233,10 @@ func FuzzParseColor(f *testing.F) {
 			checkColor(t, c)
 		}
 		if c, _, ok := ParseColor3String(input); ok {
-			for _, v := range []float64{c.R, c.G, c.B, c.A} {
-				if !(v >= 0 && v <= 1) {
-					t.Fatalf("color 3 channel out of range: %+v", c)
-				}
+			// Alpha is clipped; the other channels keep what the color
+			// says, which may be out of range (see RGBA).
+			if !(c.A >= 0 && c.A <= 1) || math.IsNaN(c.R) || math.IsNaN(c.G) || math.IsNaN(c.B) {
+				t.Fatalf("color 3 with alpha out of range or a channel that is not a number: %+v", c)
 			}
 		}
 	})
