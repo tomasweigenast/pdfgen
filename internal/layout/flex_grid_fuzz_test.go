@@ -66,7 +66,10 @@ func FuzzFlexGridLayout(f *testing.F) {
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
-			pages = boxtest.RenderPages(failure, doc)
+			// Without system fonts: the fallback for generated text,
+			// emoji above all, would load fonts of hundreds of megabytes
+			// on every execution, which is not what this target measures.
+			pages = boxtest.FakeHTML(failure, doc, boxtest.WithoutSystemFonts()).RenderPages(failure)
 		}()
 		select {
 		case <-done:

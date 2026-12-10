@@ -26,6 +26,15 @@ func Environment() *cascade.Environment {
 	return &cascade.Environment{FontConfig: fonts.NewFontConfiguration()}
 }
 
+// EnvironmentWithoutSystemFonts is Environment without the installed fonts:
+// only the fonts that stylesheets declare are found. Fuzz targets use it so
+// that the font fallback for generated text does not load system fonts of
+// hundreds of megabytes on every execution, which depends on the machine and
+// is not what they measure.
+func EnvironmentWithoutSystemFonts() *cascade.Environment {
+	return &cascade.Environment{FontConfig: fonts.NewFontConfiguration(fonts.WithoutSystemFonts())}
+}
+
 // UAStylesheet loads the test user agent stylesheet, registering the test
 // font in the font configuration of env.
 func UAStylesheet(t testing.TB, env *cascade.Environment) *cascade.Stylesheet {

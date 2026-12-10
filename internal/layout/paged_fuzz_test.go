@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/tomasweigenast/pdfgen/internal/boxes"
+	"github.com/tomasweigenast/pdfgen/internal/testutil/csstest"
 	"github.com/tomasweigenast/pdfgen/internal/testutil/fuzzdoc"
 	"github.com/tomasweigenast/pdfgen/internal/testutil/heapbudget"
 )
@@ -48,7 +49,10 @@ func FuzzPagedLayout(f *testing.F) {
 			// the tests of leaders.
 			t.Skip("leader() in generated content")
 		}
-		pages, err := paginateWithin(t, time.Minute, doc)
+		// Without system fonts: the fallback for generated text, emoji
+		// above all, would load fonts of hundreds of megabytes on every
+		// execution, which is not what this target measures.
+		pages, err := paginateWithinEnv(t, time.Minute, doc, csstest.EnvironmentWithoutSystemFonts())
 		if err != nil {
 			// Layout errors are the documented limits, such as the
 			// maximum number of pages; they are not failures.

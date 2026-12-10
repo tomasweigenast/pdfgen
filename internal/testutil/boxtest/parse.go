@@ -30,6 +30,9 @@ type Options struct {
 	Stylesheets []string
 	// Forms adds the user agent stylesheet of form controls.
 	Forms bool
+	// NoSystemFonts leaves the installed fonts out of the font
+	// configuration.
+	NoSystemFonts bool
 }
 
 // Document is an HTML document with its computed styles and a builder for
@@ -59,6 +62,9 @@ func NewDocument(t testing.TB, source string, opts Options) *Document {
 	}
 
 	env := csstest.Environment()
+	if opts.NoSystemFonts {
+		env = csstest.EnvironmentWithoutSystemFonts()
+	}
 	env.ColorProfiles = &cascade.ColorProfiles{}
 	collector := targets.NewCollector()
 	cascadeOpts := cascade.Options{

@@ -23,8 +23,13 @@ import (
 // configure, when given, changes the context before the layout.
 func paginateWithin(t *testing.T, limit time.Duration, source string, configure ...func(*Context)) ([]*boxes.PageBox, error) {
 	t.Helper()
+	return paginateWithinEnv(t, limit, source, csstest.Environment(), configure...)
+}
+
+// paginateWithinEnv is paginateWithin with the given environment.
+func paginateWithinEnv(t *testing.T, limit time.Duration, source string, env *cascade.Environment, configure ...func(*Context)) ([]*boxes.PageBox, error) {
+	t.Helper()
 	doc := csstest.Parse(t, source)
-	env := csstest.Environment()
 	collector := targets.NewCollector()
 	styles := csstest.StyleFor(t, doc, cascade.Options{Environment: env, Targets: collector})
 	fetcher := urls.NewDefaultFetcher()
