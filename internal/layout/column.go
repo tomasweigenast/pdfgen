@@ -506,6 +506,17 @@ func columnsLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) B
 				breakPage = true
 				break
 			}
+			if i > 0 && columnSkipStack != nil && columnSkipStack.Equal(skipStack) {
+				// The column ends where it starts: the content left, such
+				// as a float taller than the column, does not fit in a
+				// column of this height, and each new column would be the
+				// same. With a constrained height, columns are only limited
+				// by the content, so they would be created without end.
+				// The content goes on with the next page instead, as when
+				// the columns run out.
+				ctx.removePlaceholders([]boxes.Box{result.Box}, positioned)
+				break
+			}
 			nextPage = result.NextPage
 			skipStack = columnSkipStack
 			columns = append(columns, result.Box)
