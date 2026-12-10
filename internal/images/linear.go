@@ -67,6 +67,10 @@ func (g *LinearGradient) layout(logger *slog.Logger, width, height float64) grad
 		// The gradient line is perpendicular to the diagonal through the
 		// neighbouring corners, hence the swap of height and width.
 		diagonal := math.Hypot(width, height)
+		if diagonal == 0 {
+			// An empty box has no corners to aim at, and nothing to paint.
+			return gradientLayout{kind: gradientNone}
+		}
 		dx = factorX * height / diagonal
 		dy = factorY * width / diagonal
 	} else {
