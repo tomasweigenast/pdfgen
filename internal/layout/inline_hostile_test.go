@@ -12,7 +12,7 @@ func TestWideInlineFlexIsCutInFewLayouts(t *testing.T) {
 	// time: two billion layouts for this padding.
 	before := allocatedBytes()
 	pages, err := paginateWithin(t, time.Minute, `<style>body { font: 8px testfont }</style>`+
-		`<span style="display: inline-flex; padding: 1e9px">`+"​"+`y</span> `)
+		`<span style="display: inline-flex; padding: 1e9px">`+"\u200b"+`y</span> `)
 	if err != nil {
 		t.Fatal(err)
 	}
