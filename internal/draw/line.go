@@ -27,7 +27,7 @@ func drawLine(s *stream.Stream, x1, y1, x2, y2, thickness float64, style props.K
 	}
 	// Too many dashes are as slow to draw as paths, and dashes closer than a
 	// device pixel print as a solid line: draw the line solid.
-	if (style == "dashed" || style == "dotted") && !dashesFit(style, thickness, math.Abs(x2-x1)+math.Abs(y2-y1)) {
+	if (style == "dashed" || style == "dotted") && !dashesFit(style, thickness, math.Abs(x2-x1)+math.Abs(y2-y1), pageStretch(s)) {
 		style = "solid"
 	}
 	// shifted draws the segment moved by d across its direction.
@@ -101,7 +101,7 @@ func drawWave(s *stream.Stream, x1, y, x2, thickness, offset float64) {
 	// A wave shorter than a device pixel touches every pixel of the band that
 	// it sweeps, like the pattern of a dotted line (see minDashPeriod): it is
 	// a straight line as thick as the band.
-	if period < minDashPeriod {
+	if !(period*pageStretch(s) >= minDashPeriod) {
 		s.SetLineWidth(2*radius + thickness)
 		s.MoveTo(x1, y)
 		s.LineTo(x2, y)
