@@ -77,8 +77,14 @@ func clipBorderSegment(s *stream.Stream, style props.Keyword, side string, borde
 	// than minDashPeriod, is left solid: they would be smaller than anything
 	// a viewer shows. So are the sides past the budget of the document: each
 	// dash is a clipped path of its own.
-	if (style == "dotted" || style == "dashed") && dashesFit(style, width, length, pageStretch(s)) &&
-		s.ChargeNodes(dashNodes*dashCount(style, width, length)) {
+	// The dashes of a rounded corner follow its arc, which a radius much
+	// larger than the side makes much longer than the side.
+	dashed := length
+	if rounded1 || rounded2 {
+		dashed = max(length, lineLength+cornerHalfLength(a1, b1)+cornerHalfLength(a2, b2))
+	}
+	if (style == "dotted" || style == "dashed") && dashesFit(style, width, dashed, pageStretch(s)) &&
+		s.ChargeNodes(dashNodes*dashCount(style, width, dashed)) {
 		s.Clip(true)
 		s.EndPath()
 		d := dashedSegment{

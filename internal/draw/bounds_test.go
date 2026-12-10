@@ -41,6 +41,8 @@ func TestThinDashedAndDottedBordersAreBounded(t *testing.T) {
 		{"dashed sides", `<div style="width:20000px;height:10px;border-style:dashed dotted;border-width:0.02px 1px;border-color:red blue"></div>`},
 		{"dotted rounded", `<div style="width:4000px;height:10px;border:0.02px dotted red;border-radius:3px"></div>`},
 		{"dashed rounded", `<div style="width:30000px;height:3000px;border:0.01px dashed red;border-radius:50px"></div>`},
+		{"dotted corners longer than the side", `<div style="width:100px;height:3000000px;border:5px dotted red;border-radius:10px 50%"></div>`},
+		{"dashed corners longer than the side", `<div style="width:100px;height:3000000px;border:5px dashed red;border-radius:10px 50%"></div>`},
 		{"outline", `<div style="width:20000px;height:10px;outline:0.02px dashed red"></div>`},
 		{"outline far away", `<div style="width:50px;height:50px;outline:5px dotted red;outline-offset:100000px"></div>`},
 		{"column rule", `<div style="column-count:3;column-rule:0.01px dashed red;column-gap:0;height:30000px">` + strings.Repeat("word ", 50) + `</div>`},
