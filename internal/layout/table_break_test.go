@@ -800,11 +800,15 @@ func TestTableTdBreakInsideAvoid(t *testing.T) {
 // wrapper with an empty table. Like a block root on a blank page, the table
 // continues there: it keeps its side borders and loses the top one.
 func TestBlankPageOfTableRootKeepsAnEmptyTable(t *testing.T) {
-	for _, collapse := range []string{"separate", "collapse"} {
-		t.Run(collapse, func(t *testing.T) {
+	for _, extra := range []string{
+		"border-collapse: separate",
+		"border-collapse: collapse",
+		"table-layout: fixed; width: 50px; caption-side: bottom",
+	} {
+		t.Run(extra, func(t *testing.T) {
 			pages := boxtest.RenderPages(t, fmt.Sprintf(`
       <style>
-        html { display: table; border: 2px solid; border-collapse: %s }
+        html { display: table; border: 2px solid; %s }
         head { display: table-row }
         body { display: table-row; break-before: right }
         col { width: 10px }
@@ -812,13 +816,16 @@ func TestBlankPageOfTableRootKeepsAnEmptyTable(t *testing.T) {
       <colgroup><col></colgroup>
       <caption>caption</caption>
       <body>a</body>
-    `, collapse))
+    `, extra))
 			if len(pages) != 3 {
 				t.Fatalf("got %d pages, want 3", len(pages))
 			}
 			wrapper := child(t, pages[1])
 			if !wrapper.Base().IsTableWrapper {
 				t.Fatalf("blank page shows %v, want a table wrapper", wrapper)
+			}
+			if n := len(boxes.ChildrenOf(wrapper)); n != 1 {
+				t.Fatalf("blank page wrapper has %d children, want only the table", n)
 			}
 			table, ok := child(t, wrapper).(*boxes.TableBox)
 			if !ok {
