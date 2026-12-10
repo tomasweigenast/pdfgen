@@ -264,10 +264,13 @@ func makePage(ctx *Context, root boxes.Box, pageType cascade.PageType, resume Re
 		if record.Original.IsFloated() {
 			result := floatLayout(ctx, record.Original, record.ContainingBlock, positioned, 0, record.ResumeAt)
 			fragment, fragmentResume = result.Box, result.ResumeAt
-			if _, seen := preloaded[record.BFCRoot]; !seen {
-				preloadedRoots = append(preloadedRoots, record.BFCRoot)
+			// A float that leaves nothing on this page excludes nothing.
+			if fragment != nil {
+				if _, seen := preloaded[record.BFCRoot]; !seen {
+					preloadedRoots = append(preloadedRoots, record.BFCRoot)
+				}
+				preloaded[record.BFCRoot] = append(preloaded[record.BFCRoot], fragment)
 			}
-			preloaded[record.BFCRoot] = append(preloaded[record.BFCRoot], fragment)
 		} else {
 			fragment, fragmentResume = absoluteBoxLayout(ctx, record.Original, record.ContainingBlock, &positioned.Fixed, 0, record.ResumeAt)
 		}
