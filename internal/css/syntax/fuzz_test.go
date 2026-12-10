@@ -3,6 +3,7 @@ package syntax
 import (
 	"math"
 	"strconv"
+	"strings"
 	"testing"
 	"unicode/utf8"
 )
@@ -247,7 +248,10 @@ func checkColor(t *testing.T, c Color) {
 	if !(c.Alpha >= 0 && c.Alpha <= 1) {
 		t.Fatalf("alpha out of range: %+v", c)
 	}
-	if !c.IsCurrentColor() && len(c.Coordinates) != 3 {
+	// A color in a custom space, color(--profile ...), has as many
+	// coordinates as it was given, none included: their number depends on
+	// the profile, which the parser does not know (CSS Color 5 §10.1).
+	if !c.IsCurrentColor() && !strings.HasPrefix(c.Space, "--") && len(c.Coordinates) != 3 {
 		t.Fatalf("%d coordinates: %+v", len(c.Coordinates), c)
 	}
 }
