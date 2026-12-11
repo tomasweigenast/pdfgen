@@ -5,6 +5,7 @@ import (
 	"compress/zlib"
 	"encoding/ascii85"
 	"io"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -18,7 +19,8 @@ func TestContentOperators(t *testing.T) {
 		want string
 	}{
 		{"state", func(c *Content) { c.PushState(); c.PopState() }, "q\nQ"},
-		{"matrix", func(c *Content) { c.SetMatrix(1, 0, 0.5, -1, 12.345678901, 1e-7) }, "1 0 0.5 -1 12.345679 0. cm"},
+		{"matrix", func(c *Content) { c.SetMatrix(1, 0, 0.5, -1, 12.345678901, 1e-7) }, "1 0 0.5 -1 12.345679 0 cm"},
+		{"near-integral matrix", func(c *Content) { c.SetMatrix(0.266667, 0, 1e-7, 0.266667, -1e-7, 4.0000004) }, "0.266667 0 0 0.266667 0 4 cm"},
 		{"integral floats", func(c *Content) { c.SetMatrix(2.0, 0, 0.0, 1.0, 100000.0, 3.25) }, "2 0 0 1 100000 3.25 cm"},
 		{"path", func(c *Content) {
 			c.MoveTo(1, 2)
@@ -119,6 +121,25 @@ func TestContentOperators(t *testing.T) {
 				t.Errorf("got:\n%q\nwant:\n%q", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestContentNearIntegralOperands(t *testing.T) {
+	var c Content
+	c.SetMatrix(0.266667, 0.9999999, -0.9999999, 2.0000004, -1e-7, 4.0000004)
+	c.MoveTo(-0.9999999, 1e-7)
+	c.LineTo(2.0000004, -2.0000004)
+	c.Rectangle(0.266667, -3.0000001, 100.0000004, 1e15+0.1)
+	got := c.Bytes()
+
+	// No operand may end in a bare point: that is what makes a real read
+	// differently on architectures that keep the point.
+	if loc := regexp.MustCompile(`\b-?[0-9]+\.(?:\s|\]|$)`).Find(got); loc != nil {
+		t.Fatalf("operand with a trailing point: %q in %q", loc, got)
+	}
+	want := "0.266667 1 -1 2 0 4 cm\n-1 0 m\n2 -2 l\n0.266667 -3 100 1000000000000000.125 re"
+	if string(got) != want {
+		t.Errorf("got:\n%q\nwant:\n%q", got, want)
 	}
 }
 
