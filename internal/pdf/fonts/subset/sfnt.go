@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math/bits"
 	"sort"
+	"strings"
 
 	tdfont "github.com/tdewolff/font"
 )
@@ -190,6 +191,20 @@ func subsetSFNT(sf *tdfont.SFNT, glyphs []uint16, tags []string) (sub *tdfont.SF
 	return sf.Subset(glyphs, tdfont.SubsetOptions{Tables: tags})
 }
 
+// withoutCmap returns the parsed font with an empty cmap in place of its own.
+func (f *Font) withoutCmap() (*tdfont.SFNT, error) {
+	tables := make(map[string][]byte, len(f.sfnt.Tables))
+	for tag, table := range f.sfnt.Tables {
+		tables[tag] = table
+	}
+	tables["cmap"] = emptyCmap
+	version := uint32(0x00010000)
+	if f.sfnt.IsCFF {
+		version = tagOTTO
+	}
+	return parseSFNT(writeSFNT(version, tables))
+}
+
 // IsCFF reports whether the outlines are PostScript (CFF) outlines.
 func (f *Font) IsCFF() bool { return f.sfnt.IsCFF }
 
@@ -320,6 +335,16 @@ func (f *Font) Subset(glyphs []uint16, opts Options) ([]byte, error) {
 	// Subset gives up on glyphs it cannot find, and modifies the slice it is
 	// given.
 	sub, err := subsetSFNT(f.sfnt, append([]uint16(nil), glyphs...), tags)
+	if err != nil && strings.Contains(err.Error(), "cmap:") {
+		// The subsetter writes a new cmap for the glyphs it keeps, and
+		// the table it writes for some fonts (for example, a segment that
+		// maps codes to glyphs with a zero delta) does not read back. The
+		// PDF does not use the cmap to find glyphs, so the glyphs are
+		// subset from the font with an empty one.
+		if plain, perr := f.withoutCmap(); perr == nil {
+			sub, err = subsetSFNT(plain, append([]uint16(nil), glyphs...), tags)
+		}
+	}
 	if err != nil {
 		return nil, fmt.Errorf("subsetting font: %w", err)
 	}
