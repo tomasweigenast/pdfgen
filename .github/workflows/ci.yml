@@ -18,6 +18,8 @@ concurrency:
 
 jobs:
   lint:
+    # Release PRs only touch version metadata; "CI result" still reports.
+    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'release-please--')) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -43,6 +45,8 @@ jobs:
       - run: staticcheck ./...
 
   build:
+    # Release PRs only touch version metadata; "CI result" still reports.
+    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'release-please--')) }}
     runs-on: ubuntu-latest
     env:
       CGO_ENABLED: "0"
@@ -57,6 +61,8 @@ jobs:
       - run: go build ./...
 
   test:
+    # Release PRs only touch version metadata; "CI result" still reports.
+    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'release-please--')) }}
     strategy:
       fail-fast: false
       matrix:
@@ -175,6 +181,8 @@ jobs:
   # The race detector needs cgo and is only exercised on Linux; the
   # Linux/macOS/Windows matrix above runs the regular tests.
   race:
+    # Release PRs only touch version metadata; "CI result" still reports.
+    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'release-please--')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -211,6 +219,8 @@ jobs:
   # Reports known vulnerabilities reachable from the code and from the Go
   # standard library the toolchain in go.mod provides.
   govulncheck:
+    # Release PRs only touch version metadata; "CI result" still reports.
+    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'release-please--')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -238,6 +248,8 @@ jobs:
 
   # Exercise the release configuration and all six archives without publishing.
   packaging:
+    # Release PRs only touch version metadata; "CI result" still reports.
+    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'release-please--')) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -297,6 +309,8 @@ jobs:
 
   # Cross-build both Linux targets, then run the native image against a small document.
   container:
+    # Release PRs only touch version metadata; "CI result" still reports.
+    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'release-please--')) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -323,6 +337,8 @@ jobs:
   # Validate the PDF/A and PDF/UA variants of the samples with veraPDF. Only
   # Linux runs it; the test is skipped where veraPDF is not installed.
   verapdf:
+    # Release PRs only touch version metadata; "CI result" still reports.
+    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'release-please--')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -401,4 +417,4 @@ jobs:
       - name: Require all checks
         env:
           RESULTS: ${{ toJSON(needs) }}
-        run: node -e 'if (Object.values(JSON.parse(process.env.RESULTS)).some(j => j.result !== "success")) process.exit(1)'
+        run: node -e 'if (Object.values(JSON.parse(process.env.RESULTS)).some(j => !["success", "skipped"].includes(j.result))) process.exit(1)'
