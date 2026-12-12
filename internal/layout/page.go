@@ -174,8 +174,8 @@ func makePage(ctx *Context, root boxes.Box, pageType cascade.PageType, resume Re
 		return pageResult{}
 	}
 	// The overflow of the root or body element propagates to the viewport.
-	if overflow := root.Base().ViewportOverflow; overflow != "" {
-		style.Set(props.PropOverflow, props.Keyword(overflow))
+	if x, y := root.Base().ViewportOverflowAxes(); x != "" && y != "" {
+		style.SetOverflow(props.Keyword(x), props.Keyword(y))
 	}
 	page := boxes.NewPageBox(pageType, style)
 

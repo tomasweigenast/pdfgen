@@ -288,7 +288,9 @@ var Table = []PropInfo{
 	{Name: "block-ellipsis", Initial: KeywordOrString{Keyword: "none"}, Inherited: true},
 	{Name: "continue", Initial: Keyword("auto")},
 	{Name: "max-lines", Initial: IntOrKeyword{Keyword: "none"}},
-	{Name: "overflow", Initial: Keyword("visible"), TableWrapper: true},
+	// The computed value of an axis depends on the other axis.
+	{Name: "overflow-x", Initial: Keyword("visible"), InitialNotComputed: true, TableWrapper: true},
+	{Name: "overflow-y", Initial: Keyword("visible"), InitialNotComputed: true, TableWrapper: true},
 	{Name: "overflow-wrap", Initial: Keyword("normal"), Inherited: true},
 	{Name: "text-overflow", Initial: Keyword("clip")},
 	{Name: "counter-increment", Initial: Counters{Auto: true}, TableWrapper: true},

@@ -259,7 +259,7 @@ func inlineBlockBaseline(box boxes.Box) float64 {
 				}
 			}
 		}
-	} else if b.Style.Overflow() == "visible" {
+	} else if !b.Style.IsScrollContainer() {
 		if baseline := findInFlowBaseline(box, true); baseline != nil && *baseline != 0 {
 			return *baseline
 		}

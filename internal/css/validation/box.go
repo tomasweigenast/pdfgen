@@ -24,7 +24,7 @@ func init() {
 		"padding-top", "padding-right", "padding-bottom", "padding-left",
 		"padding-block-start", "padding-block-end", "padding-inline-start", "padding-inline-end")
 	register(keywordOf("padding-box", "border-box", "content-box"), 0, "box-sizing")
-	register(keywordOf("visible", "hidden", "scroll", "auto"), 0, "overflow")
+	register(keywordOf("visible", "hidden", "clip", "scroll", "auto"), 0, "overflow-x", "overflow-y")
 	register(keywordOf("clip", "ellipsis"), 0, "text-overflow")
 	register(keywordOf("left", "right", "inline-start", "inline-end", "both", "none"), 0, "clear")
 	register(keywordOf("left", "right", "inline-start", "inline-end", "footnote", "none"), 0, "float")

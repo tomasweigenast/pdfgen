@@ -2,6 +2,7 @@ package draw
 
 import (
 	"github.com/tomasweigenast/pdfgen/internal/boxes"
+	"github.com/tomasweigenast/pdfgen/internal/css/computed"
 	"github.com/tomasweigenast/pdfgen/internal/pdf/stream"
 )
 
@@ -49,4 +50,28 @@ func clipRoundedBox(s *stream.Stream, b boxes.RoundedBox) {
 	roundedBox(s, b)
 	s.Clip(false)
 	s.EndPath()
+}
+
+// overflowReach is how far a clip extends along an axis that does not clip.
+// The coordinates stay within what PDF readers accept.
+const overflowReach = 15000
+
+// clipOverflow restricts the painting of s to the padding box b along the
+// axes where the style clips its overflow (CSS Overflow 3 §3). When only one
+// axis clips (clip on one axis and visible on the other), the clip is the box
+// extended along the other one, without rounded corners.
+func clipOverflow(s *stream.Stream, style *computed.Style, b boxes.RoundedBox) {
+	x, y := style.OverflowClips()
+	switch {
+	case x && y:
+		clipRoundedBox(s, b)
+	case x:
+		s.Rectangle(b.X, b.Y-overflowReach, b.Width, b.Height+2*overflowReach)
+		s.Clip(false)
+		s.EndPath()
+	case y:
+		s.Rectangle(b.X-overflowReach, b.Y, b.Width+2*overflowReach, b.Height)
+		s.Clip(false)
+		s.EndPath()
+	}
 }

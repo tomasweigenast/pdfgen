@@ -200,7 +200,7 @@ func New(kind Kind, tag string, style *computed.Style, el *html.Element, childre
 func AnonymousFrom(kind Kind, parent Box, children []Box) Parent {
 	p := parent.Base()
 	box := New(kind, p.ElementTag, p.Style.Anonymous(), p.Element, children)
-	if line, ok := box.(*LineBox); ok && p.Style.Overflow() != "visible" {
+	if line, ok := box.(*LineBox); ok && p.Style.OverflowX() != "visible" {
 		line.TextOverflow = p.Style.TextOverflow()
 	}
 	return box

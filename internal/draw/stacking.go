@@ -130,7 +130,7 @@ func (d dispatcher) dispatch(box boxes.Box, cells *[]BlockEntry) boxes.Box {
 		(box.Base().IsGridItem && !zAuto) ||
 		style.Opacity() < 1 ||
 		len(style.Transform()) > 0 ||
-		style.Overflow() != "visible" {
+		(style.OverflowX() != "visible" || style.OverflowY() != "visible") {
 		*d.contexts = append(*d.contexts, FromBox(box, d.page))
 		return nil
 	}

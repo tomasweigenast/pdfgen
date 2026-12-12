@@ -221,7 +221,8 @@ const (
 	PropBlockEllipsis
 	PropContinue
 	PropMaxLines
-	PropOverflow
+	PropOverflowX
+	PropOverflowY
 	PropOverflowWrap
 	PropTextOverflow
 	PropCounterIncrement
@@ -475,7 +476,8 @@ var propNames = [...]string{
 	"block-ellipsis",
 	"continue",
 	"max-lines",
-	"overflow",
+	"overflow-x",
+	"overflow-y",
 	"overflow-wrap",
 	"text-overflow",
 	"counter-increment",
@@ -699,7 +701,8 @@ var idByName = map[string]PropID{
 	"block-ellipsis":             PropBlockEllipsis,
 	"continue":                   PropContinue,
 	"max-lines":                  PropMaxLines,
-	"overflow":                   PropOverflow,
+	"overflow-x":                 PropOverflowX,
+	"overflow-y":                 PropOverflowY,
 	"overflow-wrap":              PropOverflowWrap,
 	"text-overflow":              PropTextOverflow,
 	"counter-increment":          PropCounterIncrement,
@@ -712,11 +715,11 @@ var idByName = map[string]PropID{
 	"lang":                       PropLang,
 }
 
-var inheritedBits = bitset{0x8100020004b2, 0xffe0068183fffc02, 0x3, 0x1708c000}
+var inheritedBits = bitset{0x8100020004b2, 0xffe0068183fffc02, 0x3, 0x2e10c000}
 
-var initialNotComputedBits = bitset{0x10488000000040, 0xf000000000080, 0x3c00000080, 0x100}
+var initialNotComputedBits = bitset{0x10488000000040, 0xf000000000080, 0x3c00000080, 0xc0100}
 
-var tableWrapperBits = bitset{0x5587b05, 0x18000004, 0x3c0000c, 0xe40000}
+var tableWrapperBits = bitset{0x5587b05, 0x18000004, 0x3c0000c, 0x1cc0000}
 
 var initialValues = [...]Value{
 	PropBottom:                  Length{Keyword: Keyword("auto")},
@@ -929,7 +932,8 @@ var initialValues = [...]Value{
 	PropBlockEllipsis:           KeywordOrString{Keyword: Keyword("none")},
 	PropContinue:                Keyword("auto"),
 	PropMaxLines:                IntOrKeyword{Keyword: Keyword("none")},
-	PropOverflow:                Keyword("visible"),
+	PropOverflowX:               Keyword("visible"),
+	PropOverflowY:               Keyword("visible"),
 	PropOverflowWrap:            Keyword("normal"),
 	PropTextOverflow:            Keyword("clip"),
 	PropCounterIncrement:        Counters{Auto: true},

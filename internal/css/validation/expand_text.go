@@ -15,6 +15,7 @@ func init() {
 		func(tokens []syntax.Node, _, _ string) ([]part, error) { return expandFontVariant(tokens) }), "font-variant")
 	registerExpander(generic([]string{"-style", "-variant-caps", "-weight", "-stretch", "-size", "line-height", "-family"}, fontParts), "font")
 	registerExpander(generic([]string{"overflow-wrap"}, wordWrapParts), "word-wrap")
+	registerExpander(generic([]string{"overflow-x", "overflow-y"}, overflowParts), "overflow")
 	registerExpander(generic([]string{"max-lines", "continue", "block-ellipsis"}, lineClampParts), "line-clamp")
 	registerExpander(generic([]string{"-all", "-last"}, textAlignParts), "text-align")
 }
@@ -43,7 +44,7 @@ func textDecorationParts(tokens []syntax.Node, _, baseURL string) ([]part, error
 			}
 			style = append(style, token)
 		default:
-			if _, ok := syntax.ParseColor(token); ok {
+			if _, ok := parseColor(token); ok {
 				if color != nil {
 					return nil, tk.ErrInvalid
 				}
@@ -333,4 +334,22 @@ func textAlignParts(tokens []syntax.Node, _, _ string) ([]part, error) {
 		last = []syntax.Node{ident(tokens[0], "start")}
 	}
 	return []part{{"-all", all}, {"-last", last}}, nil
+}
+
+// overflowParts splits the overflow shorthand: one value sets both axes and
+// two values set the horizontal then the vertical one (CSS Overflow 3 §3.1).
+func overflowParts(tokens []syntax.Node, _, _ string) ([]part, error) {
+	switch len(tokens) {
+	case 1:
+		return []part{{"overflow-x", tokens}, {"overflow-y", tokens}}, nil
+	case 2:
+		for _, t := range tokens {
+			switch tk.GetKeyword(t) {
+			case "initial", "inherit", "unset":
+				return nil, tk.Invalid("invalid overflow: a global keyword cannot be one of two values")
+			}
+		}
+		return []part{{"overflow-x", tokens[:1]}, {"overflow-y", tokens[1:]}}, nil
+	}
+	return nil, tk.Invalid("overflow takes one or two values")
 }

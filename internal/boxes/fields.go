@@ -132,7 +132,8 @@ type BoxFields struct {
 
 	TransformationMatrix *matrix.Matrix
 	// ViewportOverflow is the overflow of the root or body element, which
-	// propagates to the viewport. It is set on the root box.
+	// propagates to the viewport: the values of both axes separated by a
+	// space. It is set on the root box; see ViewportOverflowAxes.
 	ViewportOverflow string
 
 	// Generated content and GCPM data.

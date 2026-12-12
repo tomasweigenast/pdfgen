@@ -44,8 +44,8 @@ func drawStackingContext(s *stream.Stream, ctx *StackingContext) {
 	style := base.Style
 
 	// The overflow of the root element applies to the viewport.
-	if base.IsForRootElement && ctx.Page.Style.Overflow() != "visible" {
-		clipRoundedBox(s, ctx.Page.RoundedPaddingBox())
+	if base.IsForRootElement {
+		clipOverflow(s, ctx.Page.Style, ctx.Page.RoundedPaddingBox())
 	}
 	if box.IsAbsolutelyPositioned() {
 		clipToClipProperty(s, box)
@@ -82,8 +82,8 @@ func drawStackingContext(s *stream.Stream, ctx *StackingContext) {
 	out.PushState()
 	// The page box is not clipped, its overflow applies to the viewport. The
 	// border and the background are painted outside of the clip.
-	if style.Overflow() != "visible" && box.Kind() != boxes.KindPage {
-		clipRoundedBox(out, box.RoundedPaddingBox())
+	if box.Kind() != boxes.KindPage {
+		clipOverflow(out, style, box.RoundedPaddingBox())
 	}
 
 	for _, c := range ctx.NegativeZ { // Step 3.

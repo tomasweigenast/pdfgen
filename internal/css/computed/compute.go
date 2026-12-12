@@ -68,6 +68,7 @@ func init() {
 	register(computeContent, "content")
 	register(computeDisplay, "display")
 	register(computeFloat, "float")
+	register(computeOverflow, "overflow-x", "overflow-y")
 	register(computeFontSize, "font-size")
 	register(computeFontWeight, "font-weight")
 	register(computeGridTemplate, "grid-template-columns", "grid-template-rows")
@@ -210,19 +211,27 @@ func colorSchemes(ctx props.ComputeContext) []string {
 
 // color parses again a color that depends on the color scheme, such as
 // light-dark(), for the color-scheme of the element (CSS Color 5 §8).
-func color(ctx props.ComputeContext, c props.Color) props.Color {
+func color(ctx props.ComputeContext, id props.PropID, c props.Color) props.Color {
 	if c.Token == nil {
 		return c
 	}
-	if parsed, ok := syntax.ParseColor(c.Token, colorSchemes(ctx)...); ok {
+	// currentcolor in color-mix() is the color of the element, which for
+	// color itself is the inherited one (CSS Color 5 §3).
+	var current props.Color
+	if id == props.PropColor {
+		current, _ = ctx.ParentValue(id).(props.Color)
+	} else {
+		current, _ = ctx.Get(props.PropColor).(props.Color)
+	}
+	if parsed, _, ok := syntax.ParseColorCurrent(c.Token, current.Color, colorSchemes(ctx)...); ok {
 		c.Color = parsed
 	}
 	return c
 }
 
-func computeColor(ctx props.ComputeContext, _ props.PropID, v props.Value) props.Value {
+func computeColor(ctx props.ComputeContext, id props.PropID, v props.Value) props.Value {
 	if c, ok := v.(props.Color); ok {
-		return color(ctx, c)
+		return color(ctx, id, c)
 	}
 	return v
 }
@@ -237,7 +246,7 @@ func computeBoxShadow(ctx props.ComputeContext, id props.PropID, v props.Value) 
 		out[i] = props.BoxShadow{
 			X: length(ctx, id, s.X), Y: length(ctx, id, s.Y),
 			Blur: length(ctx, id, s.Blur), Spread: length(ctx, id, s.Spread),
-			Color: color(ctx, s.Color), Inset: s.Inset,
+			Color: color(ctx, id, s.Color), Inset: s.Inset,
 		}
 	}
 	return out
@@ -473,6 +482,25 @@ func computeFloat(ctx props.ComputeContext, _ props.PropID, v props.Value) props
 	switch keywordOf(ctx.Specified(props.PropPosition)) {
 	case "absolute", "fixed", "running()", "note()":
 		return props.Keyword("none")
+	}
+	return v
+}
+
+// computeOverflow makes the value of an axis agree with the other one: when
+// one is visible or clip and the other is neither, visible computes to auto
+// and clip to hidden (CSS Overflow 3 §3.1).
+func computeOverflow(ctx props.ComputeContext, id props.PropID, v props.Value) props.Value {
+	other := props.PropOverflowY
+	if id == props.PropOverflowY {
+		other = props.PropOverflowX
+	}
+	mine, theirs := keywordOf(v), keywordOf(ctx.Specified(other))
+	isScrollable := func(k props.Keyword) bool { return k != "visible" && k != "clip" }
+	if !isScrollable(mine) && isScrollable(theirs) {
+		if mine == "visible" {
+			return props.Keyword("auto")
+		}
+		return props.Keyword("hidden")
 	}
 	return v
 }

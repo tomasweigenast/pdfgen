@@ -828,8 +828,11 @@ func (s *Style) Continue() props.Keyword { return get[props.Keyword](s, props.Pr
 // MaxLines returns the value of the max-lines property.
 func (s *Style) MaxLines() props.IntOrKeyword { return get[props.IntOrKeyword](s, props.PropMaxLines) }
 
-// Overflow returns the value of the overflow property.
-func (s *Style) Overflow() props.Keyword { return get[props.Keyword](s, props.PropOverflow) }
+// OverflowX returns the value of the overflow-x property.
+func (s *Style) OverflowX() props.Keyword { return get[props.Keyword](s, props.PropOverflowX) }
+
+// OverflowY returns the value of the overflow-y property.
+func (s *Style) OverflowY() props.Keyword { return get[props.Keyword](s, props.PropOverflowY) }
 
 // OverflowWrap returns the value of the overflow-wrap property.
 func (s *Style) OverflowWrap() props.Keyword { return get[props.Keyword](s, props.PropOverflowWrap) }

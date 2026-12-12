@@ -46,7 +46,7 @@ var knownProperties = []string{
 	"grid-column-end", "align-content", "align-items", "align-self", "justify-content", "justify-items",
 	"justify-self", "order", "column-gap", "row-gap", "text-decoration-line", "text-decoration-color",
 	"text-decoration-style", "text-decoration-thickness", "text-underline-offset", "block-ellipsis", "continue", "max-lines",
-	"overflow", "overflow-wrap", "text-overflow", "counter-increment", "counter-reset", "counter-set",
+	"overflow-x", "overflow-y", "overflow-wrap", "text-overflow", "counter-increment", "counter-reset", "counter-set",
 	"list-style-image", "list-style-position", "list-style-type", "anchor", "lang",
 }
 
@@ -120,6 +120,8 @@ var initialNotComputedProperties = []string{
 	"column-rule-width",
 	"display",
 	"outline-width",
+	"overflow-x",
+	"overflow-y",
 }
 
 var tableWrapperProperties = []string{
@@ -141,7 +143,8 @@ var tableWrapperProperties = []string{
 	"margin-right",
 	"margin-top",
 	"opacity",
-	"overflow",
+	"overflow-x",
+	"overflow-y",
 	"position",
 	"right",
 	"top",

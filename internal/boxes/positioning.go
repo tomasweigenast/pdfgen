@@ -1,6 +1,10 @@
 package boxes
 
-import "slices"
+import (
+	"slices"
+
+	"github.com/tomasweigenast/pdfgen/internal/css/props"
+)
 
 // IsFloated reports whether the box is floated.
 func (b *BoxFields) IsFloated() bool {
@@ -43,10 +47,12 @@ func (b *BoxFields) IsMonolithic() bool {
 	if k.atomic || k.replaced {
 		return true
 	}
-	switch b.Style.Overflow() {
-	case "auto", "scroll":
-		return true
-	case "hidden":
+	for _, overflow := range [...]props.Keyword{b.Style.OverflowX(), b.Style.OverflowY()} {
+		if overflow == "auto" || overflow == "scroll" {
+			return true
+		}
+	}
+	if b.Style.OverflowY() == "hidden" {
 		return !b.Style.Height().IsAuto()
 	}
 	return false
@@ -60,7 +66,7 @@ func (b *BoxFields) EstablishesFormattingContext() bool {
 		b.IsAbsolutelyPositioned() ||
 		b.IsColumn ||
 		(k.blockContainer && !k.blockBox) ||
-		(k.blockBox && b.Style.Overflow() != "visible") ||
+		(k.blockBox && b.Style.IsScrollContainer()) ||
 		slices.Contains(b.Style.Display(), "flow-root")
 }
 
