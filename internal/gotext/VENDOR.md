@@ -46,6 +46,8 @@ repository's NOTICE file reproduces these texts for binary distributions.
 - `0003-system-font-loader.patch` · SHA-256 `393a72b29621b9e37052f265e6fa9d5dad6caa716407607ce3681dd350f7a5b7`
 - `0004-decode-glyf-glyphs-on-demand.patch` · SHA-256 `d37dfcbae97141936d1a1e337e99176d411a7757c5b10755ad37664da7918cfa`
 - `0005-read-color-bitmaps-by-glyph.patch` · SHA-256 `79cd883dfc83386f0979b11bd75aaa6b64fbba1fbce51a00ad294bf87faeaf64`
+- `0006-round-scaled-and-varied-metrics.patch` · SHA-256 `e0cae8c6aa0b2a5f2c5bf077cee850c47c7a0aa2ea2fb13c5e021c231e66c892`
+- `0007-normalize-variation-coordinates.patch` · SHA-256 `e24f21cea3a812a1898672c5283aea70c83c1d1bdf3929c1802c02920487717a`
 
 ## Files
 
@@ -65,7 +67,7 @@ repository's NOTICE file reproduces these texts for binary distributions.
 | `7186c926d7e3161725a5613e1ba4fdf99b44d20b096c07c31606bd67daefa4da` | `font/cff/cff_src.go` |
 | `63216673811b34c5964129a18d70645692974a330b72a527afd1fb59cdfda416` | `font/cff/charsets.go` |
 | `f90cbbd0354731f93f25713792846fa7eba077896eade8e5ca6c088dfd71bca7` | `font/cff/charstring.go` |
-| `e9a194782a39311b5bad26316cac271e702db97fa8ab49f62178481fcc3dab8e` | `font/cff/interpreter/charstrings.go` |
+| `89eb524706ed097c293b818ff5ffc669eda986f364980af5765d6f9b33aee5ac` | `font/cff/interpreter/charstrings.go` |
 | `1213406556e5eded5dcbb85b262811d1c61f3330780c34e424df0fa346d0e1fa` | `font/cff/interpreter/interpreter.go` |
 | `9c5fcba7192407dc4736dafc80e319ac2a116fa7a9d7e54eafee6e4598af363d` | `font/cff/parser.go` |
 | `6ba50632d648400603b30397306b86adf4ae6b38d3ec16ecae6d1049f924814d` | `font/cmap.go` |
@@ -74,9 +76,9 @@ repository's NOTICE file reproduces these texts for binary distributions.
 | `d63700d6961292ea47da5b63192fa354c12d6b6eeb226ea9f399212eae77323b` | `font/color.go` |
 | `c601d16bb5b21a410142a58fbfee3b1402afb481c02d7d961abdb392985f068c` | `font/font.go` |
 | `b9805fc4dcb23538ee3294186ec04201ff60a11151d7331eefc1f20317dcff08` | `font/glyf.go` |
-| `354fbccd2ded2335bb9f2bb450b03cf8a202f3b5795c55020fa19ec89403cfa4` | `font/glyphs.go` |
+| `bcd400dd95a3642af28f59695574313d0382f77b2cc19b2ecddf9ed3a1a4d990` | `font/glyphs.go` |
 | `cfe77e57d7c05cccd7c132ad36d34afaf43a6e93b359622a18a860d6ca7e8df4` | `font/metadata.go` |
-| `47ac675ce814faf2417a78be197cda98e3e571215f5345f707220c7356936191` | `font/metrics.go` |
+| `ca2b912ca9d190c2ac9a48128033436ff1ae9178b2d2d0096c6286e3ce1c5aa5` | `font/metrics.go` |
 | `18230d25c20659c6702252cdee044277e98f5327f8b9c75a6a10a95b390966d5` | `font/opentype/opentype.go` |
 | `896e524a67130e9c32b53c28c5bba330d088b3fee6bd7a277c923e0d00dbd7b7` | `font/opentype/reader.go` |
 | `ae938cc10fbaa99bbc25d37af78329a8acfffcc5ad9a481be19a7c146ad48f46` | `font/opentype/reader_otf.go` |
@@ -139,15 +141,15 @@ repository's NOTICE file reproduces these texts for binary distributions.
 | `da6f09036d1ec2c48ad9701daafac99d7c618cd5c74efe1eab466f7043f0a8aa` | `font/opentype/tables/post_src.go` |
 | `aea8a94a4f2425ddd7452c6274452ac9738bae976b51244668bd588fc3614f4d` | `font/opentype/tables/tables.go` |
 | `b1bcf1a69185a8fb0651f1025597d8addd96554d4303e7db9f84990e3786def1` | `font/opentype/tables/xvar_gen.go` |
-| `a85cc2d332167f1942f78a2421c4c5e231b498c5ddd4e05c62f46c71f236ec85` | `font/opentype/tables/xvar_src.go` |
+| `f833d74c0b4c1555d2e5506d5c6b32b3a49f1bb0390722a56b25bd6881432014` | `font/opentype/tables/xvar_src.go` |
 | `ca04df771f4d684922101fd621020b523e3356906b51ad8f119878bd2127f641` | `font/opentype/writer.go` |
 | `f72e694020ddc075822e5bd9b9230d1cb485e0de174258cb1351c3bc4629144e` | `font/os2.go` |
 | `d3b54a6e265bd34b3c20cd787adc436b51a97d73d56fe5a022dd7efb145f212d` | `font/ot_layout.go` |
 | `574b4b71bc25fde8dc4174fe08d87910d273225dd58c07b1ebeb7a7420577e2f` | `font/post.go` |
 | `65b38e12091760f5cdcbdae344b7dc09bab72b0996a2e5d8e099b6805a7afa38` | `font/renderer.go` |
 | `2c757169c25ec15eaa86d467a0a54c7d6aa7ff65dac355a516478d4ad01e644a` | `font/svg.go` |
-| `23791f73c02f69881ea5505918485f211c95eedaf476dcfe2a7a1eb12ff7a85c` | `font/variations.go` |
-| `5cfb89a65aa7878dfe7d6e39229f3a650ce98cb663484a2599e846545be51f27` | `fontscan/copy_digest.go` |
+| `b50bd95e537e77bbba3f736d1f4dfa05bec8a5ed4b465b2586091de5f1641876` | `font/variations.go` |
+| `6f7ada1754124d798a6014234d1a52c59b12cf0c4c5e11dcb4ee8f48d933b30b` | `fontscan/copy_digest.go` |
 | `0ad28f4691571cd1f7f1f346fa5307ac6498301fe9c0efc2b2db8f7814dfa7ef` | `fontscan/fontconfig.go` |
 | `f5a11a606d07a57e179af50bdbbdf3f65a92a764ed95632b862dba8f49c796d2` | `fontscan/fontmap.go` |
 | `99102ad9d12abc2d53bf4944a4736d4c5867701b0ffe465988e479b760511fa8` | `fontscan/fontmap_cache_android.go` |
@@ -175,9 +177,9 @@ repository's NOTICE file reproduces these texts for binary distributions.
 | `3d56e8b0a8caa50515c57cae2a817fcef72a9023faf10c793f86ad8d69cd0aea` | `harfbuzz/aat_map.go` |
 | `4c64e888a40ca3ed4a5a2c990548ec3c8a0b8099ea9ed462668480aaa617c798` | `harfbuzz/buffer.go` |
 | `eb65c9ed784ec8581e805d3e3aadaf1d04923b983019345f1723120f6a32bb3a` | `harfbuzz/caches.go` |
-| `ae056c579e072eee1016ab6b4ed880e0f2bd977a76b8e6cdf9c559bec090f225` | `harfbuzz/font.go` |
+| `cf691a40b126c7de7e74f060ca4e505a8c85f33ba120b50a1f23396e7cfbb7f8` | `harfbuzz/font.go` |
 | `739f8a7476616bd631b93a426bbaae87a2c6af28679580f2668c66ea238e5a7c` | `harfbuzz/glyph.go` |
-| `dfb5f9e0db55efa5c1fea8cb6e575b48ca3e21e1c6177308b4e592da6a7bf6c1` | `harfbuzz/harfbuzz.go` |
+| `4326fe823ae4f09c7d35d31e0b44360de543b519ec6229863db457199a0c89b4` | `harfbuzz/harfbuzz.go` |
 | `f4ac6cbca2df3217c995db9dedbc3114205b5f44a82e2394f778b1b13a95154e` | `harfbuzz/intset.go` |
 | `526c1711cf204a475b0f2094b6eaf90ce429c0c99d823a41bd24640dd80dc4f1` | `harfbuzz/ot_kern.go` |
 | `f936110dcad123893af826f5c9f382022a7eb9d611a4aa2e0038a0223c521672` | `harfbuzz/ot_language.go` |

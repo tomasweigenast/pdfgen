@@ -27,7 +27,9 @@
     "0002-trust-own-font-index.patch",
     "0003-system-font-loader.patch",
     "0004-decode-glyf-glyphs-on-demand.patch",
-    "0005-read-color-bitmaps-by-glyph.patch"
+    "0005-read-color-bitmaps-by-glyph.patch",
+    "0006-round-scaled-and-varied-metrics.patch",
+    "0007-normalize-variation-coordinates.patch"
   ],
   "local": [
     "generate.go",

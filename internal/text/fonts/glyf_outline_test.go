@@ -83,7 +83,7 @@ func TestGlyfOutlinesAreStable(t *testing.T) {
 		{"color", readResource(t, "testemoji-colr.ttf"), nil, "dd316abaa4ec75d0306825bf429fed962f98105c8fa65d104d5d26f21e0cdc46"},
 		{"composite", compositeFont([][]uint16{nil, {2, 3}, {3}, nil, {1}}), nil, "4497e19aa0596b7719e1d1befa49e50c4bfe01d12af8ad396bf95e335466c4e2"},
 		{"variable", slnt, nil, "936b249afbdc0d1d8581f8e410a1df12eba08db3029c27b9ce4ed96888e8a519"},
-		{"variable instance", slnt, []font.Variation{{Tag: opentype.MustNewTag("slnt"), Value: -10}}, "f050d46469d52617b8b80b0ce74ee9cd5746befc0efcda91665295033e934209"},
+		{"variable instance", slnt, []font.Variation{{Tag: opentype.MustNewTag("slnt"), Value: -10}}, "17bea73ea20623d92a263378b48759effecd8a8dce54305a139660c6e90ed244"},
 		{"truncated glyf", truncatedGlyf(t, caps), nil, "d6adee5297740696cddfab4ecb8fa53a1960b50629e2c8b38730891cc93cf60c"},
 	} {
 		face, err := NewFace(tc.data, 0)
