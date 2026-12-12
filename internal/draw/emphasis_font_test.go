@@ -53,6 +53,10 @@ func emphasisGlyphs() []testGlyph {
 		testGlyph{' ', 1000, nil},
 		testGlyph{'中', 1000, square}, testGlyph{'文', 1000, square},
 		testGlyph{'א', 1000, square}, testGlyph{'ב', 1000, square},
+		// The ellipsis: three small squares on the baseline, so it never
+		// depends on a fallback font.
+		testGlyph{'…', 1000, [][]point{
+			rect(100, 0, 300, 200, false), rect(400, 0, 600, 200, false), rect(700, 0, 900, 200, false)}},
 		// A combining acute accent: a small square over the base, with no
 		// advance.
 		testGlyph{'́', 0, [][]point{rect(300, 850, 700, 950, false)}},

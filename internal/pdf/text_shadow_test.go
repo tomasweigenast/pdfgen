@@ -24,10 +24,7 @@ const textShadowSource = `<html lang="en"><style>
 
 // The text of a shadow is not extracted with the text it repeats.
 func TestTextShadowIsNotExtracted(t *testing.T) {
-	path, err := exec.LookPath("pdftotext")
-	if err != nil {
-		t.Skip("pdftotext not found in PATH")
-	}
+	path := testutil.PopplerPdftotext(t)
 	testutil.AssertNoLogs(t)
 	for _, variant := range []string{"", "pdf/ua-1"} {
 		t.Run("variant "+variant, func(t *testing.T) {
@@ -121,10 +118,7 @@ func TestTextShadowTransparencyOfCurrentColorByStandard(t *testing.T) {
 // Shadows never add to the text a reader extracts, neither in untagged nor in
 // tagged documents, whatever the script or the alignment.
 func TestTextShadowDoesNotChangeExtractedText(t *testing.T) {
-	path, err := exec.LookPath("pdftotext")
-	if err != nil {
-		t.Skip("pdftotext not found in PATH")
-	}
+	path := testutil.PopplerPdftotext(t)
 	testutil.AssertNoLogs(t)
 	const page = `<html lang="en"><style>
 		p { font-size: 20px }

@@ -585,8 +585,8 @@ func TestTextEmphasisEllipsizedTextMarksShownClusters(t *testing.T) {
 		__BBBBBBBBBB__________________
 		__BBBBBBBBBB__________________
 		__BBBBBBBBBB__________________
-		__BBBBBBBBBB__________________
-		__BBBBBBBBBB_B__B_B___________
+		__BBBBBBBBBB_BB_BB_BB_________
+		__BBBBBBBBBB_BB_BB_BB_________
 		__BBBBBBBBBB__________________
 		__BBBBBBBBBB__________________
 		______________________________
@@ -624,8 +624,8 @@ func TestTextEmphasisClampedTextMarksShownClusters(t *testing.T) {
 		__BBBBBBBBBBBBBBBBBBBBBBBBBBBBBB________
 		__BBBBBBBBBBBBBBBBBBBBBBBBBBBBBB________
 		__BBBBBBBBBBBBBBBBBBBBBBBBBBBBBB________
-		__BBBBBBBBBBBBBBBBBBBBBBBBBBBBBB________
-		__BBBBBBBBBBBBBBBBBBBBBBBBBBBBBB_B__B_B_
+		__BBBBBBBBBBBBBBBBBBBBBBBBBBBBBB_BB_BB_B
+		__BBBBBBBBBBBBBBBBBBBBBBBBBBBBBB_BB_BB_B
 		__BBBBBBBBBBBBBBBBBBBBBBBBBBBBBB________
 		__BBBBBBBBBBBBBBBBBBBBBBBBBBBBBB________
 		________________________________________
@@ -654,10 +654,7 @@ func TestTextEmphasisRightToLeftText(t *testing.T) {
 // The text of a page with marks is extracted without them: the marks are
 // drawn inside an artifact whose ActualText is empty.
 func TestTextEmphasisIsNotExtractedAsTextByReaders(t *testing.T) {
-	path, err := exec.LookPath("pdftotext")
-	if err != nil {
-		t.Skip("pdftotext not found in PATH")
-	}
+	path := testutil.PopplerPdftotext(t)
 	pdf := rendertest.PDF(t, emphasisPage(t, "100px 30px", "10px", "10px 2px 0",
 		"p { text-emphasis: filled circle red }", "<p>ab c</p>"))
 	file := filepath.Join(t.TempDir(), "emphasis.pdf")
