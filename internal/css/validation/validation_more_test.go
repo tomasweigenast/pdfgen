@@ -242,6 +242,9 @@ func TestGridTemplateColumnsAndRows(t *testing.T) {
 		for _, rule := range []string{
 			"coucou", "subgrid subgrid", "subgrid coucou", "subgrid [coucou] repeat(0, [wow])",
 			"subgrid [coucou] repeat(auto-fit [wow])", "fit-content(18%) repeat(auto-fill, 15em)", "[coucou] [wow]",
+			"repeat(auto-fill, auto)", "repeat(auto-fill, 1fr)", "repeat(auto-fill, minmax(10px, 1fr) auto)",
+			"repeat(auto-fill, 100px) repeat(auto-fill, 50px)", "repeat(auto-fill, 100px) auto",
+			"repeat(auto-fill)", "repeat(auto-fill, )", "repeat(auto-fill 100px)", "repeat(0, 100px)",
 		} {
 			assertInvalid(t, prop+": "+rule)
 		}

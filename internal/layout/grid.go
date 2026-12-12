@@ -517,6 +517,9 @@ type gridTracks struct {
 	// repetitions that add no tracks.
 	steps  int
 	capped bool
+	// autoCount is the number of repetitions of the auto repeat() of the
+	// template.
+	autoCount int
 }
 
 // addNames adds the names of a line after the last track (CSS Grid 1 §7.2).
@@ -538,7 +541,7 @@ func (t *gridTracks) addTrack(size props.TrackSize) {
 }
 
 // addItem adds a names or track item of a template, and expands repeat()
-// (CSS Grid 1 §7.2.3). Auto repetitions are not supported and repeat once.
+// (CSS Grid 1 §7.2.3). An auto repeat is expanded as many times as autoCount.
 func (t *gridTracks) addItem(logger *slog.Logger, item props.GridItem) {
 	t.steps++
 	if t.steps > 4*maxGridTracks || len(t.sizes) >= maxGridTracks {
@@ -556,8 +559,7 @@ func (t *gridTracks) addItem(logger *slog.Logger, item props.GridItem) {
 	case props.GridRepeat:
 		count := item.Count
 		if item.Auto != "" {
-			logging.Warnf(logger, "\"auto-fit\" and \"auto-fill\" are unsupported in repeat()")
-			count = 1
+			count = max(1, t.autoCount)
 		}
 		for range min(count, 4*maxGridTracks) {
 			for _, sub := range item.Items {
@@ -608,14 +610,132 @@ func (t *gridTracks) appendTrack(size props.TrackSize) {
 	t.lines = append(t.lines, nil)
 }
 
+// autoSpace is what an axis of the container offers to an auto repeat (CSS
+// Grid 1 §7.2.3.2).
+type autoSpace struct {
+	style *computed.Style
+	// definite is set when the container has a definite size in the axis.
+	definite bool
+	size     float64
+	// max is the maximum size of the container, or +Inf, and min its minimum
+	// size. They count only when the size is not definite.
+	max, min float64
+	gap      float64
+}
+
+// space returns the size that the repetitions fill, and whether they must
+// reach it (the minimum size) instead of staying within it.
+func (s autoSpace) space() (size float64, atLeast, ok bool) {
+	switch {
+	case s.definite:
+		return s.size, false, true
+	case !math.IsInf(s.max, 1):
+		return s.max, false, true
+	case s.min > 0:
+		return s.min, true, true
+	}
+	return 0, false, false
+}
+
+// definiteTrack returns the size of a track of an auto repeat or next to it:
+// the larger of its definite ends (CSS Grid 1 §7.2.3.2).
+func (s autoSpace) definiteTrack(size props.TrackSize, percentBox float64) float64 {
+	fn := trackSizingOf(size)
+	var lo, hi float64
+	if fn.min.kind == sizingLength {
+		lo = percentage(fn.min.length, s.style, units.F(percentBox)).Or(0)
+	}
+	if fn.max.kind == sizingLength {
+		hi = percentage(fn.max.length, s.style, units.F(percentBox)).Or(0)
+	}
+	return max(lo, hi, 0)
+}
+
+// listSize returns the number of tracks of items and their sizes, without the
+// gaps. Repeats count as often as they repeat.
+func (s autoSpace) listSize(items []props.GridItem, percentBox float64, budget *int) (tracks int, size float64) {
+	for _, item := range items {
+		switch item.Kind {
+		case props.GridTrack:
+			tracks++
+			size += s.definiteTrack(item.Track, percentBox)
+		case props.GridRepeat:
+			if item.Auto != "" {
+				continue
+			}
+			*budget -= len(item.Items) + 1
+			if *budget < 0 {
+				return tracks, size
+			}
+			n, sz := s.listSize(item.Items, percentBox, budget)
+			count := min(item.Count, maxGridTracks)
+			tracks += n * count
+			size += sz * float64(count)
+		}
+	}
+	return tracks, size
+}
+
+// autoRepetitions returns how many times the auto repeat() of a template
+// repeats (CSS Grid 1 §7.2.3.2): the most that fit in the container, or the
+// fewest that reach its minimum size when only that is known, and at least
+// once. The count keeps the axis within maxGridTracks.
+func (s autoSpace) autoRepetitions(template props.GridTemplate) int {
+	var rep *props.GridItem
+	var others []props.GridItem
+	for i, item := range template.Items {
+		if item.Kind == props.GridRepeat && item.Auto != "" {
+			rep = &template.Items[i]
+			continue
+		}
+		others = append(others, item)
+	}
+	if rep == nil {
+		return 1
+	}
+	space, atLeast, ok := s.space()
+	if !ok || math.IsNaN(space) {
+		return 1
+	}
+	budget := 4 * maxGridTracks
+	outside, outsideSize := s.listSize(others, space, &budget)
+	inside, insideSize := s.listSize(rep.Items, space, &budget)
+	if inside == 0 {
+		return 1
+	}
+	// A repetition adds its tracks and the gaps before them. The size of a
+	// repetition is floored so that tiny or empty tracks cannot ask for an
+	// unbounded number of them.
+	per := max(insideSize+float64(inside)*s.gap, 1)
+	room := space - outsideSize - float64(outside-1)*s.gap
+	var n float64
+	if atLeast {
+		n = math.Ceil(room / per)
+	} else {
+		n = math.Floor(room / per)
+	}
+	limit := float64(max(1, (maxGridTracks-outside)/inside))
+	if math.IsNaN(n) || n < 1 {
+		return 1
+	}
+	return int(min(n, limit))
+}
+
 // gridTemplateTracks builds an axis from grid-template-rows or
 // grid-template-columns (CSS Grid 1 §7.2).
-func gridTemplateTracks(logger *slog.Logger, template props.GridTemplate) gridTracks {
+func gridTemplateTracks(logger *slog.Logger, template props.GridTemplate, space autoSpace) gridTracks {
 	var t gridTracks
 	if template.Subgrid {
 		logging.Warnf(logger, "Subgrids are unsupported")
 		t.finish()
 		return t
+	}
+	t.autoCount = space.autoRepetitions(template)
+	for _, item := range template.Items {
+		if item.Kind == props.GridRepeat && item.Auto == "auto-fit" {
+			logging.Warnf(logger, "\"auto-fit\" does not collapse empty tracks; it repeats like \"auto-fill\"")
+			break
+		}
 	}
 	for _, item := range template.Items {
 		t.addItem(logger, item)
@@ -1362,8 +1482,30 @@ func gridLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) Bloc
 	}
 	rowGap := flexGap(style.RowGap(), rowReferTo)
 
-	rows := gridTemplateTracks(style.Logger(), style.GridTemplateRows())
-	columns := gridTemplateTracks(style.Logger(), style.GridTemplateColumns())
+	// Step 2: the size of the grid container (CSS Grid 1 §12.1). It comes
+	// before the tracks because an auto repeat() needs the size to count its
+	// repetitions (§7.2.3.2). The width of a shrink-to-fit inline grid is
+	// not definite for it.
+	widthDefinite := !b.Width.Auto || !isInlineGrid(box)
+	if isInlineGrid(box) {
+		inlineBlockWidth(ctx, box, containing)
+	} else {
+		blockLevelWidth(b, containingCB, containing.Base().Style.Direction())
+	}
+	if b.Width.Auto {
+		b.Width = containingCB.Width
+	}
+
+	columnSpace := autoSpace{
+		style: style, definite: widthDefinite, size: b.Width.V,
+		max: b.MaxWidth.Or(math.Inf(1)), min: b.MinWidth.Or(0), gap: columnGap,
+	}
+	rowSpace := autoSpace{
+		style: style, definite: !b.Height.Auto, size: b.Height.Or(0),
+		max: b.MaxHeight.Or(math.Inf(1)), min: b.MinHeight.Or(0), gap: rowGap,
+	}
+	rows := gridTemplateTracks(style.Logger(), style.GridTemplateRows(), rowSpace)
+	columns := gridTemplateTracks(style.Logger(), style.GridTemplateColumns(), columnSpace)
 
 	// The template areas set the minimum number of rows and columns.
 	areasColumns := 0
@@ -1652,16 +1794,6 @@ place:
 	}
 
 	breaks := gridRowBreaks(children, placed)
-
-	// Step 2: the size of the grid container (CSS Grid 1 §12.1).
-	if isInlineGrid(box) {
-		inlineBlockWidth(ctx, box, containing)
-	} else {
-		blockLevelWidth(b, containingCB, containing.Base().Style.Direction())
-	}
-	if b.Width.Auto {
-		b.Width = containingCB.Width
-	}
 
 	// Step 3: the sizes of the tracks (CSS Grid 1 §12.3 to §12.7).
 	columnBounds := resolveTracks(ctx, box, trackSizings(columns.sizes), b.Width, placed, children,
