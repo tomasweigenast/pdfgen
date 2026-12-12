@@ -339,6 +339,12 @@ func (b *Builder) pseudoBox(el *html.Element, box Box, pseudo string, state *Sta
 	if style == nil {
 		style = box.Base().Style.Anonymous()
 	}
+	if pseudo == "note-call" {
+		// Equivalent pseudo-elements share their style, but pagination
+		// gives each note call its own anchor: the call and the fragments
+		// layout makes of it share a style of their own.
+		style = style.Copy()
+	}
 	p := MakeBox(elementTag(el)+"::"+pseudo, style, el, nil)
 	p.ParentBase().Children = b.ContentToBoxes(style, p, &state.QuoteDepth, state.CounterValues, nil, nil)
 	return p

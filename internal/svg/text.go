@@ -34,15 +34,21 @@ func (s *SVG) textContext() *linebreak.Context {
 	return s.text
 }
 
-// textStyle returns the style of the text of a node. Only the font and the
-// direction come from the node, other properties keep their initial value.
-func textStyle(node *Node, fontSize float64) *linebreak.Style {
+// textStyleKey returns the style of the text of a node, and the values of
+// the node it is made from. Only the font and the direction come from the
+// node, other properties keep their initial value.
+func textStyleKey(node *Node, fontSize float64) (*linebreak.Style, letterStyle) {
+	key := letterStyle{
+		size:   fontSize,
+		family: node.Get("font-family", "sans-serif"),
+		style:  node.Get("font-style", "normal"),
+	}
 	var families []string
-	for _, family := range strings.Split(node.Get("font-family", "sans-serif"), ",") {
+	for _, family := range strings.Split(key.family, ",") {
 		families = append(families, strings.Trim(family, ` "'`))
 	}
 	style := linebreak.NewStyle(fontSize, families...)
-	style.Font.Style = node.Get("font-style", "normal")
+	style.Font.Style = key.style
 	if direction := node.Get("direction", ""); direction == "ltr" || direction == "rtl" {
 		style.Direction = direction
 	}
@@ -58,13 +64,52 @@ func textStyle(node *Node, fontSize float64) *linebreak.Style {
 		}
 		style.Font.Weight = w
 	}
-	return style
+	key.direction, key.weight = style.Direction, style.Font.Weight
+	return style, key
 }
 
 // textLine lays out text on a single line.
 func (s *SVG) textLine(text string, style *linebreak.Style) linebreak.SplitResult {
 	maxWidth := math.Inf(1)
 	return linebreak.SplitFirstLine(s.textContext(), text, style, &maxWidth, 0, true, false)
+}
+
+// maxCachedLetters is the number of letters whose shape a drawing keeps. It
+// is a variable for tests.
+var maxCachedLetters = 256
+
+// letterStyle is what the style of a letter is made from, see textStyleKey.
+// It identifies the style within one drawing, whose letters are laid out
+// with the fonts of one context.
+type letterStyle struct {
+	size                     float64
+	family, style, direction string
+	weight                   int
+}
+
+// letterKey identifies the shape of a letter in a style.
+type letterKey struct {
+	style  letterStyle
+	letter string
+}
+
+// letterLine lays out a letter on a single line, as textLine does. The
+// lines of the first letters and styles of a drawing are kept and given
+// again, with the layout shared by every use of the letter.
+func (s *SVG) letterLine(key letterKey, style *linebreak.Style) linebreak.SplitResult {
+	if line, ok := s.letters[key]; ok {
+		return line
+	}
+	line := s.textLine(key.letter, style)
+	// A NaN size never finds its letters again.
+	if len(s.letters) >= maxCachedLetters || key.style.size != key.style.size {
+		return line
+	}
+	if s.letters == nil {
+		s.letters = make(map[letterKey]linebreak.SplitResult)
+	}
+	s.letters[key] = line
+	return line
 }
 
 // lengthList returns the lengths of a list attribute.
@@ -79,7 +124,7 @@ func lengthList(node *Node, key string, fontSize, reference float64) []float64 {
 // drawText draws the text of a text, tspan, textPath or a node, one letter
 // at a time, and moves the text cursor after it.
 func drawText(s *SVG, node *Node, fontSize float64) {
-	style := textStyle(node, fontSize)
+	style, styleKey := textStyleKey(node, fontSize)
 	text := node.Text()
 	s.charge(utf8.RuneCountInString(text), lettersPerUnit, letterWeight)
 	first := s.textLine(text, style)
@@ -215,7 +260,7 @@ func drawText(s *SVG, node *Node, fontSize float64) {
 		if l.dy != nil {
 			s.cursorDPosition[1] += *l.dy
 		}
-		line := s.textLine(l.letter, style)
+		line := s.letterLine(letterKey{styleKey, l.letter}, style)
 		letterX, letterY := s.cursorPosition[0], s.cursorPosition[1]
 		if l.x != nil {
 			letterX = *l.x
@@ -267,7 +312,11 @@ func drawText(s *SVG, node *Node, fontSize float64) {
 	}
 	var emojiLines []emojiLine
 	for _, l := range layouts {
-		l.layout.Reactivate(style)
+		// A layout shared by letters is laid out again once, by its first
+		// letter, and keeps its shape for the others.
+		if l.layout.Released() {
+			l.layout.Reactivate(style)
+		}
 		s.fillStroke(fill, stroke, false, true)
 		m := matrix.New(scaleX, 0, 0, -1, l.xPos, l.yPos)
 		if l.angle != 0 {

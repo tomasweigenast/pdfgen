@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"math"
 	"os"
+	"strconv"
 
 	xdraw "golang.org/x/image/draw"
 
@@ -315,11 +316,8 @@ func (r *Raster) Prepare(logger *slog.Logger, dpiRatio float64) error {
 	if r.store == nil || r.isJPEG {
 		return nil
 	}
-	if _, _, ok := r.prepared(dpiRatio); ok {
-		return nil
-	}
-	// The samples, decompressed and then filtered, of the images prepared
-	// at the same time share one budget.
+	// Cached streams read from disk and samples decoded on a cache miss
+	// share the preparation budget.
 	budget := preparing
 	taken := budget.acquire(2 * int64(r.width) * int64(r.height) * int64(r.components+btoi(r.hasAlpha)))
 	defer budget.release(taken)
@@ -327,19 +325,18 @@ func (r *Raster) Prepare(logger *slog.Logger, dpiRatio float64) error {
 	return err
 }
 
-// prepared returns the data that Prepare stored for the image written at
-// full size and for its soft mask, nil when it is opaque. ok is false when
-// it has not been prepared.
+// prepared returns the stored streams for the image at dpiRatio and its
+// soft mask, nil when it is opaque. Both required streams must be present.
 func (r *Raster) prepared(dpiRatio float64) (data, mask []byte, ok bool) {
-	if r.store == nil || r.isJPEG || dpiRatio < 1 {
+	if r.store == nil || r.isJPEG {
 		return nil, nil, false
 	}
-	data, err := r.store.Get(storeKey(r.id, "stream", r.opts.DPI))
+	data, err := r.store.Get(r.streamKey("stream", dpiRatio))
 	if err != nil {
 		return nil, nil, false
 	}
 	if r.hasAlpha {
-		if mask, err = r.store.Get(storeKey(r.id, "streamalpha", r.opts.DPI)); err != nil {
+		if mask, err = r.store.Get(r.streamKey("streamalpha", dpiRatio)); err != nil {
 			return nil, nil, false
 		}
 	}
@@ -351,7 +348,11 @@ func (r *Raster) prepared(dpiRatio float64) (data, mask []byte, ok bool) {
 // stored is used as it is, without decompressing the samples again.
 func (r *Raster) encode(logger *slog.Logger, dpiRatio float64) (pm pixmap, data, mask []byte, err error) {
 	if data, mask, ok := r.prepared(dpiRatio); ok {
-		return r.pixmap, data, mask, nil
+		pm := r.pixmap
+		if dpiRatio < 1 {
+			pm.width, pm.height = pm.scaledSize(dpiRatio)
+		}
+		return pm, data, mask, nil
 	}
 	// At full size, the opacity is only read once the samples are
 	// compressed, so that both planes are not held at the same time.
@@ -395,10 +396,7 @@ func (r *Raster) stream(slot string, dpiRatio float64, encode func() []byte) ([]
 	if r.store == nil {
 		return encode(), nil
 	}
-	key := storeKey(r.id, slot, r.opts.DPI)
-	if dpiRatio < 1 {
-		key += fmt.Sprintf("-%g", dpiRatio)
-	}
+	key := r.streamKey(slot, dpiRatio)
 	if data, err := r.store.Get(key); err == nil {
 		return data, nil
 	}
@@ -407,6 +405,14 @@ func (r *Raster) stream(slot string, dpiRatio float64, encode func() []byte) ([]
 		return nil, err
 	}
 	return data, nil
+}
+
+func (r *Raster) streamKey(slot string, dpiRatio float64) string {
+	key := storeKey(r.id, slot, r.opts.DPI)
+	if dpiRatio < 1 {
+		key += "-" + strconv.FormatFloat(dpiRatio, 'g', -1, 64)
+	}
+	return key
 }
 
 func cmpOr(v, def int) int {
@@ -773,8 +779,7 @@ func colorSpace(n int) writer.Name {
 // reduced returns pm, the image's pixmap, scaled by ratio, or pm itself when
 // it cannot be scaled.
 func (r *Raster) reduced(logger *slog.Logger, pm pixmap, ratio float64) pixmap {
-	width := max(1, int(math.Round(float64(pm.width)*ratio)))
-	height := max(1, int(math.Round(float64(pm.height)*ratio)))
+	width, height := pm.scaledSize(ratio)
 	if width >= pm.width && height >= pm.height {
 		return pm
 	}
@@ -811,6 +816,11 @@ func (r *Raster) reduced(logger *slog.Logger, pm pixmap, ratio float64) pixmap {
 		out.jpeg, out.samples = encoded, nil
 	}
 	return out
+}
+
+func (pm pixmap) scaledSize(ratio float64) (width, height int) {
+	return max(1, int(math.Round(float64(pm.width)*ratio))),
+		max(1, int(math.Round(float64(pm.height)*ratio)))
 }
 
 // scalePlanes resamples interleaved samples one component at a time.

@@ -372,6 +372,7 @@ func (b *Builder) ContentToBoxes(style *computed.Style, parent Box, quoteDepth *
 	if content.Keyword != "" {
 		return nil
 	}
+	ownLeaderStyle(style, parent, content.Items)
 	origQuoteDepth := *quoteDepth
 	quotes := style.Quotes()
 	parseAgain := func(pageCounters targets.CounterValues) {
@@ -400,6 +401,26 @@ func (b *Builder) ContentToBoxes(style *computed.Style, parent Box, quoteDepth *
 		pageCtx:       pageCtx,
 	})
 	return boxes
+}
+
+// ownLeaderStyle gives a pseudo-element box with a leader() in its content
+// a copy of its style. Equivalent pseudo-elements share their style, and
+// with it its anonymous style, which a leader changes for all the text of
+// its box: the other pseudo-elements must not see that change. A box that
+// already has a style of its own, such as one built again once its targets
+// are known, keeps it.
+func ownLeaderStyle(style *computed.Style, parent Box, items []props.ContentItem) {
+	base := parent.Base()
+	pseudo := style.PseudoType()
+	if base.Style != style || pseudo == "" || strings.HasPrefix(pseudo, "@") {
+		return
+	}
+	for _, item := range items {
+		if item.Type == "leader()" {
+			base.Style = style.Copy()
+			return
+		}
+	}
 }
 
 // computeStringSet sets the value of a named string of string-set on the

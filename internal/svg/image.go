@@ -41,7 +41,7 @@ func NewImage(data []byte, url string, env Env) (*Image, error) {
 func (i *Image) WithEnv(env images.SVGEnv) images.Image {
 	s := *i.svg
 	s.env = env
-	s.text = nil
+	s.text, s.letters = nil, nil
 	return &Image{svg: &s, baseURL: i.baseURL}
 }
 

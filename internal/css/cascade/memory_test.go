@@ -40,7 +40,7 @@ func styleMemory(t *testing.T, doc *html.Document) (allocated, retained float64)
 // an inline svg are only drawn from their attributes. Computing the styles
 // of a large document must not cost much more than the document itself.
 //
-// On 64-bit platforms, about 4.7 KB are allocated and 1.3 KB retained per
+// On 64-bit platforms, about 3.6 KB are allocated and 1.3 KB retained per
 // element. Storing every property of every style took 35 KB and 31 KB, and
 // cascading one copy of the declarations per pseudo-element 9 KB and 5.4 KB.
 func TestStyleMemoryPerElement(t *testing.T) {
