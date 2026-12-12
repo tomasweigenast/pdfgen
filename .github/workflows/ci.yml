@@ -34,16 +34,9 @@ jobs:
             internal/gotext/manifest.json
       - run: go vet ./...
       # internal/gotext must match a fresh generation from its manifest and
-      # patches; the module zip is verified against the pinned hash. Until the
-      # copy is first generated there is nothing to compare: the step says so
-      # in a warning, and fails if generated files exist without VENDOR.md.
+      # patches; the module zip is verified against the pinned hash.
       - name: Verify the go-text copy
-        run: |
-          if [ ! -e internal/gotext/VENDOR.md ] && [ -z "$(find internal/gotext -mindepth 1 -not -path internal/gotext/generate.go -not -path internal/gotext/manifest.json -not -path internal/gotext/patches -not -path 'internal/gotext/patches/*' -print -quit)" ]; then
-            echo "::warning file=internal/gotext/manifest.json::internal/gotext has not been generated yet; run go generate ./internal/gotext"
-          else
-            go run ./internal/tools/vendorgotext -dir internal/gotext -check
-          fi
+        run: go run ./internal/tools/vendorgotext -dir internal/gotext -check
       - name: Restore staticcheck
         id: staticcheck-cache
         uses: actions/cache@v6
@@ -258,7 +251,30 @@ jobs:
           GOBIN: ${{ runner.temp }}/govulncheck
         run: go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
       - run: echo "$RUNNER_TEMP/govulncheck" >> "$GITHUB_PATH"
-      - run: govulncheck ./...
+      - name: Check pdfgen
+        id: pdfgen-scan
+        run: govulncheck ./...
+      # The internal copy has pdfgen's module path. Check the packages under
+      # their original module identity so advisories for that pin still apply.
+      - name: Check the pinned go-text packages
+        if: ${{ !cancelled() && (success() || steps.pdfgen-scan.outcome == 'failure') }}
+        shell: bash
+        env:
+          GOWORK: 'off'
+        run: |
+          manifest=internal/gotext/manifest.json
+          module=$(jq -er .module "$manifest")
+          version=$(jq -er .version "$manifest")
+          sum=$(jq -er .sum "$manifest")
+          paths=$(jq -er '.module as $module | [.packages[] | $module + "/" + .] | select(length > 0) | join(" ")' "$manifest")
+          read -r -a packages <<< "$paths"
+          scan_dir=$(mktemp -d "$RUNNER_TEMP/gotext-scan.XXXXXX")
+          cp go.mod go.sum "$scan_dir/"
+          cd "$scan_dir"
+          go mod edit -require="$module@$version"
+          printf '%s %s %s\n' "$module" "$version" "$sum" >> go.sum
+          go mod download "$module@$version"
+          govulncheck -scan=package "${packages[@]}"
 
   # Exercise the release configuration and all six archives without publishing.
   packaging:

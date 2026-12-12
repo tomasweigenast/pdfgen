@@ -6,11 +6,14 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"go/parser"
+	"go/token"
 	"io"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -870,5 +873,374 @@ func TestFlagsAreValidated(t *testing.T) {
 	}
 	if err := f.run(t, "extra"); err == nil || !strings.Contains(err.Error(), "unexpected arguments") {
 		t.Fatalf("err = %v, want positional arguments rejected", err)
+	}
+}
+
+// TestAdaptAttribution checks the wording rules that keep the copied files in
+// line with the repository's comment conventions.
+func TestAdaptAttribution(t *testing.T) {
+	const revision = "5a31dd02f0b32de12336f72db9297bfe94cf0da1"
+	cases := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{
+			name: "file reference",
+			in:   "// This file contains a Go implementation of the reference implementation of the\n",
+			want: "// This file follows the reference implementation of the\n",
+		},
+		{
+			name: "implementation reference",
+			in:   "// This implementation is a Go version based on the reference implementation found at:\n",
+			want: "// This implementation follows the reference implementation at:\n",
+		},
+		{
+			name: "package reference",
+			in:   "// This package is a direct translation of the C/C++ library.\n",
+			want: "// This Go package follows the C/C++ library.\n",
+		},
+		{
+			name: "harfbuzz revision",
+			in:   "// based on HarfBuzz commit " + revision + " (v12.3.0)\n",
+			want: "// Based on HarfBuzz commit " + revision + " (v12.3.0)\n",
+		},
+		{
+			name: "substitute post",
+			in:   "// This function is a copy of hb_ot_substitute_post\n",
+			want: "// Implements hb_ot_substitute_post.\n",
+		},
+		{
+			name: "unrelated based on",
+			in:   "// based on the earlier draft\n",
+			want: "// based on the earlier draft\n",
+		},
+		{
+			name: "another project revision",
+			in:   "// based on FreeType commit 0123456789abcdef0123456789abcdef01234567\n",
+			want: "// based on FreeType commit 0123456789abcdef0123456789abcdef01234567\n",
+		},
+		{
+			name: "unrelated text",
+			in:   "// Copyright 2026 The fake authors.\n\npackage a\n",
+			want: "// Copyright 2026 The fake authors.\n\npackage a\n",
+		},
+		{
+			name: "empty",
+			in:   "",
+			want: "",
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := string(adaptAttribution([]byte(c.in)))
+			if got != c.want {
+				t.Fatalf("got %q, want %q", got, c.want)
+			}
+			if again := string(adaptAttribution([]byte(got))); again != got {
+				t.Fatalf("not idempotent: %q then %q", got, again)
+			}
+		})
+	}
+}
+
+// TestBuildAdaptsAttribution checks that the rewrite runs on the copied tree,
+// not only on patch files.
+func TestBuildAdaptsAttribution(t *testing.T) {
+	f := newFixture(t)
+	f.m.Packages = append(f.m.Packages, "e")
+	f.writeManifest(t)
+	if err := f.run(t); err != nil {
+		t.Fatal(err)
+	}
+	got := f.read(t, "e/e.go")
+	for _, want := range []string{
+		"// This file follows the reference implementation of the",
+		"// This implementation follows the reference implementation at:",
+		"// This Go package follows the C/C++ library.",
+		"// Based on HarfBuzz commit 5a31dd02f0b32de12336f72db9297bfe94cf0da1",
+		"// Implements hb_ot_substitute_post.",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("e/e.go lacks %q:\n%s", want, got)
+		}
+	}
+	for _, unwanted := range []string{
+		"contains a Go implementation",
+		"reference implementation found at:",
+		"is a direct translation",
+		"based on HarfBuzz",
+		"is a copy of hb_ot_substitute_post",
+	} {
+		if strings.Contains(got, unwanted) {
+			t.Errorf("e/e.go still contains %q:\n%s", unwanted, got)
+		}
+	}
+}
+
+// vendorFiles maps each file listed in a provenance record to its recorded hash.
+func vendorFiles(record []byte) map[string]string {
+	out := map[string]string{}
+	for _, l := range strings.Split(string(record), "\n") {
+		fields := strings.Split(l, "`")
+		if len(fields) == 5 && strings.HasPrefix(l, "| `") && len(fields[1]) == 64 {
+			out[fields[3]] = fields[1]
+		}
+	}
+	return out
+}
+
+func slashDir(name string) string {
+	if i := strings.LastIndexByte(name, '/'); i >= 0 {
+		return name[:i]
+	}
+	return "."
+}
+
+// TestInstalledCopyMatchesProvenance checks the checked-in copy against the
+// revision and hashes its provenance record lists, so manual edits and stale
+// generations are caught without downloading the source module.
+func TestInstalledCopyMatchesProvenance(t *testing.T) {
+	root, err := findRoot(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(root, "internal", "gotext")
+	m, err := loadManifest(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	patches, err := loadPatches(dir, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record, err := os.ReadFile(filepath.Join(dir, vendorName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(record)
+	for _, want := range []string{
+		"Module: `" + m.Module + "@" + m.Version + "`",
+		"Commit: `" + m.Commit + "`",
+		"Module hash: `" + m.Sum + "`",
+		"Import path: `" + m.ImportPath + "`",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("%s lacks %q", vendorName, want)
+		}
+	}
+	for _, p := range patches {
+		if !strings.Contains(text, "`"+p.name+"` · SHA-256 `") {
+			t.Errorf("%s does not list patch %s", vendorName, p.name)
+		}
+	}
+
+	listed := vendorFiles(record)
+	have, err := scan(dir, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range listed {
+		data, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(name)))
+		if err != nil {
+			t.Errorf("listed file: %v", err)
+			continue
+		}
+		if got := fmt.Sprintf("%x", sha256.Sum256(data)); got != want {
+			t.Errorf("%s has hash %s, %s records %s", name, got, vendorName, want)
+		}
+	}
+	for name := range have {
+		if name == vendorName {
+			continue
+		}
+		if _, ok := listed[name]; !ok {
+			t.Errorf("installed file %s is not listed in %s", name, vendorName)
+		}
+	}
+
+	dirs := map[string]bool{}
+	for name := range listed {
+		dirs[slashDir(name)] = true
+	}
+	for _, pkg := range m.Packages {
+		if !dirs[pkg] {
+			t.Errorf("copy has no files for package %s", pkg)
+		}
+	}
+	for _, lic := range m.Licenses {
+		if _, ok := listed[lic]; !ok {
+			t.Errorf("copy lacks license %s", lic)
+		}
+	}
+
+	for name := range listed {
+		if filepath.Ext(name) != ".go" {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(name)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(data), `"`+m.Module+`/`) || strings.Contains(string(data), `"`+m.Module+`"`) {
+			t.Errorf("%s still imports %s", name, m.Module)
+		}
+		for _, line := range splitLines(data) {
+			if strings.HasPrefix(line, "//go:generate") {
+				t.Errorf("%s keeps an active go:generate directive", name)
+			}
+		}
+	}
+}
+
+// TestMainModuleDoesNotRequireSourceModule checks that the source module is no
+// longer a requirement now that the copy is built in.
+func TestMainModuleDoesNotRequireSourceModule(t *testing.T) {
+	root, err := findRoot(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := loadManifest(filepath.Join(root, "internal", "gotext"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"go.mod", "go.sum"} {
+		data, err := os.ReadFile(filepath.Join(root, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, line := range strings.Split(string(data), "\n") {
+			if fields := strings.Fields(line); len(fields) > 0 && fields[0] == m.Module {
+				t.Errorf("%s still lists %s", name, m.Module)
+			}
+		}
+	}
+}
+
+// TestMainModuleUsesTheInternalCopy checks that no Go file of the main module
+// imports the source module, and that the main module does import the copy, so
+// a missed import swap is caught instead of silently pulling the source back in.
+func TestMainModuleUsesTheInternalCopy(t *testing.T) {
+	root, err := findRoot(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := loadManifest(filepath.Join(root, "internal", "gotext"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	used := false
+	err = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(root, p)
+		if err != nil {
+			return err
+		}
+		rel = filepath.ToSlash(rel)
+		if rel == "." {
+			return nil
+		}
+		if d.IsDir() {
+			switch filepath.Base(rel) {
+			case ".git", ".plan":
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(rel, ".go") {
+			return nil
+		}
+		data, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		f, err := parser.ParseFile(token.NewFileSet(), rel, data, parser.ImportsOnly)
+		if err != nil {
+			return fmt.Errorf("%s: %w", rel, err)
+		}
+		copied := strings.HasPrefix(rel, "internal/gotext/")
+		for _, imp := range f.Imports {
+			src, err := strconv.Unquote(imp.Path.Value)
+			if err != nil {
+				return err
+			}
+			if src == m.Module || strings.HasPrefix(src, m.Module+"/") {
+				return fmt.Errorf("%s imports %s", rel, src)
+			}
+			if !copied && (src == m.ImportPath || strings.HasPrefix(src, m.ImportPath+"/")) {
+				used = true
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !used {
+		t.Errorf("no file of the main module imports %s", m.ImportPath)
+	}
+}
+
+// TestInstalledCopyHasNoTestOnlyFiles checks the production copy carries no
+// test files, test-only packages or fixtures, which would pull the source
+// module's test-only requirements back into go.mod.
+func TestInstalledCopyHasNoTestOnlyFiles(t *testing.T) {
+	root, err := findRoot(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(root, "internal", "gotext")
+	m, err := loadManifest(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	have, err := scan(dir, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// inTestData lives on the builder; a production builder answers with the
+	// same manifest the copy was generated from.
+	b := newBuilder(m, false)
+	for name := range have {
+		if isTestFile(name) {
+			t.Errorf("copy has test file %s", name)
+		}
+		if b.inTestData(name) {
+			t.Errorf("copy has test data %s", name)
+		}
+		for _, pkg := range m.Tests.Packages {
+			if name == pkg || strings.HasPrefix(name, pkg+"/") {
+				t.Errorf("copy has test-only package file %s", name)
+			}
+		}
+	}
+}
+
+// TestSubstitutionTableUsesInternalCopy checks that the local generator's
+// output imports the internal copy instead of the source module.
+func TestSubstitutionTableUsesInternalCopy(t *testing.T) {
+	root, err := findRoot(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := loadManifest(filepath.Join(root, "internal", "gotext"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(root, "internal", "text", "fonts", "substitutions_table_gen.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	if want := `"` + m.ImportPath + `/language"`; !strings.Contains(text, want) {
+		t.Errorf("table does not import %s", want)
+	}
+	if want := "from internal/gotext/fontscan/substitutions_table.go"; !strings.Contains(text, want) {
+		t.Errorf("table header does not record its source")
+	}
+	if strings.Contains(text, m.Module) {
+		t.Errorf("table still names %s", m.Module)
 	}
 }

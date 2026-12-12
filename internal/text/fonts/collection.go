@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/go-text/typesetting/font/opentype"
+	"github.com/tomasweigenast/pdfgen/internal/gotext/font/opentype"
 )
 
 // loadFace returns the loader of face index of the font data. The parser

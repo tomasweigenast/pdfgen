@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/go-text/typesetting/font/opentype"
+	"github.com/tomasweigenast/pdfgen/internal/gotext/font/opentype"
 )
 
 // maxCompositeComponents bounds the component references of the composite

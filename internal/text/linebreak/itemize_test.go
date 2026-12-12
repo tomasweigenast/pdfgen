@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/go-text/typesetting/bidi"
+	"github.com/tomasweigenast/pdfgen/internal/gotext/bidi"
 )
 
 func TestItemizeReusesBidiAcrossParagraphs(t *testing.T) {

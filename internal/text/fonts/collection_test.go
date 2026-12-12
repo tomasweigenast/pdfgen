@@ -7,9 +7,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/go-text/typesetting/font"
-	"github.com/go-text/typesetting/font/opentype"
-	"github.com/go-text/typesetting/fontscan"
+	"github.com/tomasweigenast/pdfgen/internal/gotext/font"
+	"github.com/tomasweigenast/pdfgen/internal/gotext/font/opentype"
+	"github.com/tomasweigenast/pdfgen/internal/gotext/fontscan"
 )
 
 // collection returns a font collection of count fonts that share the tables

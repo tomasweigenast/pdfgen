@@ -3,9 +3,9 @@ package fonts
 import (
 	"math"
 
-	"github.com/go-text/typesetting/font"
-	"github.com/go-text/typesetting/font/opentype"
-	"github.com/go-text/typesetting/font/opentype/tables"
+	"github.com/tomasweigenast/pdfgen/internal/gotext/font"
+	"github.com/tomasweigenast/pdfgen/internal/gotext/font/opentype"
+	"github.com/tomasweigenast/pdfgen/internal/gotext/font/opentype/tables"
 
 	"github.com/tomasweigenast/pdfgen/internal/css/props"
 )

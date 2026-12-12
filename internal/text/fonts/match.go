@@ -1,7 +1,7 @@
 package fonts
 
 import (
-	"github.com/go-text/typesetting/font"
+	"github.com/tomasweigenast/pdfgen/internal/gotext/font"
 
 	"github.com/tomasweigenast/pdfgen/internal/css/props"
 )

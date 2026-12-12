@@ -51,12 +51,12 @@ container images ship them under third-party/hyphenation.
 
 This product also includes the go-text/typesetting packages it uses for
 fonts, shaping, bidi and segmentation (https://github.com/go-text/typesetting),
-used under the BSD 3-Clause License (reproduced in the last section), with
-the local changes listed in internal/gotext/VENDOR.md when built from the
-copy in internal/gotext. Parts of them carry further notices, reproduced
-after the fontconfig notice: the harfbuzz package, derived from HarfBuzz, is
-distributed under the MIT License; the language coverage table of the
-fontscan package (fontscan/langset_gen.go) is derived from fontconfig and
+copied into internal/gotext under the BSD 3-Clause License (reproduced in
+the last section). The source revision and local changes are recorded in
+internal/gotext/VENDOR.md. Parts of these packages carry further notices,
+reproduced after the fontconfig notice: the harfbuzz package, derived from
+HarfBuzz, is distributed under the MIT License; the language coverage table
+of the fontscan package (fontscan/langset_gen.go) is derived from fontconfig and
 carries the notice of Keith Packard; and the character property tables
 (internal/unicodedata and the other tables generated from the Unicode
 Character Database, version 17.0.0) are covered by the Unicode License v3.
@@ -65,8 +65,6 @@ This product also links the Go modules listed below. Their licenses are
 reproduced in the last section of this file.
 
   - github.com/andybalholm/brotli (MIT)
-  - github.com/go-text/typesetting (Unlicense or BSD 3-Clause, used under the
-    BSD 3-Clause License)
   - github.com/golang/freetype (FreeType License, chosen from its dual
     FreeType License / GPL offer)
   - github.com/tdewolff/font (MIT)

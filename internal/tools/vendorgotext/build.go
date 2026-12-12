@@ -142,7 +142,7 @@ func (b *builder) build(files map[string][]byte, patches []patchFile) error {
 		if path.Ext(name) != ".go" {
 			continue
 		}
-		data, err := b.sanitize(name, data)
+		data, err := b.sanitize(name, adaptAttribution(data))
 		if err != nil {
 			return err
 		}
@@ -171,6 +171,29 @@ func (b *builder) sanitize(name string, data []byte) ([]byte, error) {
 		return nil, fmt.Errorf("%s: %w", name, err)
 	}
 	return out, nil
+}
+
+// adaptAttribution keeps the source references while following the
+// repository's comment conventions.
+func adaptAttribution(data []byte) []byte {
+	const harfBuzzRevision = " commit 5a31dd02f0b32de12336f72db9297bfe94cf0da1 (v12.3.0)\n"
+
+	lines := splitLines(data)
+	for i, line := range lines {
+		switch {
+		case strings.HasPrefix(line, "// This file contains a ") && strings.HasSuffix(line, " of the reference implementation of the\n"):
+			lines[i] = "// This file follows the reference implementation of the\n"
+		case strings.HasPrefix(line, "// This implementation is a ") && strings.HasSuffix(line, " based on the reference implementation found at:\n"):
+			lines[i] = "// This implementation follows the reference implementation at:\n"
+		case strings.HasPrefix(line, "// This package is a direct ") && strings.HasSuffix(line, " of the C/C++ library.\n"):
+			lines[i] = "// This Go package follows the C/C++ library.\n"
+		case strings.HasPrefix(line, "// based on ") && strings.HasSuffix(line, harfBuzzRevision):
+			lines[i] = "// Based on HarfBuzz" + harfBuzzRevision
+		case strings.HasPrefix(line, "// ") && strings.HasSuffix(line, " of hb_ot_substitute_post\n"):
+			lines[i] = "// Implements hb_ot_substitute_post.\n"
+		}
+	}
+	return []byte(strings.Join(lines, ""))
 }
 
 // verify rejects files that would still import the source module or, in the

@@ -24,6 +24,7 @@
   "patches": [],
   "local": [
     "generate.go",
+    "harfbuzz/staticcheck.conf",
     "manifest.json",
     "patches/"
   ],

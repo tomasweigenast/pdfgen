@@ -3,9 +3,9 @@ package shape
 import (
 	"unicode/utf8"
 
-	"github.com/go-text/typesetting/font"
-	"github.com/go-text/typesetting/harfbuzz"
-	"github.com/go-text/typesetting/language"
+	"github.com/tomasweigenast/pdfgen/internal/gotext/font"
+	"github.com/tomasweigenast/pdfgen/internal/gotext/harfbuzz"
+	"github.com/tomasweigenast/pdfgen/internal/gotext/language"
 
 	"github.com/tomasweigenast/pdfgen/internal/text/fonts"
 )

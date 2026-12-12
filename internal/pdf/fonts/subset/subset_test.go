@@ -7,8 +7,8 @@ import (
 	"os"
 	"testing"
 
-	gtfont "github.com/go-text/typesetting/font"
-	ot "github.com/go-text/typesetting/font/opentype/tables"
+	gtfont "github.com/tomasweigenast/pdfgen/internal/gotext/font"
+	ot "github.com/tomasweigenast/pdfgen/internal/gotext/font/opentype/tables"
 
 	"github.com/tomasweigenast/pdfgen/internal/testutil"
 )

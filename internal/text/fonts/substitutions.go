@@ -4,8 +4,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/go-text/typesetting/font"
-	"github.com/go-text/typesetting/language"
+	"github.com/tomasweigenast/pdfgen/internal/gotext/font"
+	"github.com/tomasweigenast/pdfgen/internal/gotext/language"
 )
 
 //go:generate go run gen_substitutions.go

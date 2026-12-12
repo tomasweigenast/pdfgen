@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	gtfont "github.com/go-text/typesetting/font"
+	gtfont "github.com/tomasweigenast/pdfgen/internal/gotext/font"
 
 	"github.com/tomasweigenast/pdfgen/internal/testutil/heapbudget"
 )

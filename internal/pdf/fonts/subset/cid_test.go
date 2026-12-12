@@ -8,7 +8,7 @@ import (
 	"reflect"
 	"testing"
 
-	gtfont "github.com/go-text/typesetting/font"
+	gtfont "github.com/tomasweigenast/pdfgen/internal/gotext/font"
 )
 
 // cidFontData reads cid.otf: a CID-keyed CFF font of 8 glyphs whose CIDs are

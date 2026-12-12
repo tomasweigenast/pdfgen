@@ -3,8 +3,8 @@ package linebreak
 import (
 	"unicode"
 
-	"github.com/go-text/typesetting/language"
-	"github.com/go-text/typesetting/segmenter"
+	"github.com/tomasweigenast/pdfgen/internal/gotext/language"
+	"github.com/tomasweigenast/pdfgen/internal/gotext/segmenter"
 
 	"github.com/tomasweigenast/pdfgen/internal/text/wordbreak"
 )

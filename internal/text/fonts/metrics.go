@@ -4,9 +4,9 @@ import (
 	"math"
 	"strconv"
 
-	"github.com/go-text/typesetting/font"
-	"github.com/go-text/typesetting/harfbuzz"
-	"github.com/go-text/typesetting/language"
+	"github.com/tomasweigenast/pdfgen/internal/gotext/font"
+	"github.com/tomasweigenast/pdfgen/internal/gotext/harfbuzz"
+	"github.com/tomasweigenast/pdfgen/internal/gotext/language"
 )
 
 // Metrics are the vertical metrics of a face at one size, in 1/1024 px.
