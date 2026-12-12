@@ -7,6 +7,7 @@ import (
 
 func init() {
 	registerExpander(generic([]string{"-line", "-color", "-style", "-thickness"}, textDecorationParts), "text-decoration")
+	registerExpander(generic([]string{"-style", "-color"}, textEmphasisParts), "text-emphasis")
 	registerExpander(generic([]string{"break-after"}, pageBreakParts), "page-break-after")
 	registerExpander(generic([]string{"break-before"}, pageBreakParts), "page-break-before")
 	registerExpander(generic([]string{"break-inside"}, pageBreakInsideParts), "page-break-inside")

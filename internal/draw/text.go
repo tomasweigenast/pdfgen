@@ -22,7 +22,10 @@ const minFontSize = stream.MinFontSize
 // textOverflow and blockEllipsis are the values of the line that contains
 // it. mark wraps the drawing of the text itself, which may be tagged, while
 // the shadows are artifacts drawn before it; nil draws the text unwrapped.
-func drawText(s *stream.Stream, tb *boxes.TextBox, offsetX float64, textOverflow props.Keyword, blockEllipsis props.KeywordOrString, mark func(func())) {
+//
+// It returns the function that draws the emphasis marks of the text, nil when
+// it has none. The caller runs it once the marked content of the text is over.
+func drawText(s *stream.Stream, tb *boxes.TextBox, offsetX float64, textOverflow props.Keyword, blockEllipsis props.KeywordOrString, mark func(func())) func() {
 	if mark == nil {
 		mark = func(fn func()) { fn() }
 	}
@@ -31,14 +34,16 @@ func drawText(s *stream.Stream, tb *boxes.TextBox, offsetX float64, textOverflow
 	fontSize := float64(style.FontSize())
 	if lay == nil || fontSize < minFontSize || style.Visibility() != "visible" {
 		mark(func() {})
-		return
+		return nil
 	}
 
 	lay.Reactivate(style.LineBreakStyle())
-	line, text := firstLine(s, tb, textOverflow, blockEllipsis)
-	p := textPainter{s: s, tb: tb, offsetX: offsetX, line: line, text: text}
+	shown, line := firstLine(s, tb, textOverflow, blockEllipsis)
+	p := textPainter{s: s, tb: tb, offsetX: offsetX, line: line, lay: shown}
 	p.drawShadows()
-	mark(func() { p.paint(0, 0, nil) })
+	var emphasis func()
+	mark(func() { emphasis = p.paint(0, 0, nil) })
+	return emphasis
 }
 
 // textPainter draws the decorations and the first line of a text box, for
@@ -47,16 +52,17 @@ type textPainter struct {
 	s       *stream.Stream
 	tb      *boxes.TextBox
 	offsetX float64
-	// line is the line to show and text the text its clusters point into;
-	// line is nil when there is nothing to show.
+	// line is the line to show and lay the layout it belongs to, whose text
+	// its clusters point into; line is nil when there is nothing to show.
 	line *linebreak.Line
-	text string
+	lay  *linebreak.Layout
 }
 
 // paint draws the text moved by (dx, dy). A nil shadow paints the text in
 // its colors with its color glyphs; otherwise the text and its decorations
-// are all painted in *shadow, without color glyphs.
-func (p textPainter) paint(dx, dy float64, shadow *syntax.Color) {
+// are all painted in *shadow, without color glyphs. It returns the function
+// that draws the emphasis marks, which only the text itself has.
+func (p textPainter) paint(dx, dy float64, shadow *syntax.Color) func() {
 	s, tb := p.s, p.tb
 	style := tb.Style
 	fontSize := float64(style.FontSize())
@@ -103,16 +109,19 @@ func (p textPainter) paint(dx, dy float64, shadow *syntax.Color) {
 	s.BeginText()
 	if p.line != nil {
 		s.SetTextMatrix(1, 0, 0, -1, x, y+baseline)
-		s.ShowLine(p.line, p.text)
+		s.ShowLine(p.line, p.lay.Text)
 	}
 	s.EndText()
+	var emphasis func()
 	if emojis := s.TakeEmojis(); shadow == nil {
 		images.DrawEmojis(s, fontSize, x, y+baseline, baseline, string(style.ImageRendering()), emojis)
+		emphasis = prepareTextEmphasis(s, tb, p.lay, p.line, y+baseline)
 	}
 
 	if hasLine("line-through") {
 		decorate(baseline-unitsToPx(metrics.StrikethroughPosition), unitsToPx(metrics.StrikethroughThickness))
 	}
+	return emphasis
 }
 
 // lengthOrPercent returns l in px, a percentage being of referTo.
@@ -125,14 +134,17 @@ func lengthOrPercent(l props.Length, style *computed.Style, referTo float64) flo
 
 func unitsToPx(u int32) float64 { return float64(u) / 1024 }
 
-// firstLine returns the first line of the layout of tb to draw and the
-// text its clusters point into, or a nil line when it has nothing to show.
-// The line is ellipsized as textOverflow and blockEllipsis ask.
-func firstLine(s *stream.Stream, tb *boxes.TextBox, textOverflow props.Keyword, blockEllipsis props.KeywordOrString) (*linebreak.Line, string) {
+// firstLine returns the layout of tb that the line to draw belongs to, which
+// is a copy of the one of tb when the text is ellipsized, and the first line,
+// whose clusters point into the text of that layout; both are nil when there
+// is nothing to show. The line is ellipsized as textOverflow and blockEllipsis
+// ask. The page is y-down and glyphs y-up, so the caller's text matrix flips
+// the vertical axis.
+func firstLine(s *stream.Stream, tb *boxes.TextBox, textOverflow props.Keyword, blockEllipsis props.KeywordOrString) (*linebreak.Layout, *linebreak.Line) {
 	lay := tb.Layout
 	// Lines with only invisible characters have nothing to show.
 	if strings.TrimSpace(lay.Text) == "" {
-		return nil, ""
+		return nil, nil
 	}
 
 	// Ellipsizing changes the text and the width of a layout, so it works
@@ -159,7 +171,7 @@ func firstLine(s *stream.Stream, tb *boxes.TextBox, textOverflow props.Keyword, 
 	default:
 		line = lay.FirstLine()
 	}
-	return line, lay.Text
+	return lay, line
 }
 
 // blockEllipsized wraps the text at its available width and ends it with the

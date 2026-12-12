@@ -37,6 +37,8 @@ func init() {
 	register(keywordOf("fill", "contain", "cover", "none", "scale-down"), 0, "object-fit")
 	register(singleToken(plain(validateImageResolution)), flagUnstable, "image-resolution")
 	register(validateImageOrientation, flagUnstable, "image-orientation")
+	register(validateTextEmphasisStyle, 0, "text-emphasis-style")
+	register(validateTextEmphasisPosition, 0, "text-emphasis-position")
 	register(singleToken(plain(validateAnchor)), flagProprietary, "anchor")
 	register(singleToken(plain(validateLang)), flagProprietary, "lang")
 }

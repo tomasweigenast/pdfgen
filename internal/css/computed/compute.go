@@ -35,7 +35,7 @@ func init() {
 	register(computeColor,
 		"color", "background-color", "border-top-color", "border-right-color",
 		"border-bottom-color", "border-left-color", "column-rule-color",
-		"outline-color", "text-decoration-color")
+		"outline-color", "text-decoration-color", "text-emphasis-color")
 	register(computeBoxShadow, "box-shadow")
 	register(computePositions, "background-position", "object-position")
 	register(computeLengthPair, "transform-origin")

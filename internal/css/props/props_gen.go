@@ -233,6 +233,9 @@ const (
 	PropListStyleImage
 	PropListStylePosition
 	PropListStyleType
+	PropTextEmphasisStyle
+	PropTextEmphasisColor
+	PropTextEmphasisPosition
 	PropAnchor
 	PropLang
 	PropTextShadow
@@ -491,6 +494,9 @@ var propNames = [...]string{
 	"list-style-image",
 	"list-style-position",
 	"list-style-type",
+	"text-emphasis-style",
+	"text-emphasis-color",
+	"text-emphasis-position",
 	"anchor",
 	"lang",
 	"text-shadow",
@@ -719,12 +725,15 @@ var idByName = map[string]PropID{
 	"list-style-image":           PropListStyleImage,
 	"list-style-position":        PropListStylePosition,
 	"list-style-type":            PropListStyleType,
+	"text-emphasis-style":        PropTextEmphasisStyle,
+	"text-emphasis-color":        PropTextEmphasisColor,
+	"text-emphasis-position":     PropTextEmphasisPosition,
 	"anchor":                     PropAnchor,
 	"lang":                       PropLang,
 	"text-shadow":                PropTextShadow,
 }
 
-var inheritedBits = bitset{0x8100020004b2, 0xffe0068183fffc02, 0xf, 0x1b8430000}
+var inheritedBits = bitset{0x8100020004b2, 0xffe0068183fffc02, 0xf, 0xdf8430000}
 
 var initialNotComputedBits = bitset{0x10488000000040, 0xf000000000080, 0xf000000200, 0x300400}
 
@@ -953,6 +962,9 @@ var initialValues = [...]Value{
 	PropListStyleImage:          Image{Type: Keyword("none")},
 	PropListStylePosition:       Keyword("outside"),
 	PropListStyleType:           ListStyleType{Name: "disc"},
+	PropTextEmphasisStyle:       TextEmphasisStyle{},
+	PropTextEmphasisColor:       Color{Color: syntax.Color{Space: "currentcolor", Alpha: 1}},
+	PropTextEmphasisPosition:    Keywords{"over", "right"},
 	PropAnchor:                  String(""),
 	PropLang:                    String(""),
 	PropTextShadow:              TextShadows{},

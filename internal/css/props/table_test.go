@@ -47,7 +47,7 @@ var knownProperties = []string{
 	"justify-self", "order", "column-gap", "row-gap", "text-decoration-line", "text-decoration-color",
 	"text-decoration-style", "text-decoration-thickness", "text-underline-offset", "block-ellipsis", "continue", "max-lines",
 	"overflow-x", "overflow-y", "overflow-wrap", "text-overflow", "counter-increment", "counter-reset", "counter-set",
-	"list-style-image", "list-style-position", "list-style-type", "anchor", "lang",
+	"list-style-image", "list-style-position", "list-style-type", "text-emphasis-style", "text-emphasis-color", "text-emphasis-position", "anchor", "lang",
 	"text-shadow",
 }
 
@@ -94,6 +94,9 @@ var inheritedProperties = []string{
 	"tab-size",
 	"text-align-all",
 	"text-align-last",
+	"text-emphasis-color",
+	"text-emphasis-position",
+	"text-emphasis-style",
 	"text-indent",
 	"text-shadow",
 	"text-transform",

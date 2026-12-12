@@ -19,7 +19,7 @@ func init() {
 		"border-top-color", "border-right-color", "border-bottom-color", "border-left-color",
 		"border-block-start-color", "border-block-end-color",
 		"border-inline-start-color", "border-inline-end-color",
-		"text-decoration-color")
+		"text-decoration-color", "text-emphasis-color")
 	register(singleToken(plain(validateOtherColor)), flagUnstable, "column-rule-color")
 	register(singleToken(plain(validateOutlineColor)), 0, "outline-color")
 	register(singleToken(plain(validateColor)), 0, "color")

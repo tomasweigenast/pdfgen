@@ -34,7 +34,7 @@ func computeTextShadow(ctx props.ComputeContext, id props.PropID, v props.Value)
 			}
 			return ctx.ParentValue(id)
 		}
-		out[i] = props.TextShadow{X: x, Y: y, Blur: blur, Color: color(ctx, s.Color)}
+		out[i] = props.TextShadow{X: x, Y: y, Blur: blur, Color: color(ctx, id, s.Color)}
 	}
 	return out
 }

@@ -376,6 +376,21 @@ type KeywordOrString struct {
 	String  string
 }
 
+// TextEmphasisStyle is the value of text-emphasis-style (CSS Text Decoration 3
+// §3.1). The zero value is none. A string mark has Shape "string" and its text
+// in String, which holds a single grapheme cluster once validated.
+type TextEmphasisStyle struct {
+	// Fill is "filled" or "open"; empty for none and strings.
+	Fill Keyword
+	// Shape is "dot", "circle", "double-circle", "triangle", "sesame" or
+	// "string"; empty for none.
+	Shape  Keyword
+	String string
+}
+
+// IsNone reports whether the style draws no marks.
+func (t TextEmphasisStyle) IsNone() bool { return t.Shape == "" }
+
 // TrackSize is a grid track size: a single breadth (a length, a fraction
 // with the fr unit, or auto, min-content, max-content), minmax() or
 // fit-content().
@@ -457,51 +472,52 @@ type Pending struct {
 	Reported bool
 }
 
-func (Keyword) isValue()          {}
-func (String) isValue()           {}
-func (Strings) isValue()          {}
-func (Keywords) isValue()         {}
-func (Number) isValue()           {}
-func (Integer) isValue()          {}
-func (Pixels) isValue()           {}
-func (Dimension) isValue()        {}
-func (Length) isValue()           {}
-func (Color) isValue()            {}
-func (Display) isValue()          {}
-func (IntOrKeyword) isValue()     {}
-func (Image) isValue()            {}
-func (Images) isValue()           {}
-func (Position) isValue()         {}
-func (Positions) isValue()        {}
-func (Repeat) isValue()           {}
-func (Repeats) isValue()          {}
-func (BackgroundSize) isValue()   {}
-func (BackgroundSizes) isValue()  {}
-func (LengthPair) isValue()       {}
-func (PixelPair) isValue()        {}
-func (LengthQuad) isValue()       {}
-func (Clip) isValue()             {}
-func (BoxShadow) isValue()        {}
-func (BoxShadows) isValue()       {}
-func (ImageSlice) isValue()       {}
-func (KeywordPair) isValue()      {}
-func (IntTriple) isValue()        {}
-func (ListStyleType) isValue()    {}
-func (ContentItem) isValue()      {}
-func (Content) isValue()          {}
-func (ContentList) isValue()      {}
-func (StringSet) isValue()        {}
-func (Quotes) isValue()           {}
-func (Counters) isValue()         {}
-func (FontSettings) isValue()     {}
-func (ImageOrientation) isValue() {}
-func (Transform) isValue()        {}
-func (Positioning) isValue()      {}
-func (KeywordOrString) isValue()  {}
-func (TrackSize) isValue()        {}
-func (TrackList) isValue()        {}
-func (GridTemplate) isValue()     {}
-func (GridAreas) isValue()        {}
-func (GridLine) isValue()         {}
-func (Tokens) isValue()           {}
-func (*Pending) isValue()         {}
+func (Keyword) isValue()           {}
+func (TextEmphasisStyle) isValue() {}
+func (String) isValue()            {}
+func (Strings) isValue()           {}
+func (Keywords) isValue()          {}
+func (Number) isValue()            {}
+func (Integer) isValue()           {}
+func (Pixels) isValue()            {}
+func (Dimension) isValue()         {}
+func (Length) isValue()            {}
+func (Color) isValue()             {}
+func (Display) isValue()           {}
+func (IntOrKeyword) isValue()      {}
+func (Image) isValue()             {}
+func (Images) isValue()            {}
+func (Position) isValue()          {}
+func (Positions) isValue()         {}
+func (Repeat) isValue()            {}
+func (Repeats) isValue()           {}
+func (BackgroundSize) isValue()    {}
+func (BackgroundSizes) isValue()   {}
+func (LengthPair) isValue()        {}
+func (PixelPair) isValue()         {}
+func (LengthQuad) isValue()        {}
+func (Clip) isValue()              {}
+func (BoxShadow) isValue()         {}
+func (BoxShadows) isValue()        {}
+func (ImageSlice) isValue()        {}
+func (KeywordPair) isValue()       {}
+func (IntTriple) isValue()         {}
+func (ListStyleType) isValue()     {}
+func (ContentItem) isValue()       {}
+func (Content) isValue()           {}
+func (ContentList) isValue()       {}
+func (StringSet) isValue()         {}
+func (Quotes) isValue()            {}
+func (Counters) isValue()          {}
+func (FontSettings) isValue()      {}
+func (ImageOrientation) isValue()  {}
+func (Transform) isValue()         {}
+func (Positioning) isValue()       {}
+func (KeywordOrString) isValue()   {}
+func (TrackSize) isValue()         {}
+func (TrackList) isValue()         {}
+func (GridTemplate) isValue()      {}
+func (GridAreas) isValue()         {}
+func (GridLine) isValue()          {}
+func (Tokens) isValue()            {}
+func (*Pending) isValue()          {}

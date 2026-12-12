@@ -870,6 +870,21 @@ func (s *Style) ListStyleType() props.ListStyleType {
 	return get[props.ListStyleType](s, props.PropListStyleType)
 }
 
+// TextEmphasisStyle returns the value of the text-emphasis-style property.
+func (s *Style) TextEmphasisStyle() props.TextEmphasisStyle {
+	return get[props.TextEmphasisStyle](s, props.PropTextEmphasisStyle)
+}
+
+// TextEmphasisColor returns the value of the text-emphasis-color property.
+func (s *Style) TextEmphasisColor() props.Color {
+	return get[props.Color](s, props.PropTextEmphasisColor)
+}
+
+// TextEmphasisPosition returns the value of the text-emphasis-position property.
+func (s *Style) TextEmphasisPosition() props.Keywords {
+	return get[props.Keywords](s, props.PropTextEmphasisPosition)
+}
+
 // Anchor returns the value of the anchor property.
 func (s *Style) Anchor() props.String { return get[props.String](s, props.PropAnchor) }
 

@@ -301,6 +301,9 @@ var Table = []PropInfo{
 	{Name: "list-style-image", Initial: Image{Type: "none"}, Inherited: true},
 	{Name: "list-style-position", Initial: Keyword("outside"), Inherited: true},
 	{Name: "list-style-type", Initial: ListStyleType{Name: "disc"}, Inherited: true},
+	{Name: "text-emphasis-style", Initial: TextEmphasisStyle{}, Inherited: true},
+	{Name: "text-emphasis-color", Initial: currentColor, Inherited: true},
+	{Name: "text-emphasis-position", Initial: Keywords{"over", "right"}, Inherited: true},
 	{Name: "anchor", Initial: String("")},
 	{Name: "lang", Initial: String(""), Inherited: true},
 
