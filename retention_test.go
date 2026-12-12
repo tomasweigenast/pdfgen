@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"runtime"
 	"testing"
+	"time"
 
 	"github.com/tomasweigenast/pdfgen"
 	"github.com/tomasweigenast/pdfgen/internal/testutil"
@@ -17,9 +18,13 @@ const retentionSource = `<style>@font-face { font-family: test; src: url(testfon
 <svg width="60" height="30"><rect width="30" height="30" fill="red"/><text y="20" font-family="test">svg</text></svg>`
 
 // liveHeap returns the bytes of the heap still reachable after a collection.
+// Cleanups of the pages of a document release the fonts it holds on their own
+// goroutine after the collection that finds the pages unreachable, so the
+// second collection waits for them to run.
 func liveHeap() uint64 {
 	var m runtime.MemStats
 	runtime.GC()
+	time.Sleep(50 * time.Millisecond)
 	runtime.GC()
 	runtime.ReadMemStats(&m)
 	return m.HeapAlloc
