@@ -1,0 +1,58 @@
+diff --git a/fontscan/replace_other.go b/fontscan/replace_other.go
+--- a/fontscan/replace_other.go
++++ b/fontscan/replace_other.go
+@@ -2,4 +2,8 @@
+ 
+ package fontscan
+ 
++import "os"
++
+ func indexReplacementBlocked(string, error) bool { return false }
++
++func openIndexFile(path string) (*os.File, error) { return os.Open(path) }
+diff --git a/fontscan/replace_windows.go b/fontscan/replace_windows.go
+--- a/fontscan/replace_windows.go
++++ b/fontscan/replace_windows.go
+@@ -4,6 +4,7 @@ import (
+ 	"errors"
+ 	"os"
+ 	"syscall"
++	"time"
+ )
+ 
+ func indexReplacementBlocked(path string, err error) bool {
+@@ -16,3 +17,22 @@ func indexReplacementBlocked(path string, err error) bool {
+ 	info, statErr := os.Stat(path)
+ 	return statErr == nil && info.Mode().IsRegular()
+ }
++
++// openIndexFile opens the cache for reading. While another process or
++// goroutine renames a new index over the file, Windows can briefly refuse the
++// open with a sharing violation, so retry for a short time.
++func openIndexFile(path string) (*os.File, error) {
++	const sharingViolation = syscall.Errno(32)
++	var (
++		f   *os.File
++		err error
++	)
++	for attempt := range 50 {
++		f, err = os.Open(path)
++		if err == nil || !errors.Is(err, sharingViolation) {
++			return f, err
++		}
++		time.Sleep(time.Duration(attempt+1) * time.Millisecond)
++	}
++	return nil, err
++}
+diff --git a/fontscan/serialize.go b/fontscan/serialize.go
+--- a/fontscan/serialize.go
++++ b/fontscan/serialize.go
+@@ -286,7 +286,7 @@ func deserializeIndex(src io.Reader) (systemFontsIndex, []byte, error) {
+ }
+ 
+ func deserializeIndexFile(cachePath string) (systemFontsIndex, []byte, error) {
+-	f, err := os.Open(cachePath)
++	f, err := openIndexFile(cachePath)
+ 	if err != nil {
+ 		return nil, nil, err
+ 	}

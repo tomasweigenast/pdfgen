@@ -29,7 +29,8 @@
     "0004-decode-glyf-glyphs-on-demand.patch",
     "0005-read-color-bitmaps-by-glyph.patch",
     "0006-round-scaled-and-varied-metrics.patch",
-    "0007-normalize-variation-coordinates.patch"
+    "0007-normalize-variation-coordinates.patch",
+    "0008-retry-index-open-on-windows.patch"
   ],
   "local": [
     "generate.go",

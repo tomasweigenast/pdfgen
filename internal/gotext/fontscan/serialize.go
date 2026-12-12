@@ -286,7 +286,7 @@ func deserializeIndex(src io.Reader) (systemFontsIndex, []byte, error) {
 }
 
 func deserializeIndexFile(cachePath string) (systemFontsIndex, []byte, error) {
-	f, err := os.Open(cachePath)
+	f, err := openIndexFile(cachePath)
 	if err != nil {
 		return nil, nil, err
 	}

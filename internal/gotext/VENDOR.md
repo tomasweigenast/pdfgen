@@ -48,6 +48,7 @@ repository's NOTICE file reproduces these texts for binary distributions.
 - `0005-read-color-bitmaps-by-glyph.patch` · SHA-256 `79cd883dfc83386f0979b11bd75aaa6b64fbba1fbce51a00ad294bf87faeaf64`
 - `0006-round-scaled-and-varied-metrics.patch` · SHA-256 `e0cae8c6aa0b2a5f2c5bf077cee850c47c7a0aa2ea2fb13c5e021c231e66c892`
 - `0007-normalize-variation-coordinates.patch` · SHA-256 `e24f21cea3a812a1898672c5283aea70c83c1d1bdf3929c1802c02920487717a`
+- `0008-retry-index-open-on-windows.patch` · SHA-256 `cc07e8d41e9ca14ba1c708857e13da5722220c5f9a99d5e3de6981eede12159c`
 
 ## Files
 
@@ -149,7 +150,7 @@ repository's NOTICE file reproduces these texts for binary distributions.
 | `65b38e12091760f5cdcbdae344b7dc09bab72b0996a2e5d8e099b6805a7afa38` | `font/renderer.go` |
 | `2c757169c25ec15eaa86d467a0a54c7d6aa7ff65dac355a516478d4ad01e644a` | `font/svg.go` |
 | `b50bd95e537e77bbba3f736d1f4dfa05bec8a5ed4b465b2586091de5f1641876` | `font/variations.go` |
-| `6f7ada1754124d798a6014234d1a52c59b12cf0c4c5e11dcb4ee8f48d933b30b` | `fontscan/copy_digest.go` |
+| `209588af2f444d0d3398e1bffc110fd39f9c3620e2ac5c38733fc49a217bfc6a` | `fontscan/copy_digest.go` |
 | `0ad28f4691571cd1f7f1f346fa5307ac6498301fe9c0efc2b2db8f7814dfa7ef` | `fontscan/fontconfig.go` |
 | `f5a11a606d07a57e179af50bdbbdf3f65a92a764ed95632b862dba8f49c796d2` | `fontscan/fontmap.go` |
 | `99102ad9d12abc2d53bf4944a4736d4c5867701b0ffe465988e479b760511fa8` | `fontscan/fontmap_cache_android.go` |
@@ -161,12 +162,12 @@ repository's NOTICE file reproduces these texts for binary distributions.
 | `c9e40547532e28039386fe5403a8fdad4ef1d3e8986385ba051b4061f2407ee5` | `fontscan/langset_gen.go` |
 | `56e64e64aacfeec8a4855a7427f1435161486b91c48d2e83fe8e4180a629e00c` | `fontscan/lru.go` |
 | `115f128f2f3ed879069857eb01efd36fb1c40b205d4fd648a5c4b5f707827a46` | `fontscan/match.go` |
-| `c8d096e9e1ca6887bf09b6aa7bc3fb320be6826d548936f22a2eb2284e4ce51e` | `fontscan/replace_other.go` |
-| `0f0c22ec282e6fcb354810d4c0e5a66a2bba2e6058358b1a95e0ef46805d99fe` | `fontscan/replace_windows.go` |
+| `fee466b4fbc2775abbb28704e4b5be54965db64f72ef03d6ed27352b10d909fa` | `fontscan/replace_other.go` |
+| `489de15de941181c4b4136b60bf9e59f052d4bc74560920be2e3565de8e1a0ea` | `fontscan/replace_windows.go` |
 | `4ffbd91e5d8553b650e3d1c891d54f4f00c6e7b15bc2fdb193d4287ea087c152` | `fontscan/rune_coverage.go` |
 | `6dbe768e4ee904ca33d1d86a57f866cf6ffe7a4e6d0b767d2f944673663f82ce` | `fontscan/scan.go` |
 | `37e3071aeb0532f07d2678acbe44821c81e09c1ca3c4cc6e608f40c315c9d2c1` | `fontscan/scandir.go` |
-| `5cb88b71e47fb8188642597ad3b624a0e320d5b48f5f6fee876ed8a44a73cd1a` | `fontscan/serialize.go` |
+| `250aa1bf60bb52baf1ce5e6facf65df3b57d2f9e63f99a836536ca19262763ca` | `fontscan/serialize.go` |
 | `22510448c724f431348324782c78a272cc7a6b43124878895013c7d40f9ace7c` | `fontscan/substitutions.go` |
 | `fe959a39477d90570b835e5e8eede79653ca2c2fd2b61b0ada3e57f3c15a5f14` | `fontscan/substitutions_table.go` |
 | `e45d96558ba3d406f95dffed6f22c3be07093475ef617bcfddf88444d6b66788` | `harfbuzz/LICENSE` |
