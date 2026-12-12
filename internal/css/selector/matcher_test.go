@@ -96,3 +96,23 @@ func TestMatcherIndexesDoNotHideSelectors(t *testing.T) {
 		t.Errorf("b: got %v", got)
 	}
 }
+
+func TestMatchIntoReusesStorage(t *testing.T) {
+	root := parseXML(t, `<html xmlns="http://www.w3.org/1999/xhtml"><p id="x" class="c"/><b/></html>`, true)
+	m := &Matcher{}
+	for _, css := range []string{"#x", "p", ".c", "*", "p.c", "b", "p, .c", "p"} {
+		addAll(t, m, css, nil)
+	}
+	var buf []Match
+	for _, el := range []*testElement{root.children[0], root.children[1], root.children[0], root} {
+		want := m.Match(el)
+		got := m.MatchInto(el, buf)
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("MatchInto = %v\nwant %v", payloads(got), payloads(want))
+		}
+		if cap(buf) >= len(want) && len(want) > 0 && &got[0] != &buf[:1][0] {
+			t.Error("MatchInto does not reuse the storage it is given")
+		}
+		buf = got
+	}
+}

@@ -1,20 +1,22 @@
 package linebreak
 
 import (
+	"github.com/tomasweigenast/pdfgen/internal/gotext/bidi"
+
 	"github.com/tomasweigenast/pdfgen/internal/text/fonts"
 	"github.com/tomasweigenast/pdfgen/internal/text/hyphen"
 	"github.com/tomasweigenast/pdfgen/internal/text/shape"
 )
 
-// Context holds what text layout shares across a document: the fonts,
-// the shaper and the hyphenation dictionaries in use. It is not safe for
-// concurrent use.
+// Context holds the fonts, shaper, hyphenation dictionaries and scratch
+// space shared by text layouts in a document. It is not safe for concurrent use.
 type Context struct {
 	Fonts  *fonts.FontConfiguration
 	Shaper shape.Shaper
 
-	hyphenators map[hyphenatorKey]*hyphen.Hyphenator
-	charWidths  map[faceSize]int
+	hyphenators   map[hyphenatorKey]*hyphen.Hyphenator
+	charWidths    map[faceSize]int
+	bidiParagraph bidi.Paragraph
 }
 
 type hyphenatorKey struct {

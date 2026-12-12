@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/go-text/typesetting/font"
-	"github.com/go-text/typesetting/fontscan"
-	"github.com/go-text/typesetting/language"
+	"github.com/tomasweigenast/pdfgen/internal/gotext/font"
+	"github.com/tomasweigenast/pdfgen/internal/gotext/fontscan"
+	"github.com/tomasweigenast/pdfgen/internal/gotext/language"
 )
 
 // fakeFootprint describes an installed face without a font file.

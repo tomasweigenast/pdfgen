@@ -3,8 +3,8 @@ package fonts
 import (
 	"sync"
 
-	"github.com/go-text/typesetting/fontscan"
-	"github.com/go-text/typesetting/harfbuzz"
+	"github.com/tomasweigenast/pdfgen/internal/gotext/fontscan"
+	"github.com/tomasweigenast/pdfgen/internal/gotext/harfbuzz"
 )
 
 // Limits of what a configuration keeps from the renderings that shared it.

@@ -16,11 +16,11 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/go-text/typesetting/font"
-	"github.com/go-text/typesetting/font/opentype"
-	"github.com/go-text/typesetting/font/opentype/tables"
-	"github.com/go-text/typesetting/fontscan"
-	"github.com/go-text/typesetting/language"
+	"github.com/tomasweigenast/pdfgen/internal/gotext/font"
+	"github.com/tomasweigenast/pdfgen/internal/gotext/font/opentype"
+	"github.com/tomasweigenast/pdfgen/internal/gotext/font/opentype/tables"
+	"github.com/tomasweigenast/pdfgen/internal/gotext/fontscan"
+	"github.com/tomasweigenast/pdfgen/internal/gotext/language"
 
 	"github.com/tomasweigenast/pdfgen/internal/logging"
 )
@@ -86,9 +86,9 @@ type FontConfiguration struct {
 	// resolved keeps the faces that resolve found, by description and
 	// language and then by character.
 	resolved map[resolveKey]map[rune]*Face
-	// files holds the data of the installed font files read, which the
-	// faces of a collection share.
-	files map[string][]byte
+	// files holds one snapshot per installed font path read. All faces of
+	// a collection and all document snapshots share its bytes and digest.
+	files map[string]fontData
 	// fallbacks keeps the installed faces tried for characters that the
 	// requested families lack (see fallbackCandidates).
 	fallbacks map[fallbackKey][]int
@@ -119,7 +119,7 @@ func NewFontConfiguration(opts ...Option) *FontConfiguration {
 		systemSet: map[fontscan.Location]*Face{},
 		instances: map[string]*Face{},
 		resolved:  map[resolveKey]map[rune]*Face{},
-		files:     map[string][]byte{},
+		files:     map[string]fontData{},
 		fallbacks: map[fallbackKey][]int{},
 		generics:  map[string]string{},
 		closest:   map[closestKey]int{},
@@ -225,6 +225,7 @@ func (fc *FontConfiguration) system() *fontscan.FontMap {
 		}
 		dir := fc.cacheDirectory()
 		fm := fontscan.NewFontMap(debugLogger{fc.logger()})
+		fm.SetSystemFontLoader(fc.loadSystemForScan)
 		if err := fm.UseSystemFonts(dir); err != nil {
 			logging.Warnf(fc.logger(), "No system fonts available: %v", err)
 			return
@@ -537,7 +538,7 @@ func (fc *FontConfiguration) systemFace(family string, d Description, r rune) *F
 			fm.SetQuery(fontscan.Query{Families: []string{family}, Aspect: d.aspect()})
 			fm.SetScript(language.LookupScript(r))
 			if gt := fm.ResolveFace(r); gt != nil {
-				return fc.wrapSystem(fm, gt)
+				return fc.systemAt(fm.FontLocation(gt.Font))
 			}
 			return nil
 		}
@@ -585,42 +586,53 @@ func (fc *FontConfiguration) fallback(d Description, lang string, r rune) *Face 
 	if gt == nil {
 		return nil
 	}
-	return fc.wrapSystem(fm, gt)
+	// The scanner can still have a face cached after Trim evicts our face.
+	// Reopen it from the retained file snapshot on a cache miss.
+	return fc.systemAt(fm.FontLocation(gt.Font))
 }
 
-func (fc *FontConfiguration) wrapSystem(fm *fontscan.FontMap, gt *font.Face) *Face {
-	loc := fm.FontLocation(gt.Font)
-	if face, ok := fc.systemSet[loc]; ok {
-		return face
-	}
-	face := fc.openSystem(loc, gt)
-	fc.systemSet[loc] = face
-	return face
-}
-
-// fileData returns the content of an installed font file, read once.
-func (fc *FontConfiguration) fileData(path string) ([]byte, error) {
-	if data, ok := fc.files[path]; ok {
-		return data, nil
-	}
-	data, err := os.ReadFile(path)
+// loadSystemForScan keeps font selection, shaping and embedding on the same
+// snapshot, including when the scanner resolves a fallback by script.
+func (fc *FontConfiguration) loadSystemForScan(loc fontscan.Location) (*font.Face, error) {
+	face, err := fc.loadSystem(loc)
 	if err != nil {
 		return nil, err
 	}
+	return face.GoText, nil
+}
+
+// fileData returns the snapshot of an installed font, read and hashed once.
+func (fc *FontConfiguration) fileData(path string) (fontData, error) {
+	if data, ok := fc.files[path]; ok {
+		return data, nil
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return fontData{}, err
+	}
+	data := newFontData(raw)
 	fc.files[path] = data
 	return data, nil
 }
 
-func (fc *FontConfiguration) openSystem(loc fontscan.Location, gt *font.Face) *Face {
-	data, err := fc.fileData(loc.File)
-	if err == nil {
-		var loaders []*opentype.Loader
-		if loaders, err = opentype.NewLoaders(bytes.NewReader(data)); err == nil && int(loc.Index) < len(loaders) {
-			face := newFace(data, int(loc.Index), loaders[loc.Index], gt.Font)
-			face.GoText = gt
-			return face
-		}
+func (fc *FontConfiguration) loadSystem(loc fontscan.Location) (*Face, error) {
+	if face := fc.systemSet[loc]; face != nil {
+		return face, nil
 	}
-	logging.Warnf(fc.logger(), "Cannot read font file %q: %v", loc.File, err)
-	return &Face{ID: loc.File, GoText: gt, Family: gt.Describe().Family}
+	data, err := fc.fileData(loc.File)
+	if err != nil {
+		return nil, err
+	}
+	index := int(loc.Index)
+	ld, err := loadFace(data.raw, index)
+	if err != nil {
+		return nil, err
+	}
+	ft, err := parseFont(ld)
+	if err != nil {
+		return nil, err
+	}
+	face := newFace(data, index, ld, ft)
+	fc.systemSet[loc] = face
+	return face, nil
 }

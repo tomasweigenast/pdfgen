@@ -1,0 +1,7 @@
+--- a/b/b.go
++++ b/b/b.go
+@@ -5,3 +5,3 @@ package b
+ func Name() string {
+-	return "earth"
++	return "mars"
+ }

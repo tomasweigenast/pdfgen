@@ -11,6 +11,7 @@ import (
 	"github.com/tomasweigenast/pdfgen/internal/css/computed"
 	"github.com/tomasweigenast/pdfgen/internal/css/counters"
 	"github.com/tomasweigenast/pdfgen/internal/css/props"
+	"github.com/tomasweigenast/pdfgen/internal/css/selector"
 	"github.com/tomasweigenast/pdfgen/internal/css/targets"
 	"github.com/tomasweigenast/pdfgen/internal/css/validation"
 	"github.com/tomasweigenast/pdfgen/internal/html"
@@ -93,9 +94,11 @@ type StyleFor struct {
 	doc    *html.Document
 	sheets []SheetEntry
 
-	cascaded      map[styleKey]computed.Cascaded
-	cascadedOrder []styleKey
-	styles        map[styleKey]*computed.Style
+	cascaded map[styleKey]computed.Cascaded
+	// pseudoOrder lists the pseudo-elements with cascaded declarations, in
+	// the order their styles are computed.
+	pseudoOrder []styleKey
+	styles      map[styleKey]*computed.Style
 
 	pageStyles map[pageKey]*computed.Style
 	// pageTypeStyles keeps the styles of the page types by the @page
@@ -195,35 +198,48 @@ func NewStyleFor(doc *html.Document, sheets []SheetEntry, presentationalHints bo
 		blockIDs: map[*ruleBlock]uint64{},
 		styleIDs: map[*computed.Style]uint64{},
 		shared:   map[string]*computed.Style{},
-		cascaded: map[string]computed.Cascaded{},
+		cascaded: map[string]cascadedRules{},
+		pseudos:  map[pseudoStyleKey]*computed.Style{},
 	}
 	for _, el := range doc.Elements() {
 		parent := el.ParentElement()
+		c.trim()
 		c.match(el)
-		c.cascade(el, withAttributes[el])
 		if withAttributes[el] {
 			// The attributes of an element are its own: its style is not
 			// shared.
+			c.cascade(el, true, cascadeElement)
 			sf.setComputedStyles(el, parent, "", collector)
+			delete(sf.cascaded, styleKey{el, ""})
+			c.cascade(el, true, cascadePseudos)
 			continue
 		}
 		key := c.styleKey(parent)
 		if s, ok := c.shared[string(key)]; ok {
+			// The element shares a computed style: its own cascaded
+			// declarations would never be read.
 			sf.styles[styleKey{el, ""}] = s
+			c.cascade(el, false, cascadePseudos)
 			continue
 		}
+		// cascade reuses the storage of key.
+		stored := string(key)
+		c.cascade(el, false, cascadeElement)
 		sf.setComputedStyles(el, parent, "", collector)
-		c.shared[string(key)] = sf.styles[styleKey{el, ""}]
+		c.shared[stored] = sf.styles[styleKey{el, ""}]
+		// The declarations of an element are only read to compute its
+		// style; dropping them lets the next elements reuse their space.
+		delete(sf.cascaded, styleKey{el, ""})
+		c.cascade(el, false, cascadePseudos)
 	}
 
-	// Pseudo-elements inherit from their element, so they come last. Only
-	// those with declarations exist.
-	for _, k := range sf.cascadedOrder {
-		if k.pseudo != "" {
-			sf.setComputedStyles(k.element, k.element, k.pseudo, collector)
-		}
+	// The pseudo-elements that declare an anchor have their own style,
+	// computed last so that the collector meets their anchors after those
+	// of the elements. Only pseudo-elements with declarations exist.
+	for _, k := range sf.pseudoOrder {
+		sf.setComputedStyles(k.element, k.element, k.pseudo, collector)
 	}
-	sf.cascaded, sf.cascadedOrder = nil, nil
+	sf.cascaded, sf.pseudoOrder = nil, nil
 	return sf
 }
 
@@ -236,6 +252,33 @@ type step struct {
 	specificity [3]int
 	layer       float64
 }
+
+// cascadedRules is the declarations cascaded from a sequence of rule
+// blocks, with a number that identifies the sequence.
+type cascadedRules struct {
+	declarations computed.Cascaded
+	id           uint64
+}
+
+// pseudoStyleKey identifies the style of a pseudo-element: the style of its
+// element, the pseudo-element and the sequence of rule blocks it matches,
+// which determine its computed values.
+type pseudoStyleKey struct {
+	parent *computed.Style
+	pseudo string
+	rules  uint64
+}
+
+// cascadeMode tells cascade which declarations to cascade.
+type cascadeMode uint8
+
+const (
+	// cascadeElement cascades the declarations of the element.
+	cascadeElement cascadeMode = iota
+	// cascadePseudos cascades the declarations of the pseudo-elements and
+	// computes their styles: the style of the element must be computed.
+	cascadePseudos
+)
 
 // cascader cascades the rule blocks that the elements of a document match,
 // in tree order.
@@ -255,16 +298,36 @@ type cascader struct {
 	// elements without attributes to their style.
 	shared map[string]*computed.Style
 	// cascaded maps a sequence of matched rule blocks to its declarations.
-	cascaded map[string]computed.Cascaded
+	cascaded map[string]cascadedRules
+	// pseudos holds the styles of the pseudo-elements without anchor, which
+	// the pseudo-elements with the same key share. Layout must copy one of
+	// these styles before changing it for a single box.
+	pseudos map[pseudoStyleKey]*computed.Style
 
 	// layerIndex gives, for each sheet entry, the position of its layers in
 	// the layer order: searching the order for every match made cascading
 	// quadratic in the number of layers.
 	layerIndex []map[string]int
 
-	steps []step
-	key   []byte
+	// matches, steps and key are scratch storage, reused from one element
+	// to the next.
+	matches []selector.Match
+	steps   []step
+	key     []byte
+	// idle counts the elements in a row that did not need the scratch
+	// storage that grew beyond maxScratch.
+	idle int
 }
+
+// maxScratch is the capacity of the scratch storage of a cascader kept
+// from one element to the next once scratchIdle elements in a row needed
+// no more: an element matching many rules must not make the following
+// ones hold its storage, nor elements that all match many rules allocate
+// it again for each one.
+const (
+	maxScratch  = 1 << 12
+	scratchIdle = 64
+)
 
 // match finds the rule blocks that an element and its pseudo-elements
 // match, in cascade order.
@@ -272,7 +335,9 @@ func (c *cascader) match(el *html.Element) {
 	c.steps = c.steps[:0]
 	for i := range c.sf.sheets {
 		entry := &c.sf.sheets[i]
-		for _, m := range entry.Sheet.Matcher.Match(el) {
+		// The matches are consumed before the next sheet reuses them.
+		c.matches = entry.Sheet.Matcher.MatchInto(el, c.matches)
+		for _, m := range c.matches {
 			block := m.Payload.(*ruleBlock)
 			layer := math.Inf(1)
 			if block.layered {
@@ -280,6 +345,34 @@ func (c *cascader) match(el *html.Element) {
 			}
 			c.steps = append(c.steps, step{m.PseudoElement, i, block, m.Specificity, layer})
 		}
+	}
+}
+
+// trim drops the scratch storage that grew beyond maxScratch once
+// scratchIdle elements in a row used no more than maxScratch of it. It is
+// called before each element, while the storage still holds what the
+// previous element used.
+func (c *cascader) trim() {
+	if cap(c.matches) <= maxScratch && cap(c.steps) <= maxScratch && cap(c.key) <= maxScratch {
+		c.idle = 0
+		return
+	}
+	if len(c.matches) > maxScratch || len(c.steps) > maxScratch || len(c.key) > maxScratch {
+		c.idle = 0
+		return
+	}
+	if c.idle++; c.idle < scratchIdle {
+		return
+	}
+	c.idle = 0
+	if cap(c.matches) > maxScratch {
+		c.matches = nil
+	}
+	if cap(c.steps) > maxScratch {
+		c.steps = nil
+	}
+	if cap(c.key) > maxScratch {
+		c.key = nil
 	}
 }
 
@@ -338,12 +431,16 @@ func (c *cascader) styleKey(parent *html.Element) []byte {
 }
 
 // cascade applies the matched rule blocks to the declarations of the
-// element and of its pseudo-elements, which are added in the order they
-// are first matched. The declarations of the attributes of the element,
-// if any, already are in its own cascaded declarations.
-func (c *cascader) cascade(el *html.Element, withAttributes bool) {
+// element or, depending on mode, to those of its pseudo-elements, which are
+// handled in the order they are first matched. The declarations of the
+// attributes of the element, if any, already are in its own cascaded
+// declarations.
+func (c *cascader) cascade(el *html.Element, withAttributes bool, mode cascadeMode) {
 	sf := c.sf
 	for i, first := range c.steps {
+		if (first.pseudo == "") != (mode == cascadeElement) {
+			continue
+		}
 		if slices.ContainsFunc(c.steps[:i], func(s step) bool { return s.pseudo == first.pseudo }) {
 			continue
 		}
@@ -363,18 +460,35 @@ func (c *cascader) cascade(el *html.Element, withAttributes bool) {
 				c.appendStep(s)
 			}
 		}
-		style, ok := c.cascaded[string(c.key)]
+		rules, ok := c.cascaded[string(c.key)]
 		if !ok {
-			style = computed.Cascaded{}
+			rules = cascadedRules{computed.Cascaded{}, uint64(len(c.cascaded))}
 			for _, s := range c.steps[i:] {
 				if s.pseudo == first.pseudo {
-					c.apply(style, s)
+					c.apply(rules.declarations, s)
 				}
 			}
-			c.cascaded[string(c.key)] = style
+			c.cascaded[string(c.key)] = rules
 		}
-		sf.cascaded[k] = style
-		sf.cascadedOrder = append(sf.cascadedOrder, k)
+		style := rules.declarations
+		if k.pseudo == "" {
+			sf.cascaded[k] = style
+			continue
+		}
+		if _, anchor := style["anchor"]; anchor {
+			sf.cascaded[k] = style
+			sf.pseudoOrder = append(sf.pseudoOrder, k)
+			continue
+		}
+		parent := sf.styles[styleKey{el, ""}]
+		pk := pseudoStyleKey{parent, k.pseudo, rules.id}
+		shared := c.pseudos[pk]
+		if shared == nil {
+			root := sf.styles[styleKey{sf.doc.Root, ""}]
+			shared = computed.NewStyle(sf.ctx, parent, root, style, k.pseudo, sf.doc.BaseURL)
+			c.pseudos[pk] = shared
+		}
+		sf.styles[k] = shared
 	}
 }
 
@@ -394,7 +508,9 @@ func (sf *StyleFor) cascadedFor(k styleKey) computed.Cascaded {
 	if !ok {
 		style = computed.Cascaded{}
 		sf.cascaded[k] = style
-		sf.cascadedOrder = append(sf.cascadedOrder, k)
+		if k.pseudo != "" {
+			sf.pseudoOrder = append(sf.pseudoOrder, k)
+		}
 	}
 	return style
 }

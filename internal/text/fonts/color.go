@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/go-text/typesetting/font"
-	"github.com/go-text/typesetting/font/opentype"
+	"github.com/tomasweigenast/pdfgen/internal/gotext/font"
+	"github.com/tomasweigenast/pdfgen/internal/gotext/font/opentype"
 )
 
 // ColorTables are the kinds of color glyph data a face carries.

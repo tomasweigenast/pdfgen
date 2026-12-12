@@ -1,0 +1,39 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+Subject: [PATCH] b: add Surname
+
+A commit message line.
+---
+ b/b.go      | 5 +++++
+ b/b_test.go | 9 +++++++++
+ 2 files changed, 14 insertions(+)
+
+diff --git a/b/b.go b/b/b.go
+index 1111111..2222222 100644
+--- a/b/b.go
++++ b/b/b.go
+@@ -5,3 +5,8 @@ package b
+ func Name() string {
+ 	return "world"
+ }
++
++// Surname returns a surname.
++func Surname() string {
++	return "doe"
++}
+diff --git a/b/b_test.go b/b/b_test.go
+new file mode 100644
+index 0000000..3333333
+--- /dev/null
++++ b/b/b_test.go
+@@ -0,0 +1,9 @@
++package b
++
++import "testing"
++
++func TestSurname(t *testing.T) {
++	if Surname() != "doe" {
++		t.Fatal(Surname())
++	}
++}
+-- 
+2.50.0

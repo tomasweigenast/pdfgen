@@ -5,7 +5,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/go-text/typesetting/language"
+	"github.com/tomasweigenast/pdfgen/internal/gotext/language"
 
 	"github.com/tomasweigenast/pdfgen/internal/testutil"
 	"github.com/tomasweigenast/pdfgen/internal/text/fonts"

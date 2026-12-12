@@ -2,11 +2,10 @@ module github.com/tomasweigenast/pdfgen
 
 go 1.27
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 require (
 	github.com/andybalholm/brotli v1.3.0
-	github.com/go-text/typesetting v0.3.6-0.20261006155729-e49e2bdf1e4b
 	github.com/pdfcpu/pdfcpu v0.13.0
 	github.com/tdewolff/font v0.0.0-20260913163313-54f98bb59ee6
 	golang.org/x/image v0.48.0

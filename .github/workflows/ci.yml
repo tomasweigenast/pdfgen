@@ -29,7 +29,14 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            internal/gotext/manifest.json
       - run: go vet ./...
+      # internal/gotext must match a fresh generation from its manifest and
+      # patches; the module zip is verified against the pinned hash.
+      - name: Verify the go-text copy
+        run: go run ./internal/tools/vendorgotext -dir internal/gotext -check
       - name: Restore staticcheck
         id: staticcheck-cache
         uses: actions/cache@v6
@@ -58,6 +65,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+          cache: false
       - run: go build ./...
 
   test:
@@ -232,6 +240,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+          cache: false
       - name: Restore govulncheck
         id: govulncheck-cache
         uses: actions/cache@v6
@@ -244,7 +253,30 @@ jobs:
           GOBIN: ${{ runner.temp }}/govulncheck
         run: go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
       - run: echo "$RUNNER_TEMP/govulncheck" >> "$GITHUB_PATH"
-      - run: govulncheck ./...
+      - name: Check pdfgen
+        id: pdfgen-scan
+        run: govulncheck ./...
+      # The internal copy has pdfgen's module path. Check the packages under
+      # their original module identity so advisories for that pin still apply.
+      - name: Check the pinned go-text packages
+        if: ${{ !cancelled() && (success() || steps.pdfgen-scan.outcome == 'failure') }}
+        shell: bash
+        env:
+          GOWORK: 'off'
+        run: |
+          manifest=internal/gotext/manifest.json
+          module=$(jq -er .module "$manifest")
+          version=$(jq -er .version "$manifest")
+          sum=$(jq -er .sum "$manifest")
+          paths=$(jq -er '.module as $module | [.packages[] | $module + "/" + .] | select(length > 0) | join(" ")' "$manifest")
+          read -r -a packages <<< "$paths"
+          scan_dir=$(mktemp -d "$RUNNER_TEMP/gotext-scan.XXXXXX")
+          cp go.mod go.sum "$scan_dir/"
+          cd "$scan_dir"
+          go mod edit -require="$module@$version"
+          printf '%s %s %s\n' "$module" "$version" "$sum" >> go.sum
+          go mod download "$module@$version"
+          govulncheck -scan=package "${packages[@]}"
 
   # Exercise the release configuration and all six archives without publishing.
   packaging:
@@ -260,6 +292,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version: '1.27.1'
+          cache: false
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
@@ -324,7 +357,6 @@ jobs:
           platforms: linux/amd64,linux/arm64
           outputs: type=oci,dest=${{ runner.temp }}/pdfgen.oci.tar
           cache-from: type=gha,scope=container
-          cache-to: type=gha,mode=max,scope=container
       - uses: docker/build-push-action@v7
         with:
           context: .
@@ -354,6 +386,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+          cache: false
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -406,12 +439,67 @@ jobs:
           VERAPDF_REQUIRED: '1'
         run: go test -count=1 -v -run TestVeraPDF .
 
+  # Decides whether a pull request touches the go-text copy or its generator.
+  gotext-changes:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.diff.outputs.changed }}
+    steps:
+      # The merge commit's first parent is the base branch.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: diff
+        run: |
+          if git diff --quiet HEAD^1 HEAD -- internal/gotext internal/tools/vendorgotext; then
+            echo changed=false >> "$GITHUB_OUTPUT"
+          else
+            echo changed=true >> "$GITHUB_OUTPUT"
+          fi
+
+  # Runs the go-text test suite against the copy: the generator rebuilds it in
+  # a temporary module together with the tests, test-only packages and
+  # fixtures it leaves out of internal/gotext, and the pinned test data module.
+  gotext-suite:
+    needs: gotext-changes
+    if: ${{ !cancelled() && needs.gotext-changes.outputs.changed == 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build the test copy
+        shell: bash
+        run: go run ./internal/tools/vendorgotext -dir internal/gotext -tests "$RUNNER_TEMP/gotext-suite"
+      - name: Run the go-text tests
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/gotext-suite"
+          go test -count=1 ./...
+
   result:
     name: CI result
     if: always()
     # race is not required yet: internal/layout needs more memory under -race
     # than a first run has shown to fit. Add it once it has passed in CI.
-    needs: [lint, build, test, govulncheck, verapdf, packaging, container]
+    # The go-text jobs only run when the copy changes and on the weekly run.
+    needs: [lint, build, test, govulncheck, verapdf, packaging, container, gotext-changes, gotext-suite]
     runs-on: ubuntu-latest
     steps:
       - name: Require all checks

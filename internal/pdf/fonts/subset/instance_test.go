@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	gtfont "github.com/go-text/typesetting/font"
-	ot "github.com/go-text/typesetting/font/opentype"
+	gtfont "github.com/tomasweigenast/pdfgen/internal/gotext/font"
+	ot "github.com/tomasweigenast/pdfgen/internal/gotext/font/opentype"
 )
 
 // variable.ttf and variable.otf (make_variable.py) are variable fonts with

@@ -5,8 +5,8 @@ import (
 	"slices"
 	"strconv"
 
-	ot "github.com/go-text/typesetting/font/opentype"
-	"github.com/go-text/typesetting/font/opentype/tables"
+	ot "github.com/tomasweigenast/pdfgen/internal/gotext/font/opentype"
+	"github.com/tomasweigenast/pdfgen/internal/gotext/font/opentype/tables"
 )
 
 // GlyphCOLR returns the image of glyph gid of a face with a COLR table, as a

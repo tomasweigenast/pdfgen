@@ -1,16 +1,14 @@
 package fonts
 
 import (
-	"bytes"
 	"cmp"
 	"math"
 	"slices"
 	"strings"
 
-	"github.com/go-text/typesetting/font"
-	"github.com/go-text/typesetting/font/opentype"
-	"github.com/go-text/typesetting/fontscan"
-	"github.com/go-text/typesetting/language"
+	"github.com/tomasweigenast/pdfgen/internal/gotext/font"
+	"github.com/tomasweigenast/pdfgen/internal/gotext/fontscan"
+	"github.com/tomasweigenast/pdfgen/internal/gotext/language"
 
 	"github.com/tomasweigenast/pdfgen/internal/logging"
 )
@@ -289,26 +287,10 @@ func aspectDistance(want, got font.Aspect) (style, weight, stretch float64) {
 // systemAt returns the installed face at loc, or nil when it cannot be
 // read.
 func (fc *FontConfiguration) systemAt(loc fontscan.Location) *Face {
-	if face, ok := fc.systemSet[loc]; ok {
-		return face
-	}
-	data, err := fc.fileData(loc.File)
-	if err != nil {
-		logging.Or(fc.logger()).Debug("Failed to load font", "source", loc.File, "error", err)
-		return nil
-	}
-	loaders, err := opentype.NewLoaders(bytes.NewReader(data))
-	if err != nil || int(loc.Index) >= len(loaders) {
-		logging.Or(fc.logger()).Debug("Failed to load font", "source", loc.File, "index", loc.Index, "error", err)
-		return nil
-	}
-	ld := loaders[loc.Index]
-	ft, err := parseFont(ld)
+	face, err := fc.loadSystem(loc)
 	if err != nil {
 		logging.Or(fc.logger()).Debug("Failed to load font", "source", loc.File, "index", loc.Index, "error", err)
 		return nil
 	}
-	face := newFace(data, int(loc.Index), ld, ft)
-	fc.systemSet[loc] = face
 	return face
 }

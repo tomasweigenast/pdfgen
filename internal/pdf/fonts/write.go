@@ -8,7 +8,7 @@ import (
 	"strings"
 	"unicode/utf16"
 
-	gtfont "github.com/go-text/typesetting/font"
+	gtfont "github.com/tomasweigenast/pdfgen/internal/gotext/font"
 
 	"github.com/tomasweigenast/pdfgen/internal/logging"
 	"github.com/tomasweigenast/pdfgen/internal/pdf/fonts/subset"
@@ -74,13 +74,32 @@ func (f *Font) fontFile(o BuildOptions) ([]byte, error) {
 		return f.wholeFont()
 	}
 	opts := subset.Options{KeepNotdef: len(f.missing) > 0, Hinting: o.Hinting, Blank: blank}
-	data, err := f.parsed.Subset(f.order, opts)
+	parsed := f.parsed
+	if f.sparse != nil {
+		data, err := f.sparse.Subset(f.order, opts)
+		if err == nil {
+			return data, nil
+		}
+		// Content streams already contain the subset CIDs. The retry must
+		// use the same glyph order even if parsing the whole face fails.
+		var parseErr error
+		parsed, parseErr = subset.ParseInstance(f.Face.Raw, f.Face.Index, f.coords)
+		if parseErr != nil {
+			return nil, errors.Join(err, fmt.Errorf("retrying font parse: %w", parseErr))
+		}
+		data, retryErr := parsed.Subset(f.order, opts)
+		if retryErr != nil {
+			return nil, errors.Join(err, fmt.Errorf("retrying font subset: %w", retryErr))
+		}
+		return data, nil
+	}
+	data, err := parsed.Subset(f.order, opts)
 	if errors.Is(err, subset.ErrCharStrings) {
 		// The glyphs are already numbered for the subset: the whole font
 		// cannot replace it, but a subset of the charstrings as they are can.
 		logging.Warnf(f.log, "Unable to optimize %q, keeping its glyph programs as they are: %v", f.Family, err)
 		opts.KeepCharStrings = true
-		data, err = f.parsed.Subset(f.order, opts)
+		data, err = parsed.Subset(f.order, opts)
 	}
 	return data, err
 }

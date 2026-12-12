@@ -1,0 +1,318 @@
+diff --git a/font/cff/interpreter/charstrings.go b/font/cff/interpreter/charstrings.go
+--- a/font/cff/interpreter/charstrings.go
++++ b/font/cff/interpreter/charstrings.go
+@@ -33,16 +33,19 @@ func (b *PathBounds) Enlarge(pt Point) {
+ }
+ 
+ // ToExtents converts a path bounds to the corresponding glyph extents.
++// Like HarfBuzz, values are rounded with halves going towards positive infinity.
+ func (b *PathBounds) ToExtents() ot.GlyphExtents {
+-	xBearing, yBearing := math.Round(b.Min.X), math.Round(b.Max.Y)
++	xBearing, yBearing := roundHalfUp(b.Min.X), roundHalfUp(b.Max.Y)
+ 	return ot.GlyphExtents{
+ 		XBearing: float32(xBearing),
+ 		YBearing: float32(yBearing),
+-		Width:    float32(math.Round(b.Max.X - xBearing)),
+-		Height:   float32(math.Round(b.Min.Y - yBearing)),
++		Width:    float32(roundHalfUp(b.Max.X) - xBearing),
++		Height:   float32(roundHalfUp(b.Min.Y) - yBearing),
+ 	}
+ }
+ 
++func roundHalfUp(v float64) float64 { return math.Floor(v + 0.5) }
++
+ // Point is a 2D Point in font units.
+ type Point struct{ X, Y float64 }
+ 
+diff --git a/font/font_test.go b/font/font_test.go
+--- a/font/font_test.go
++++ b/font/font_test.go
+@@ -181,7 +181,7 @@ func TestBitmapExtents(t *testing.T) {
+ 	tu.AssertNoErr(t, err)
+ 	face := NewFace(ft)
+ 	extents, ok := face.GlyphExtents(41)
+-	tu.Assert(t, ok && extents.Width == 819.2 && extents.Height == -1433.6)
++	tu.Assert(t, ok && extents.Width == 819 && extents.Height == -1434)
+ }
+ 
+ func BenchmarkCmap(b *testing.B) {
+diff --git a/font/glyphs.go b/font/glyphs.go
+--- a/font/glyphs.go
++++ b/font/glyphs.go
+@@ -199,6 +199,9 @@ func extentsFromPoints(allPoints []contourPoint) (ext GlyphExtents) {
+ 		maxX = max(maxX, p.X)
+ 		maxY = max(maxY, p.Y)
+ 	}
++	// Varied points are fractional: like HarfBuzz, round the bounds to
++	// whole font units, so that scaling yields the same extents.
++	minX, minY, maxX, maxY = round32(minX), round32(minY), round32(maxX), round32(maxY)
+ 	ext.XBearing = minX
+ 	ext.YBearing = maxY
+ 	ext.Width = maxX - minX
+diff --git a/font/metrics.go b/font/metrics.go
+--- a/font/metrics.go
++++ b/font/metrics.go
+@@ -218,6 +218,17 @@ func (f *Font) getBaseAdvance(gid gID, table tables.Hmtx, isVertical bool) uint1
+ 	return table.Advance(gid)
+ }
+ 
++// roundedVarAdvance applies a HVAR or VVAR delta to a default advance. Like
++// HarfBuzz, the delta is rounded to a whole number of font units and the
++// result is never negative.
++func roundedVarAdvance(advance, delta float32) float32 {
++	return clamp(advance + round32(delta))
++}
++
++// round32 rounds like HarfBuzz's roundf (hb-algs.hh): halves go towards
++// positive infinity.
++func round32(v float32) float32 { return float32(math.Floor(float64(v + 0.5))) }
++
+ func clamp(v float32) float32 {
+ 	if v < 0 {
+ 		v = 0
+@@ -238,10 +249,11 @@ func (f *Face) getGlyphAdvanceVar(gid gID, isVertical bool) float32 {
+ 	}
+ 	_, phantoms := f.getGlyfPoints(gid, false)
+ 	var adv float32
++	// Like HarfBuzz, return a whole number of font units.
+ 	if isVertical {
+-		adv = clamp(phantoms[phantomTop].Y - phantoms[phantomBottom].Y)
++		adv = clamp(round32(phantoms[phantomTop].Y - phantoms[phantomBottom].Y))
+ 	} else {
+-		adv = clamp(phantoms[phantomRight].X - phantoms[phantomLeft].X)
++		adv = clamp(round32(phantoms[phantomRight].X - phantoms[phantomLeft].X))
+ 	}
+ 	cache.set(gid, adv)
+ 	return adv
+@@ -253,7 +265,7 @@ func (f *Face) HorizontalAdvance(gid GID) float32 {
+ 		return float32(advance)
+ 	}
+ 	if f.hvar != nil {
+-		return float32(advance) + f.hvar.AdvanceDelta(gID(gid), f.coords)
++		return roundedVarAdvance(float32(advance), f.hvar.AdvanceDelta(gID(gid), f.coords))
+ 	}
+ 	return f.getGlyphAdvanceVar(gID(gid), false)
+ }
+@@ -275,7 +287,7 @@ func (f *Face) VerticalAdvance(gid GID) float32 {
+ 		return -float32(advance)
+ 	}
+ 	if f.vvar != nil {
+-		return -float32(advance) - f.vvar.AdvanceDelta(gID(gid), f.coords)
++		return -roundedVarAdvance(float32(advance), f.vvar.AdvanceDelta(gID(gid), f.coords))
+ 	}
+ 	return -f.getGlyphAdvanceVar(gID(gid), true)
+ }
+@@ -356,13 +368,13 @@ func (f *Font) getExtentsFromBitmap(glyph gID, xPpem, yPpem uint16) (GlyphExtent
+ 		Height:   -float32(image.metrics.Height),
+ 	}
+ 
+-	/* convert to font units. */
++	/* convert to font units, rounded like HarfBuzz. */
+ 	xScale := float32(f.upem) / float32(strike.ppemX)
+ 	yScale := float32(f.upem) / float32(strike.ppemY)
+-	extents.XBearing *= xScale
+-	extents.YBearing *= yScale
+-	extents.Width *= xScale
+-	extents.Height *= yScale
++	extents.XBearing = round32(extents.XBearing * xScale)
++	extents.YBearing = round32(extents.YBearing * yScale)
++	extents.Width = round32(extents.Width * xScale)
++	extents.Height = round32(extents.Height * yScale)
+ 	return extents, true
+ }
+ 
+@@ -377,12 +389,12 @@ func (f *Font) getExtentsFromSbix(glyph gID, xPpem, yPpem uint16) (GlyphExtents,
+ 	}
+ 	extents, ok := bitmapGlyphExtents(data)
+ 
+-	/* convert to font units. */
++	/* convert to font units, rounded like HarfBuzz. */
+ 	scale := float32(f.upem) / float32(strike.Ppem)
+-	extents.XBearing *= scale
+-	extents.YBearing *= scale
+-	extents.Width *= scale
+-	extents.Height *= scale
++	extents.XBearing = round32(extents.XBearing * scale)
++	extents.YBearing = round32(extents.YBearing * scale)
++	extents.Width = round32(extents.Width * scale)
++	extents.Height = round32(extents.Height * scale)
+ 	return extents, ok
+ }
+ 
+diff --git a/harfbuzz/font.go b/harfbuzz/font.go
+--- a/harfbuzz/font.go
++++ b/harfbuzz/font.go
+@@ -1,6 +1,8 @@
+ package harfbuzz
+ 
+ import (
++	"math"
++
+ 	"github.com/tomasweigenast/pdfgen/internal/gotext/font"
+ 	"github.com/tomasweigenast/pdfgen/internal/gotext/font/opentype/tables"
+ )
+@@ -147,19 +149,47 @@ func (f *Font) xStrength() Position { return roundf(float32(f.XScale) * f.xEmbol
+ 
+ // ---- Convert from font-space to user-space ----
+ 
+-func (f *Font) emScaleX(v int16) Position    { return Position(v) * f.XScale / f.faceUpem }
+-func (f *Font) emScaleY(v int16) Position    { return Position(v) * f.YScale / f.faceUpem }
++func (f *Font) emScaleX(v int16) Position    { return emMult(int32(v), f.XScale, f.faceUpem) }
++func (f *Font) emScaleY(v int16) Position    { return emMult(int32(v), f.YScale, f.faceUpem) }
+ func (f *Font) emScalefX(v float32) Position { return emScalef(v, f.XScale, f.faceUpem) }
+ func (f *Font) emScalefY(v float32) Position { return emScalef(v, f.YScale, f.faceUpem) }
+ func (f *Font) emFscaleX(v int16) float32    { return emFscale(v, f.XScale, f.faceUpem) }
+ func (f *Font) emFscaleY(v int16) float32    { return emFscale(v, f.YScale, f.faceUpem) }
+ 
++// emMult scales integer font units like hb_font_t::em_mult: the multiplier
++// is scale/upem in 16.16 fixed point, computed in float as in
++// hb_font_t::changed, and the product is rounded half up.
++func emMult(v, scale, faceUpem int32) Position {
++	mult := int64(float32(int64(scale)<<16) / float32(faceUpem))
++	return Position((int64(v)*mult + 0x8000) >> 16)
++}
++
++// emMultf returns the float multiplier of hb_font_t::changed (x_multf, y_multf).
++func emMultf(scale, faceUpem int32) float32 { return float32(scale) / float32(faceUpem) }
++
+ func emScalef(v float32, scale, faceUpem int32) Position {
+-	return roundf(v * float32(scale) / float32(faceUpem))
++	return roundf(v * emMultf(scale, faceUpem))
+ }
+ 
+ func emFscale(v int16, scale, faceUpem int32) float32 {
+-	return float32(v) * float32(scale) / float32(faceUpem)
++	return float32(v) * emMultf(scale, faceUpem)
++}
++
++// scaleGlyphExtents converts extents in font units to user space like
++// hb_font_t::scale_glyph_extents: both corners are scaled in float, then the
++// origin is floored and the far corner is ceiled, so that the box covers the
++// whole glyph.
++func scaleGlyphExtents(ext font.GlyphExtents, xScale, yScale, faceUpem int32) (out GlyphExtents) {
++	xMult, yMult := emMultf(xScale, faceUpem), emMultf(yScale, faceUpem)
++	x1 := ext.XBearing * xMult
++	y1 := ext.YBearing * yMult
++	x2 := (ext.XBearing + ext.Width) * xMult
++	y2 := (ext.YBearing + ext.Height) * yMult
++	out.XBearing = Position(math.Floor(float64(x1)))
++	out.YBearing = Position(math.Floor(float64(y1)))
++	out.Width = Position(math.Ceil(float64(x2))) - out.XBearing
++	out.Height = Position(math.Ceil(float64(y2))) - out.YBearing
++	return out
+ }
+ 
+ // GlyphExtents is the same as fonts.GlyphExtents but with int type
+@@ -180,11 +210,7 @@ func (f *Font) GlyphExtents(glyph GID) (out GlyphExtents, ok bool) {
+ 
+ 	syntheticGlyphExtents(&ext, f.slant, f.xEmbolden)
+ 
+-	out.XBearing = f.emScalefX(ext.XBearing)
+-	out.Width = f.emScalefX(ext.Width)
+-	out.YBearing = f.emScalefY(ext.YBearing)
+-	out.Height = f.emScalefY(ext.Height)
+-	return out, true
++	return scaleGlyphExtents(ext, f.XScale, f.YScale, f.faceUpem), true
+ }
+ 
+ // GlyphAdvanceForDirection fetches the advance for a glyph ID from the specified font,
+@@ -202,8 +228,10 @@ func (f *Font) GlyphAdvanceForDirection(glyph GID, dir Direction) (x, y Position
+ // GlyphHAdvance fetches the advance for a glyph ID in the font,
+ // for horizontal text segments.
+ func (f *Font) GlyphHAdvance(glyph GID) Position {
++	// Advances are whole font units (see [font.Face.HorizontalAdvance]),
++	// scaled with the fixed-point multiplier as in hb_ot_get_glyph_h_advances.
+ 	adv := f.face.HorizontalAdvance(glyph)
+-	out := f.emScalefX(adv)
++	out := emMult(int32(adv), f.XScale, f.faceUpem)
+ 	if f.xEmbolden != 0 && out != 0 {
+ 		out += f.xStrength()
+ 	}
+@@ -215,7 +243,7 @@ func (f *Font) GlyphHAdvance(glyph GID) Position {
+ func (f *Font) getGlyphVAdvance(glyph GID) Position {
+ 	if f.face.HasVerticalMetrics() {
+ 		adv := f.face.VerticalAdvance(glyph)
+-		return f.emScalefY(adv)
++		return emMult(int32(adv), f.YScale, f.faceUpem)
+ 	} else {
+ 		fontExtents := f.fontHExtentsWithFallback()
+ 		advance := Position(-(fontExtents.Ascender - fontExtents.Descender))
+diff --git a/harfbuzz/font_test.go b/harfbuzz/font_test.go
+--- a/harfbuzz/font_test.go
++++ b/harfbuzz/font_test.go
+@@ -32,7 +32,7 @@ func TestExtentsTtVar(t *testing.T) {
+ 	tu.Assert(t, result)
+ 	assertEqualInt32(t, extents.XBearing, 0)
+ 	assertEqualInt32(t, extents.YBearing, 874)
+-	assertEqualInt32(t, extents.Width, 550)
++	assertEqualInt32(t, extents.Width, 551)
+ 	assertEqualInt32(t, extents.Height, -874)
+ }
+ 
+@@ -125,7 +125,7 @@ func TestExtentsTtVarComp(t *testing.T) {
+ 	assertEqualInt32(t, extents.XBearing, 19)
+ 	assertEqualInt32(t, extents.YBearing, 663)
+ 	assertEqualInt32(t, extents.Width, 519)
+-	assertEqualInt32(t, extents.Height, -894)
++	assertEqualInt32(t, extents.Height, -895)
+ 
+ 	extents, result = font.GlyphExtents(3) /* Cacute, acute y-scaled by 0.8, with unscaled component offset (default) */
+ 	tu.Assert(t, result)
+@@ -279,3 +279,46 @@ func TestUnifont(t *testing.T) {
+ 	font := NewFont(font.NewFace(ft))
+ 	buf.Shape(font, nil) // just check for crashes
+ }
++
++func TestScaledPositionsMatchHarfBuzz(t *testing.T) {
++	// Kerned text at a scale that is not a multiple of the upem: font units
++	// are scaled with a 16.16 multiplier and rounded half up, as by
++	// hb_font_t::em_mult. Expected values are from hb-shape.
++	ft := openFontFileTT(t, "common/DejaVuSans.ttf")
++	font := NewFont(font.NewFace(ft))
++	font.XScale, font.YScale = 13652, 13652
++
++	buf := NewBuffer()
++	buf.AddRunes([]rune("AVAWAY To."), 0, -1)
++	buf.GuessSegmentProperties()
++	buf.Shape(font, nil)
++
++	expected := []Position{8466, 8466, 8592, 12752, 8279, 8339, 4340, 6019, 8113, 4340}
++	tu.Assert(t, len(buf.Pos) == len(expected))
++	for i, pos := range buf.Pos {
++		tu.AssertC(t, pos.XAdvance == expected[i], fmt.Sprintf("glyph %d: %d != %d", i, pos.XAdvance, expected[i]))
++	}
++}
++
++func TestEmMult(t *testing.T) {
++	for _, test := range []struct {
++		v, scale, upem int32
++		want           Position
++	}{
++		{1000, 2048, 2048, 1000},
++		{-1000, 2048, 2048, -1000},
++		{3, 13652, 2048, 20},     // 19.998
++		{-75, 13652, 2048, -500}, // -499.95
++		{1, 1536, 1000, 2},       // 1.536
++		{-1, 512, 1024, 0},       // -0.5: halves round towards +inf
++	} {
++		got := emMult(test.v, test.scale, test.upem)
++		tu.AssertC(t, got == test.want, fmt.Sprintf("emMult(%d, %d, %d) = %d, want %d", test.v, test.scale, test.upem, got, test.want))
++	}
++}
++
++func TestRoundfRoundsHalfUp(t *testing.T) {
++	for in, want := range map[float32]Position{-4.5: -4, 4.5: 5, -4.51: -5, 0.49: 0, -0.5: 0} {
++		tu.AssertC(t, roundf(in) == want, fmt.Sprintf("roundf(%g) = %d, want %d", in, roundf(in), want))
++	}
++}
+diff --git a/harfbuzz/harfbuzz.go b/harfbuzz/harfbuzz.go
+--- a/harfbuzz/harfbuzz.go
++++ b/harfbuzz/harfbuzz.go
+@@ -498,4 +498,6 @@ const maxInt = int(^uint(0) >> 1)
+ // bitStorage returns the number of bits needed to store the number.
+ func bitStorage(v uint32) int { return 32 - bits.LeadingZeros32(v) }
+ 
+-func roundf(f float32) Position { return Position(math.Round(float64(f))) }
++// roundf rounds like HarfBuzz's own roundf (hb-algs.hh): halves go towards
++// positive infinity, so that results do not depend on the sign.
++func roundf(f float32) Position { return Position(math.Floor(float64(f + 0.5))) }

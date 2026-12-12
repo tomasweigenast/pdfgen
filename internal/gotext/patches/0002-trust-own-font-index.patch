@@ -1,0 +1,870 @@
+diff --git a/fontscan/fontmap.go b/fontscan/fontmap.go
+--- a/fontscan/fontmap.go
++++ b/fontscan/fontmap.go
+@@ -1,6 +1,7 @@
+ package fontscan
+ 
+ import (
++	"bytes"
+ 	"errors"
+ 	"fmt"
+ 	"io/fs"
+@@ -216,7 +217,7 @@ func refreshSystemFontsIndex(logger Logger, cachePath string) (systemFontsIndex,
+ }
+ 
+ func refreshFontsIndex(logger Logger, cachePath string, fontDirectories []string) (systemFontsIndex, error) {
+-	currentIndex, readErr := deserializeIndexFile(cachePath)
++	currentIndex, stamp, readErr := deserializeIndexFile(cachePath)
+ 	if readErr != nil && !errors.Is(readErr, fs.ErrNotExist) {
+ 		// The cache file is missing on first run. Any other error means the
+ 		// cache is corrupt, and the scan starts from scratch.
+@@ -228,27 +229,49 @@ func refreshFontsIndex(logger Logger, cachePath string, fontDirectories []string
+ 		return nil, fmt.Errorf("scanning system fonts: %s", err)
+ 	}
+ 
++	// The scan reuses footprints by path and modification time. With the
++	// same ordered files and this build's stamp, the index on disk is the
++	// one this build wrote and validated: see indexStamp.
++	own := indexStamp()
++	sameFiles := readErr == nil && updatedIndex.sameFiles(currentIndex)
++	stamped := own != nil && bytes.Equal(stamp, own)
++	if sameFiles && stamped {
++		return updatedIndex, nil
++	}
++
+ 	// since ResolveFace must always return a valid face, we make sure
+ 	// at least one font exists and is valid.
+ 	// Otherwise, the font map is useless; this is an extreme case anyway.
+-	err = updatedIndex.assertValid()
++	err = validateIndex(updatedIndex)
+ 	if err != nil {
+ 		return nil, fmt.Errorf("loading system fonts: %s", err)
+ 	}
+ 
+-	// The scan reuses footprints by path and modification time. With the
+-	// same ordered files, the validated index is already on disk.
+-	if readErr == nil && updatedIndex.sameFiles(currentIndex) {
++	// A build that cannot stamp leaves an up-to-date index as it is.
++	if sameFiles && own == nil {
+ 		return updatedIndex, nil
+ 	}
+ 
+-	if err := updatedIndex.serializeToFile(cachePath); err != nil {
++	if err := writeIndex(updatedIndex, cachePath); err != nil {
++		if sameFiles {
++			// Only the stamp is missing: the index on disk is current and
++			// has just been validated.
++			logger.Printf("unable to stamp font index cache %q: %v", cachePath, err)
++			return updatedIndex, nil
++		}
+ 		return nil, fmt.Errorf("updating cache: %s", err)
+ 	}
+ 
+ 	return updatedIndex, nil
+ }
+ 
++// validateIndex and writeIndex are replaced by tests to observe
++// validations and to make writes fail.
++var (
++	validateIndex = systemFontsIndex.assertValid
++	writeIndex    = systemFontsIndex.serializeToFile
++)
++
+ // [AddFont] loads the faces contained in [fontFile] and add them to
+ // the font map.
+ // [fileID] is used as the [Location.File] entry returned by [FontLocation].
+diff --git a/fontscan/index_refresh_test.go b/fontscan/index_refresh_test.go
+--- a/fontscan/index_refresh_test.go
++++ b/fontscan/index_refresh_test.go
+@@ -61,7 +61,7 @@ func checkIndexRefresh(t *testing.T, path string, index systemFontsIndex, wantWr
+ 	if wrote := !info.ModTime().Equal(indexSentinel); wrote != wantWrite {
+ 		t.Errorf("cache rewritten = %v, want %v", wrote, wantWrite)
+ 	}
+-	disk, err := deserializeIndexFile(path)
++	disk, _, err := deserializeIndexFile(path)
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+@@ -123,6 +123,7 @@ func TestIndexRefresh(t *testing.T) {
+ }
+ 
+ func TestIndexRefreshWithPreservedFontMtime(t *testing.T) {
++	useIndexStamp(t, testStamp)
+ 	dir, cache, refresh := newIndexTest(t)
+ 	path := filepath.Join(dir, "a.ttf")
+ 	replacement := filepath.Join(t.TempDir(), "replacement.ttf")
+@@ -142,8 +143,25 @@ func TestIndexRefreshWithPreservedFontMtime(t *testing.T) {
+ 	}
+ 	checkIndexRefresh(t, cache, index, false)
+ 
+-	// Even with the same mtime, the refresh must check that a face loads.
+-	writeIndexTestFont(t, path, []byte("invalid font"), indexSentinel)
++	// An index this build wrote is trusted without loading a face, so an
++	// unreadable font with the same mtime is only found when it is used.
++	// Reuse by mtime already kept the old footprint before validation was
++	// skipped; validation only caught the case where no face loads at all.
++	// The replacement has the same size and mtime as the indexed font.
++	broken := bytes.Clone(goregular.TTF)
++	clear(broken[:12])
++	writeIndexTestFont(t, path, broken, indexSentinel)
++	index = refresh(t)
++	if index[0].footprints[0].Aspect.Weight != weight {
++		t.Fatal("expected reuse of the existing footprint")
++	}
++	if _, err := index[0].footprints[0].loadFromDisk(); err == nil {
++		t.Fatal("the replaced font loaded")
++	}
++	checkIndexRefresh(t, cache, index, false)
++
++	// Without this build's stamp, the refresh must check that a face loads.
++	writeStampedIndex(t, cache, index, nil)
+ 	logger := log.New(io.Discard, "", 0)
+ 	if _, err := refreshFontsIndex(logger, cache, []string{dir}); err == nil {
+ 		t.Fatal("refresh accepted an index with no loadable faces")
+@@ -242,7 +260,7 @@ func TestIndexConcurrentReadersAndWriters(t *testing.T) {
+ 	if err := newIndex.serializeToFile(cache); err != nil {
+ 		t.Fatal(err)
+ 	}
+-	held, err := deserializeIndex(reader)
++	held, _, err := deserializeIndex(reader)
+ 	if err != nil || !held.sameFiles(old) {
+ 		t.Fatalf("open reader lost its original index: %v", err)
+ 	}
+@@ -266,7 +284,7 @@ func TestIndexConcurrentReadersAndWriters(t *testing.T) {
+ 	group.Go(func() {
+ 		<-start
+ 		for range 32 {
+-			index, err := deserializeIndexFile(cache)
++			index, _, err := deserializeIndexFile(cache)
+ 			if err != nil {
+ 				t.Error(err)
+ 				return
+diff --git a/fontscan/index_stamp.go b/fontscan/index_stamp.go
+--- /dev/null
++++ b/fontscan/index_stamp.go
+@@ -0,0 +1,168 @@
++package fontscan
++
++import (
++	"crypto/sha256"
++	"encoding/binary"
++	"fmt"
++	"io"
++	"runtime"
++	"runtime/debug"
++	"strings"
++	"sync"
++)
++
++// indexStampMagic starts a stamp, which is the magic and a SHA-256.
++const indexStampMagic = "FSSTAMP1"
++
++// indexStampSize is the size of a stamp.
++const indexStampSize = len(indexStampMagic) + sha256.Size
++
++// indexStampID is the subfield ID of the stamp in the extra field of the
++// gzip header (RFC 1952, section 2.3.1.1).
++var indexStampID = [2]byte{'F', 'S'}
++
++// indexStamp identifies the program that wrote an index: the index format,
++// the digest of this copy of the package sources (copyDigest, which changes
++// with any source or patch change) and the build of the main module, from
++// its embedded build information (module versions and sums, VCS revision,
++// build settings and toolchain).
++//
++// The stamp is kept in the extra field of the gzip header, which readers of
++// the index that do not know it skip: the records, the format version and
++// the cache file name are unchanged.
++//
++// A refresh that finds its own stamp on an index whose files all match the
++// file system (same paths, same order, same modification times) trusts the
++// index without loading a face from it: the same code produced the
++// footprints, and the files have not changed since. Any other index (no
++// stamp, a stamp from another build, another version of the package or any
++// other program sharing the cache directory) is validated as before, and
++// written again with this build's stamp once validated. When only the stamp
++// is missing and the index cannot be written, the validated index is used
++// anyway.
++//
++// The stamp records provenance, not authenticity: it is a public function
++// of the build, so whoever can write to the cache directory can forge it,
++// as they could already replace the index or the fonts it points to. The
++// cache directory is expected to be private to the user.
++//
++// Reuse of footprints is unchanged: it relies on the path and the
++// modification time. A font replaced by another file with the same
++// modification time keeps its old footprint, as before; with a trusted
++// index, such a file that cannot be loaded any more is only detected when a
++// face is loaded from it, not during the refresh.
++//
++// Concurrent processes may refresh the same index: each reads a complete
++// file (files are replaced by rename) and either trusts it, or validates and
++// replaces it with an equivalent one. The last writer wins.
++//
++// It is nil, and no index is trusted or stamped, when the build does not
++// identify its sources: see computeIndexStamp.
++var indexStamp = sync.OnceValue(func() []byte {
++	info, ok := debug.ReadBuildInfo()
++	if !ok {
++		return nil
++	}
++	return computeIndexStamp(info)
++})
++
++// computeIndexStamp returns the stamp of the build described by info, or
++// nil when two different builds could share the same description: a main
++// module built without a clean VCS revision (local changes, -buildvcs=false,
++// a source tree outside version control) and without a released module
++// version, or any module replaced by a directory, whose contents are not
++// recorded.
++func computeIndexStamp(info *debug.BuildInfo) []byte {
++	if !identifiedBuild(info) {
++		return nil
++	}
++	h := sha256.New()
++	field := func(s string) {
++		var n [4]byte
++		binary.BigEndian.PutUint32(n[:], uint32(len(s)))
++		h.Write(n[:])
++		io.WriteString(h, s)
++	}
++	field("fontscan index")
++	field(fmt.Sprint(cacheFormatVersion))
++	field(copyDigest)
++	field(runtime.GOOS)
++	field(runtime.GOARCH)
++	field(info.GoVersion)
++	field(info.Path)
++	module := func(m *debug.Module) {
++		for kind := "module"; m != nil; kind = "replaced by" {
++			field(kind)
++			field(m.Path)
++			field(m.Version)
++			field(m.Sum)
++			m = m.Replace
++		}
++	}
++	module(&info.Main)
++	for _, dep := range info.Deps {
++		module(dep)
++	}
++	for _, setting := range info.Settings {
++		field("setting")
++		field(setting.Key)
++		field(setting.Value)
++	}
++	return append([]byte(indexStampMagic), h.Sum(nil)...)
++}
++
++func identifiedBuild(info *debug.BuildInfo) bool {
++	if info.Main.Replace != nil {
++		return false
++	}
++	for _, dep := range info.Deps {
++		if dep.Replace != nil && dep.Replace.Version == "" {
++			return false
++		}
++	}
++	var revision, modified string
++	for _, setting := range info.Settings {
++		switch setting.Key {
++		case "vcs.revision":
++			revision = setting.Value
++		case "vcs.modified":
++			modified = setting.Value
++		}
++	}
++	if revision != "" {
++		return modified == "false"
++	}
++	// Without VCS information, only a module version from a proxy or a
++	// module cache (with its checksum) names the sources.
++	version := info.Main.Version
++	return version != "" && version != "(devel)" && info.Main.Sum != "" &&
++		!strings.Contains(version, "+dirty")
++}
++
++// stampExtra returns the extra field of a gzip header holding stamp.
++func stampExtra(stamp []byte) []byte {
++	out := make([]byte, 4, 4+len(stamp))
++	copy(out, indexStampID[:])
++	binary.LittleEndian.PutUint16(out[2:], uint16(len(stamp)))
++	return append(out, stamp...)
++}
++
++// extraStamp returns the stamp held in the extra field of a gzip header, or
++// nil. Other subfields are ignored, and a malformed field holds no stamp.
++func extraStamp(extra []byte) []byte {
++	for len(extra) >= 4 {
++		size := int(binary.LittleEndian.Uint16(extra[2:]))
++		if len(extra) < 4+size {
++			return nil
++		}
++		data := extra[4 : 4+size]
++		if [2]byte(extra[:2]) == indexStampID {
++			if size != indexStampSize || !strings.HasPrefix(string(data), indexStampMagic) {
++				return nil
++			}
++			return data
++		}
++		extra = extra[4+size:]
++	}
++	return nil
++}
+diff --git a/fontscan/index_stamp_test.go b/fontscan/index_stamp_test.go
+--- /dev/null
++++ b/fontscan/index_stamp_test.go
+@@ -0,0 +1,411 @@
++package fontscan
++
++import (
++	"bytes"
++	"compress/gzip"
++	"io"
++	"log"
++	"os"
++	"path/filepath"
++	"runtime/debug"
++	"sync"
++	"testing"
++	"time"
++
++	"golang.org/x/image/font/gofont/gobold"
++	"golang.org/x/image/font/gofont/goregular"
++)
++
++// countValidations counts the calls to validateIndex until the test ends.
++func countValidations(t *testing.T) func() int {
++	t.Helper()
++	var (
++		mu    sync.Mutex
++		count int
++	)
++	saved := validateIndex
++	validateIndex = func(index systemFontsIndex) error {
++		mu.Lock()
++		count++
++		mu.Unlock()
++		return saved(index)
++	}
++	t.Cleanup(func() { validateIndex = saved })
++	return func() int {
++		mu.Lock()
++		defer mu.Unlock()
++		n := count
++		count = 0
++		return n
++	}
++}
++
++// writeStampedIndex replaces the index at path with index and stamp, and
++// sets the sentinel mtime.
++func writeStampedIndex(t *testing.T, path string, index systemFontsIndex, stamp []byte) {
++	t.Helper()
++	var b bytes.Buffer
++	if err := index.serializeStampedTo(&b, stamp); err != nil {
++		t.Fatal(err)
++	}
++	writeIndexTestFont(t, path, b.Bytes(), indexSentinel)
++}
++
++func readStamp(t *testing.T, path string) []byte {
++	t.Helper()
++	_, stamp, err := deserializeIndexFile(path)
++	if err != nil {
++		t.Fatal(err)
++	}
++	return stamp
++}
++
++// useIndexStamp makes stamp this build's stamp until the test ends. Test
++// binaries carry no VCS information, so they have no stamp of their own.
++func useIndexStamp(t *testing.T, stamp []byte) {
++	t.Helper()
++	saved := indexStamp
++	indexStamp = func() []byte { return stamp }
++	t.Cleanup(func() { indexStamp = saved })
++}
++
++var testStamp = append([]byte(indexStampMagic), bytes.Repeat([]byte{1}, indexStampSize-len(indexStampMagic))...)
++
++func foreignStamp() []byte {
++	stamp := bytes.Clone(testStamp)
++	stamp[len(stamp)-1] ^= 1
++	return stamp
++}
++
++func TestIndexStampSkipsValidation(t *testing.T) {
++	useIndexStamp(t, testStamp)
++	validations := countValidations(t)
++	dir, cache, refresh := newIndexTest(t)
++	writeIndexTestFont(t, filepath.Join(dir, "a.ttf"), goregular.TTF, indexSentinel)
++
++	index := refresh(t)
++	if n := validations(); n != 1 {
++		t.Fatalf("cold refresh validated %d times, want 1", n)
++	}
++	if !bytes.Equal(readStamp(t, cache), testStamp) {
++		t.Fatal("index written without this build's stamp")
++	}
++
++	setIndexSentinel(t, cache)
++	again := refresh(t)
++	if n := validations(); n != 0 {
++		t.Fatalf("refresh of an own index validated %d times, want 0", n)
++	}
++	if !again.sameFiles(index) {
++		t.Fatal("trusted index differs from the scan")
++	}
++	checkIndexRefresh(t, cache, again, false)
++}
++
++func TestIndexStampValidatesOtherIndexes(t *testing.T) {
++	tests := []struct {
++		name  string
++		stamp []byte
++	}{
++		{"no stamp", nil},
++		{"other build", foreignStamp()},
++	}
++	for _, test := range tests {
++		t.Run(test.name, func(t *testing.T) {
++			useIndexStamp(t, testStamp)
++			validations := countValidations(t)
++			dir, cache, refresh := newIndexTest(t)
++			writeIndexTestFont(t, filepath.Join(dir, "a.ttf"), goregular.TTF, indexSentinel)
++			index := refresh(t)
++			validations()
++
++			writeStampedIndex(t, cache, index, test.stamp)
++			checkIndexRefresh(t, cache, refresh(t), true)
++			if n := validations(); n != 1 {
++				t.Fatalf("validated %d times, want 1", n)
++			}
++			if !bytes.Equal(readStamp(t, cache), testStamp) {
++				t.Fatal("validated index was not stamped")
++			}
++
++			// Once stamped, the index is trusted.
++			setIndexSentinel(t, cache)
++			checkIndexRefresh(t, cache, refresh(t), false)
++			if n := validations(); n != 0 {
++				t.Fatalf("validated %d times after stamping, want 0", n)
++			}
++		})
++	}
++}
++
++func TestIndexStampValidatesChangedFiles(t *testing.T) {
++	useIndexStamp(t, testStamp)
++	validations := countValidations(t)
++	dir, cache, refresh := newIndexTest(t)
++	font := filepath.Join(dir, "a.ttf")
++	writeIndexTestFont(t, font, goregular.TTF, indexSentinel)
++	refresh(t)
++	validations()
++
++	steps := []struct {
++		name   string
++		change func(t *testing.T)
++	}{
++		{"modified", func(t *testing.T) {
++			writeIndexTestFont(t, font, gobold.TTF, indexSentinel.Add(time.Minute))
++		}},
++		{"added", func(t *testing.T) {
++			writeIndexTestFont(t, filepath.Join(dir, "b.ttf"), goregular.TTF, indexSentinel)
++		}},
++		{"removed", func(t *testing.T) {
++			if err := os.Remove(font); err != nil {
++				t.Fatal(err)
++			}
++		}},
++	}
++	for _, step := range steps {
++		setIndexSentinel(t, cache)
++		step.change(t)
++		checkIndexRefresh(t, cache, refresh(t), true)
++		if n := validations(); n != 1 {
++			t.Fatalf("%s: validated %d times, want 1", step.name, n)
++		}
++	}
++}
++
++func TestIndexStampHeader(t *testing.T) {
++	useIndexStamp(t, testStamp)
++	dir, cache, refresh := newIndexTest(t)
++	writeIndexTestFont(t, filepath.Join(dir, "a.ttf"), goregular.TTF, indexSentinel)
++	index := refresh(t)
++
++	compressed := func(extra []byte) []byte {
++		var plain bytes.Buffer
++		if err := index.serializeStampedTo(&plain, nil); err != nil {
++			t.Fatal(err)
++		}
++		zr, err := gzip.NewReader(&plain)
++		if err != nil {
++			t.Fatal(err)
++		}
++		raw, err := io.ReadAll(zr)
++		if err != nil {
++			t.Fatal(err)
++		}
++		var b bytes.Buffer
++		zw := gzip.NewWriter(&b)
++		zw.Header.Extra = extra
++		if _, err := zw.Write(raw); err != nil {
++			t.Fatal(err)
++		}
++		if err := zw.Close(); err != nil {
++			t.Fatal(err)
++		}
++		return b.Bytes()
++	}
++
++	// The stamp lives in the gzip header: the payload, which every reader
++	// of the format parses, is the same with or without it.
++	var stamped bytes.Buffer
++	if err := index.serializeStampedTo(&stamped, testStamp); err != nil {
++		t.Fatal(err)
++	}
++	zr, err := gzip.NewReader(bytes.NewReader(stamped.Bytes()))
++	if err != nil {
++		t.Fatal(err)
++	}
++	raw, err := io.ReadAll(zr)
++	if err != nil {
++		t.Fatal(err)
++	}
++	plainReader, _ := gzip.NewReader(bytes.NewReader(compressed(nil)))
++	plainRaw, _ := io.ReadAll(plainReader)
++	if !bytes.Equal(raw, plainRaw) {
++		t.Fatal("the stamp changed the payload")
++	}
++
++	other := []byte{'X', 'Y', 2, 0, 'a', 'b'}
++	cases := map[string]struct {
++		extra []byte
++		want  []byte
++	}{
++		"stamp":              {stampExtra(testStamp), testStamp},
++		"after other fields": {append(bytes.Clone(other), stampExtra(testStamp)...), testStamp},
++		"other fields":       {other, nil},
++		"wrong size":         {stampExtra(testStamp[:indexStampSize-1]), nil},
++		"other magic":        {stampExtra(append([]byte("XXSTAMP1"), testStamp[len(indexStampMagic):]...)), nil},
++		"truncated":          {stampExtra(testStamp)[:20], nil},
++	}
++	for name, c := range cases {
++		t.Run(name, func(t *testing.T) {
++			got, stamp, err := deserializeIndex(bytes.NewReader(compressed(c.extra)))
++			if err != nil {
++				t.Fatal(err)
++			}
++			if !got.sameFiles(index) || !bytes.Equal(stamp, c.want) {
++				t.Fatalf("stamp = %x, want %x", stamp, c.want)
++			}
++			// Without a valid stamp, the index is validated and stamped.
++			writeIndexTestFont(t, cache, compressed(c.extra), indexSentinel)
++			checkIndexRefresh(t, cache, refresh(t), c.want == nil)
++		})
++	}
++}
++
++func TestIndexStampWriteFailureKeepsValidatedIndex(t *testing.T) {
++	useIndexStamp(t, testStamp)
++	dir, cache, refresh := newIndexTest(t)
++	writeIndexTestFont(t, filepath.Join(dir, "a.ttf"), goregular.TTF, indexSentinel)
++	index := refresh(t)
++	writeStampedIndex(t, cache, index, foreignStamp())
++
++	saved := writeIndex
++	writeIndex = func(systemFontsIndex, string) error { return os.ErrPermission }
++	t.Cleanup(func() { writeIndex = saved })
++	logger := log.New(io.Discard, "", 0)
++
++	// A current index from another build is validated; failing to stamp it
++	// does not lose the fonts.
++	got, err := refreshFontsIndex(logger, cache, []string{dir})
++	if err != nil || !got.sameFiles(index) {
++		t.Fatalf("refresh failed when only the stamp could not be written: %v", err)
++	}
++	checkIndexRefresh(t, cache, got, false)
++
++	// An outdated index still needs the write, as before.
++	writeIndexTestFont(t, filepath.Join(dir, "b.ttf"), gobold.TTF, indexSentinel)
++	if _, err := refreshFontsIndex(logger, cache, []string{dir}); err == nil {
++		t.Fatal("refresh ignored a failed update of an outdated index")
++	}
++}
++
++func TestIndexWithoutOwnStampIsNotRestamped(t *testing.T) {
++	useIndexStamp(t, nil)
++	validations := countValidations(t)
++	dir, cache, refresh := newIndexTest(t)
++	writeIndexTestFont(t, filepath.Join(dir, "a.ttf"), goregular.TTF, indexSentinel)
++	index := refresh(t)
++	writeStampedIndex(t, cache, index, testStamp)
++	validations()
++
++	// A build without a stamp validates every index and leaves a current
++	// one, stamped by another build, as it is.
++	checkIndexRefresh(t, cache, refresh(t), false)
++	if n := validations(); n != 1 {
++		t.Fatalf("validated %d times, want 1", n)
++	}
++	if !bytes.Equal(readStamp(t, cache), testStamp) {
++		t.Fatal("the other build's stamp was removed")
++	}
++}
++
++func TestIndexStampIdentifiesBuild(t *testing.T) {
++	info := func() *debug.BuildInfo {
++		return &debug.BuildInfo{
++			GoVersion: "go1.0",
++			Path:      "example.com/cmd",
++			Main:      debug.Module{Path: "example.com", Version: "v1.0.0"},
++			Deps:      []*debug.Module{{Path: "example.com/dep", Version: "v1.0.0", Sum: "h1:x"}},
++			Settings: []debug.BuildSetting{
++				{Key: "vcs.revision", Value: "abc"},
++				{Key: "vcs.modified", Value: "false"},
++			},
++		}
++	}
++	base := computeIndexStamp(info())
++	if base == nil || !bytes.Equal(base, computeIndexStamp(info())) {
++		t.Fatal("stamp is not deterministic")
++	}
++	changes := map[string]func(*debug.BuildInfo){
++		"toolchain":  func(i *debug.BuildInfo) { i.GoVersion = "go1.1" },
++		"version":    func(i *debug.BuildInfo) { i.Main.Version = "v1.0.1" },
++		"dependency": func(i *debug.BuildInfo) { i.Deps[0].Sum = "h1:y" },
++		"replacement": func(i *debug.BuildInfo) {
++			i.Deps[0].Replace = &debug.Module{Path: "example.com/fork", Version: "v1.0.0", Sum: "h1:z"}
++		},
++		"revision": func(i *debug.BuildInfo) { i.Settings[0].Value = "abd" },
++		"ldflags": func(i *debug.BuildInfo) {
++			i.Settings = append(i.Settings, debug.BuildSetting{Key: "-ldflags", Value: "-X main.commit=abc"})
++		},
++	}
++	for name, change := range changes {
++		i := info()
++		change(i)
++		if stamp := computeIndexStamp(i); stamp == nil || bytes.Equal(base, stamp) {
++			t.Errorf("%s change kept the stamp", name)
++		}
++	}
++
++	// Builds that do not identify their sources have no stamp: two of them
++	// could differ without any difference in their build information.
++	unidentified := map[string]func(*debug.BuildInfo){
++		"local changes": func(i *debug.BuildInfo) { i.Settings[1].Value = "true" },
++		"no vcs state":  func(i *debug.BuildInfo) { i.Settings = i.Settings[:1] },
++		"no vcs": func(i *debug.BuildInfo) {
++			i.Settings = nil
++			i.Main.Version = "(devel)"
++		},
++		"dirty version": func(i *debug.BuildInfo) {
++			i.Settings = nil
++			i.Main.Version, i.Main.Sum = "v1.0.1-0.20260101000000-abcdef123456+dirty", "h1:m"
++		},
++		"version without sum": func(i *debug.BuildInfo) { i.Settings = nil },
++		"directory replacement": func(i *debug.BuildInfo) {
++			i.Deps[0].Replace = &debug.Module{Path: "../dep"}
++		},
++		"main replaced": func(i *debug.BuildInfo) { i.Main.Replace = &debug.Module{Path: "../main"} },
++	}
++	for name, change := range unidentified {
++		i := info()
++		change(i)
++		if stamp := computeIndexStamp(i); stamp != nil {
++			t.Errorf("%s: build has a stamp", name)
++		}
++	}
++	released := info()
++	released.Settings = nil
++	released.Main.Sum = "h1:m"
++	if computeIndexStamp(released) == nil {
++		t.Error("a released module version has no stamp")
++	}
++}
++
++func TestIndexStampConcurrentRefresh(t *testing.T) {
++	useIndexStamp(t, testStamp)
++	dir, cache, refresh := newIndexTest(t)
++	writeIndexTestFont(t, filepath.Join(dir, "a.ttf"), goregular.TTF, indexSentinel)
++	writeIndexTestFont(t, filepath.Join(dir, "b.ttf"), gobold.TTF, indexSentinel)
++	want := refresh(t)
++	logger := log.New(io.Discard, "", 0)
++
++	// Cold, foreign and own indexes refreshed by several processes at once
++	// all end with a complete index carrying this build's stamp.
++	for _, prepare := range []func(){
++		func() { os.Remove(cache) },
++		func() { writeStampedIndex(t, cache, want, foreignStamp()) },
++		func() { writeStampedIndex(t, cache, want, testStamp) },
++	} {
++		prepare()
++		start := make(chan struct{})
++		var group sync.WaitGroup
++		for range 8 {
++			group.Go(func() {
++				<-start
++				index, err := refreshFontsIndex(logger, cache, []string{dir})
++				if err != nil {
++					t.Error(err)
++					return
++				}
++				if !index.sameFiles(want) {
++					t.Error("refresh returned an incomplete index")
++				}
++			})
++		}
++		close(start)
++		group.Wait()
++		if !bytes.Equal(readStamp(t, cache), testStamp) {
++			t.Fatal("concurrent refresh left an index without this build's stamp")
++		}
++		checkIndexDirectory(t, cache)
++	}
++}
+diff --git a/fontscan/serialize.go b/fontscan/serialize.go
+--- a/fontscan/serialize.go
++++ b/fontscan/serialize.go
+@@ -187,8 +187,15 @@ func (ff *fileFootprints) deserializeFrom(src []byte) error {
+ // Version 8 excludes code points mapped to glyph 0 from rune coverage.
+ const cacheFormatVersion = 8
+ 
+-// serialize into binary format, compressed with gzip
++// serialize into binary format, compressed with gzip, with this build's
++// stamp in the gzip header (see indexStamp)
+ func (index systemFontsIndex) serializeTo(w io.Writer) error {
++	return index.serializeStampedTo(w, indexStamp())
++}
++
++// serializeStampedTo writes the index with the given stamp, which is
++// either nil or indexStampSize bytes.
++func (index systemFontsIndex) serializeStampedTo(w io.Writer, stamp []byte) error {
+ 	// version as uint16 + len as uint32 + somewhat the minimum size for a footprint
+ 	buffer := make([]byte, 6, max(6, 4+len(index)*(aspectSize+1+2)))
+ 	binary.BigEndian.PutUint16(buffer[:], cacheFormatVersion)
+@@ -206,6 +213,9 @@ func (index systemFontsIndex) serializeTo(w io.Writer) error {
+ 		binary.BigEndian.PutUint32(buffer[n:], uint32(size))
+ 	}
+ 	wr := gzip.NewWriter(w)
++	if stamp != nil {
++		wr.Header.Extra = stampExtra(stamp)
++	}
+ 	_, err := wr.Write(buffer)
+ 	if err != nil {
+ 		return fmt.Errorf("serializing font footprints: %s", err)
+@@ -217,11 +227,12 @@ func (index systemFontsIndex) serializeTo(w io.Writer) error {
+ 	return nil
+ }
+ 
+-// parses the format written by `fontIndex.serializeTo`
+-func deserializeIndex(src io.Reader) (systemFontsIndex, error) {
++// parses the format written by `fontIndex.serializeTo`, returning the
++// stamp of the index, or nil when it has none
++func deserializeIndex(src io.Reader) (systemFontsIndex, []byte, error) {
+ 	r, err := gzip.NewReader(src)
+ 	if err != nil {
+-		return nil, fmt.Errorf("invalid compressed index file: %s", err)
++		return nil, nil, fmt.Errorf("invalid compressed index file: %s", err)
+ 	}
+ 	defer r.Close()
+ 
+@@ -233,30 +244,30 @@ func deserializeIndex(src io.Reader) (systemFontsIndex, error) {
+ 
+ 	// read the expected length
+ 	if _, err := io.ReadFull(r, buf[:]); err != nil {
+-		return nil, fmt.Errorf("invalid index format: %s", err)
++		return nil, nil, fmt.Errorf("invalid index format: %s", err)
+ 	}
+ 	version := binary.BigEndian.Uint16(buf[:])
+ 	if version != cacheFormatVersion {
+-		return nil, fmt.Errorf("different index version format: found %d", version)
++		return nil, nil, fmt.Errorf("different index version format: found %d", version)
+ 	}
+ 	L := binary.BigEndian.Uint32(buf[2:])
+ 	for i := uint32(0); i < L; i++ {
+ 		// size of the encoded footprint
+ 		if _, err := io.ReadFull(r, buf[:4]); err != nil {
+-			return nil, fmt.Errorf("invalid index: %s", err)
++			return nil, nil, fmt.Errorf("invalid index: %s", err)
+ 		}
+ 		size := binary.BigEndian.Uint32(buf[:4])
+ 		// buffer the fileFootprints segment
+ 		buffer.Reset()
+ 		_, err := io.CopyN(&buffer, r, int64(size))
+ 		if err != nil {
+-			return nil, fmt.Errorf("invalid index: %s", err)
++			return nil, nil, fmt.Errorf("invalid index: %s", err)
+ 		}
+ 
+ 		var fp fileFootprints
+ 		err = fp.deserializeFrom(buffer.Bytes())
+ 		if err != nil {
+-			return nil, fmt.Errorf("invalid index: %s", err)
++			return nil, nil, fmt.Errorf("invalid index: %s", err)
+ 		}
+ 
+ 		out = append(out, fp)
+@@ -266,23 +277,22 @@ func deserializeIndex(src io.Reader) (systemFontsIndex, error) {
+ 	// ends before the trailer. Reject extra data without buffering it.
+ 	if _, err := io.ReadFull(r, buf[:1]); err != io.EOF {
+ 		if err == nil {
+-			return nil, errors.New("unexpected data after font index")
++			return nil, nil, errors.New("unexpected data after font index")
+ 		}
+-		return nil, fmt.Errorf("invalid index trailer: %w", err)
++		return nil, nil, fmt.Errorf("invalid index trailer: %w", err)
+ 	}
+ 
+-	return out, nil
++	return out, extraStamp(r.Header.Extra), nil
+ }
+ 
+-func deserializeIndexFile(cachePath string) (systemFontsIndex, error) {
++func deserializeIndexFile(cachePath string) (systemFontsIndex, []byte, error) {
+ 	f, err := os.Open(cachePath)
+ 	if err != nil {
+-		return nil, err
++		return nil, nil, err
+ 	}
+ 	defer f.Close()
+ 
+-	out, err := deserializeIndex(f)
+-	return out, err
++	return deserializeIndex(f)
+ }
+ 
+ func (index systemFontsIndex) serializeToFile(cachePath string) error {
+diff --git a/fontscan/serialize_test.go b/fontscan/serialize_test.go
+--- a/fontscan/serialize_test.go
++++ b/fontscan/serialize_test.go
+@@ -140,7 +140,7 @@ func TestSerializeSystemFonts(t *testing.T) {
+ 	}
+ 	fmt.Printf("%d fonts serialized (into memory) in %s; size: %dKB\n", len(fontset), time.Since(ti), b.Len()/1000)
+ 
+-	fontset2, err := deserializeIndex(&b)
++	fontset2, _, err := deserializeIndex(&b)
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+@@ -159,7 +159,7 @@ func TestRejectCacheWithoutLegacyArabicCoverage(t *testing.T) {
+ 	if err := w.Close(); err != nil {
+ 		t.Fatal(err)
+ 	}
+-	if _, err := deserializeIndex(&b); err == nil {
++	if _, _, err := deserializeIndex(&b); err == nil {
+ 		t.Fatal("accepted stale legacy Arabic coverage")
+ 	}
+ }
+@@ -174,7 +174,7 @@ func TestRejectCacheWithMissingGlyphCoverage(t *testing.T) {
+ 	if err := w.Close(); err != nil {
+ 		t.Fatal(err)
+ 	}
+-	if _, err := deserializeIndex(&b); err == nil {
++	if _, _, err := deserializeIndex(&b); err == nil {
+ 		t.Fatal("accepted stale glyph 0 coverage")
+ 	}
+ }

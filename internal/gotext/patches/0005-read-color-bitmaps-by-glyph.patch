@@ -1,0 +1,566 @@
+diff --git a/font/bitmaps.go b/font/bitmaps.go
+index 278b2ff..fef5252 100644
+--- a/font/bitmaps.go
++++ b/font/bitmaps.go
+@@ -13,13 +13,11 @@ import (
+ 
+ // sbix
+ 
+-type sbix []tables.Strike
+-
+-func newSbix(table tables.Sbix) sbix { return table.Strikes }
++type sbix []sbixStrike
+ 
+ // chooseStrike selects the best match for the given resolution.
+ // It returns nil only if the table is empty
+-func (sb sbix) chooseStrike(xPpem, yPpem uint16) *tables.Strike {
++func (sb sbix) chooseStrike(xPpem, yPpem uint16) *sbixStrike {
+ 	if len(sb) == 0 {
+ 		return nil
+ 	}
+@@ -56,7 +54,7 @@ func (sb sbix) availableSizes(horizontal *tables.Hhea, avgWidth, upem uint16) []
+ 	return out
+ }
+ 
+-func strikeSizeMetrics(b tables.Strike, hori *tables.Hhea, avgWidth, upem uint16) (out BitmapSize) {
++func strikeSizeMetrics(b sbixStrike, hori *tables.Hhea, avgWidth, upem uint16) (out BitmapSize) {
+ 	out.XPpem, out.YPpem = b.Ppem, b.Ppem
+ 	out.Height = mulDiv(uint16(hori.Ascender-hori.Descender+hori.LineGap), b.Ppem, upem)
+ 
+@@ -68,6 +66,9 @@ func strikeSizeMetrics(b tables.Strike, hori *tables.Hhea, avgWidth, upem uint16
+ // ---------------------------- bitmap ----------------------------
+ 
+ func loadBitmap(ld *ot.Loader, tagLoc, tagData ot.Tag) (bitmap, error) {
++	if tagData == ot.MustNewTag("CBDT") {
++		return loadColorBitmap(ld, tagLoc, tagData)
++	}
+ 	raw, err := ld.RawTable(tagLoc)
+ 	if err != nil {
+ 		return nil, err
+@@ -87,6 +88,14 @@ func loadBitmap(ld *ot.Loader, tagLoc, tagData ot.Tag) (bitmap, error) {
+ type bitmap []bitmapStrike
+ 
+ func newBitmap(table tables.EBLC, imageTable []byte) (bitmap, error) {
++	return buildBitmap(table, imageTable, newBitmapSubtable)
++}
++
++func buildBitmap(
++	table tables.EBLC,
++	imageTable []byte,
++	newSubtable func(tables.BitmapSubtable, []byte) (bitmapSubtable, error),
++) (bitmap, error) {
+ 	out := make(bitmap, len(table.BitmapSizes))
+ 	for i, strike := range table.BitmapSizes {
+ 		subtables := table.IndexSubTables[i]
+@@ -99,7 +108,7 @@ func newBitmap(table tables.EBLC, imageTable []byte) (bitmap, error) {
+ 		}
+ 		for j, subtable := range subtables {
+ 			var err error
+-			out[i].subTables[j], err = newBitmapSubtable(subtable, imageTable)
++			out[i].subTables[j], err = newSubtable(subtable, imageTable)
+ 			if err != nil {
+ 				return nil, err
+ 			}
+diff --git a/font/font.go b/font/font.go
+index e0c595c..b294cac 100644
+--- a/font/font.go
++++ b/font/font.go
+@@ -268,9 +268,7 @@ func NewFont(ld *ot.Loader) (*Font, error) {
+ 
+ 	out.bitmap = selectBitmapTable(ld)
+ 
+-	raw, _ = ld.RawTable(ot.MustNewTag("sbix"))
+-	sbix, _, _ := tables.ParseSbix(raw, out.nGlyphs)
+-	out.sbix = newSbix(sbix)
++	out.sbix, _ = loadSbix(ld, out.nGlyphs)
+ 
+ 	out.cff, _ = loadCff(ld, out.nGlyphs)
+ 	out.cff2, _ = loadCff2(ld, out.nGlyphs, len(out.fvar))
+diff --git a/font/glyphs.go b/font/glyphs.go
+index c39b1a2..1de298e 100644
+--- a/font/glyphs.go
++++ b/font/glyphs.go
+@@ -4,7 +4,6 @@ package font
+ 
+ import (
+ 	"bytes"
+-	"encoding/binary"
+ 	"fmt"
+ 	"image"
+ 	"image/jpeg"
+@@ -274,24 +273,6 @@ var (
+ 	tagJPG = ot.MustNewTag("jpg ")
+ )
+ 
+-// strikeGlyph return the data for [glyph], or a zero value if not found.
+-func strikeGlyph(b *tables.Strike, glyph gID, recursionLevel int) tables.BitmapGlyphData {
+-	const maxRecursionLevel = 8
+-
+-	if int(glyph) >= len(b.GlyphDatas) {
+-		return tables.BitmapGlyphData{}
+-	}
+-	out := b.GlyphDatas[glyph]
+-	if out.GraphicType == dupe {
+-		if len(out.Data) < 2 || recursionLevel > maxRecursionLevel {
+-			return tables.BitmapGlyphData{}
+-		}
+-		glyph = gID(binary.BigEndian.Uint16(out.Data))
+-		return strikeGlyph(b, glyph, recursionLevel+1)
+-	}
+-	return out
+-}
+-
+ // decodeBitmapConfig parse the data to find the width and height
+ func decodeBitmapConfig(b tables.BitmapGlyphData) (width, height int, format BitmapFormat, err error) {
+ 	var config image.Config
+diff --git a/font/metrics.go b/font/metrics.go
+index 1559213..eff37e7 100644
+--- a/font/metrics.go
++++ b/font/metrics.go
+@@ -371,8 +371,8 @@ func (f *Font) getExtentsFromSbix(glyph gID, xPpem, yPpem uint16) (GlyphExtents,
+ 	if strike == nil || strike.Ppem == 0 {
+ 		return GlyphExtents{}, false
+ 	}
+-	data := strikeGlyph(strike, glyph, 0)
+-	if data.GraphicType == 0 {
++	data, err := strike.glyph(glyph)
++	if err != nil {
+ 		return GlyphExtents{}, false
+ 	}
+ 	extents, ok := bitmapGlyphExtents(data)
+diff --git a/font/opentype/reader.go b/font/opentype/reader.go
+index 6cfd61e..c7759cc 100644
+--- a/font/opentype/reader.go
++++ b/font/opentype/reader.go
+@@ -3,6 +3,7 @@
+ package opentype
+ 
+ import (
++	"bytes"
+ 	"compress/zlib"
+ 	"encoding/binary"
+ 	"errors"
+@@ -57,8 +58,9 @@ type tableSection struct {
+ // Loader is the low level font reader, providing
+ // full control over table loading.
+ type Loader struct {
+-	file   Resource             // source, needed to parse each table
+-	tables map[Tag]tableSection // header only, contents is processed on demand
++	file     Resource             // source, needed to parse each table
++	tables   map[Tag]tableSection // header only, contents is processed on demand
++	snapshot []byte
+ 
+ 	// Type represents the kind of this font being loaded.
+ 	// It is one of TrueType, TrueTypeApple, PostScript1, OpenType
+@@ -127,6 +129,53 @@ func NewLoaders(file Resource) ([]*Loader, error) {
+ 	return out, nil
+ }
+ 
++// NewSnapshotLoaders is like NewLoaders but can share immutable table bytes.
++func NewSnapshotLoaders(data []byte) ([]*Loader, error) {
++	loaders, err := NewLoaders(bytes.NewReader(data))
++	for _, loader := range loaders {
++		loader.snapshot = data
++	}
++	return loaders, err
++}
++
++// NewSnapshotLoaderAt reads one SFNT directory in an immutable collection.
++func NewSnapshotLoaderAt(data []byte, offset uint32) (*Loader, error) {
++	loader, err := parseOneFont(bytes.NewReader(data), offset, false)
++	if err == nil {
++		loader.snapshot = data
++	}
++	return loader, err
++}
++
++// TableSnapshot returns immutable table bytes, sharing the backing snapshot
++// when possible. For compressed tables and other resources it owns a copy, so
++// the result remains usable after the source is closed.
++func (pr *Loader) TableSnapshot(tag Tag, limit uint32) ([]byte, error) {
++	s, found := pr.tables[tag]
++	if !found {
++		return nil, fmt.Errorf("missing table %s", tag)
++	}
++	if max(s.length, s.zLength) > limit {
++		return nil, fmt.Errorf("table %s exceeds size limit", tag)
++	}
++	end := uint64(s.offset) + uint64(s.length)
++	if pr.snapshot != nil {
++		if end > uint64(len(pr.snapshot)) {
++			return nil, io.ErrUnexpectedEOF
++		}
++		if s.length >= s.zLength {
++			return pr.snapshot[s.offset:end:end], nil
++		}
++	} else if s.length != 0 {
++		// Check the range before allocating from lengths in the directory.
++		var last [1]byte
++		if _, err := pr.file.ReadAt(last[:], int64(end)-1); err != nil {
++			return nil, err
++		}
++	}
++	return pr.findTableBuffer(s, nil)
++}
++
+ // dst is an optional storage which may be provided to reduce allocations.
+ func (pr *Loader) findTableBuffer(s tableSection, dst []byte) ([]byte, error) {
+ 	if s.length != 0 && s.length < s.zLength {
+diff --git a/font/opentype/tables/glyphs_bitmap_src.go b/font/opentype/tables/glyphs_bitmap_src.go
+index 24fa5c1..3827748 100644
+--- a/font/opentype/tables/glyphs_bitmap_src.go
++++ b/font/opentype/tables/glyphs_bitmap_src.go
+@@ -2,7 +2,10 @@
+ 
+ package tables
+ 
+-import "fmt"
++import (
++	"encoding/binary"
++	"fmt"
++)
+ 
+ // CBLC is the Color Bitmap Location Table
+ // See - https://learn.microsoft.com/fr-fr/typography/opentype/spec/cblc
+@@ -14,6 +17,10 @@ type CBLC struct {
+ }
+ 
+ func (cb *CBLC) parseIndexSubTables(src []byte) error {
++	// A small table can point to the same large index repeatedly. Bound the
++	// total entries before allocating either strike or glyph indexes.
++	const maxBitmapIndexEntries = 1 << 20
++	remaining := uint64(maxBitmapIndexEntries)
+ 	cb.IndexSubTables = make([][]BitmapSubtable, len(cb.BitmapSizes))
+ 	for i, size := range cb.BitmapSizes {
+ 		start := uint64(size.indexSubTableArrayOffset)
+@@ -23,6 +30,10 @@ func (cb *CBLC) parseIndexSubTables(src []byte) error {
+ 		if required := uint64(size.numberOfIndexSubTables) * 8; required > uint64(len(src))-start {
+ 			return fmt.Errorf("EOF: expected length: %d, got %d", start+required, len(src))
+ 		}
++		if uint64(size.numberOfIndexSubTables) > remaining {
++			return fmt.Errorf("bitmap subtable limit exceeded")
++		}
++		remaining -= uint64(size.numberOfIndexSubTables)
+ 		subtables, _, err := ParseIndexSubTableArray(src[start:], int(size.numberOfIndexSubTables))
+ 		if err != nil {
+ 			return err
+@@ -34,13 +45,30 @@ func (cb *CBLC) parseIndexSubTables(src []byte) error {
+ 			}
+ 			numGlyphs := int(subtable.LastGlyph) - int(subtable.FirstGlyph) + 1
+ 			subtableStart := start + uint64(subtable.additionalOffsetToIndexSubtable)
+-			if L := uint64(len(src)); L < subtableStart {
+-				return fmt.Errorf("EOF: expected length: %d, got %d", subtableStart, L)
++			if L := uint64(len(src)); L < subtableStart+8 {
++				return fmt.Errorf("EOF: expected length: %d, got %d", subtableStart+8, L)
++			}
++
++			index := src[subtableStart:]
++			entries := uint64(numGlyphs + 1)
++			switch indexVersion(binary.BigEndian.Uint16(index)) {
++			case indexVersion4:
++				if len(index) >= 12 {
++					entries = uint64(binary.BigEndian.Uint32(index[8:])) + 1
++				}
++			case indexVersion5:
++				if len(index) >= 24 {
++					entries = uint64(binary.BigEndian.Uint32(index[20:]))
++				}
++			}
++			if entries > uint64(numGlyphs+1) || entries > remaining {
++				return fmt.Errorf("bitmap glyph index limit exceeded")
+ 			}
++			remaining -= entries
+ 
+ 			sizeSubtables[j].FirstGlyph = subtable.FirstGlyph
+ 			sizeSubtables[j].LastGlyph = subtable.LastGlyph
+-			sizeSubtables[j].IndexSubHeader, _, err = ParseIndexSubHeader(src[subtableStart:], numGlyphs+1)
++			sizeSubtables[j].IndexSubHeader, _, err = ParseIndexSubHeader(index, numGlyphs+1)
+ 			if err != nil {
+ 				return err
+ 			}
+diff --git a/font/renderer.go b/font/renderer.go
+index 5622188..112d8eb 100644
+--- a/font/renderer.go
++++ b/font/renderer.go
+@@ -3,6 +3,7 @@
+ package font
+ 
+ import (
++	"bytes"
+ 	"errors"
+ 	"fmt"
+ 
+@@ -127,13 +128,12 @@ func (sb sbix) glyphData(gid gID, xPpem, yPpem uint16) (GlyphBitmap, error) {
+ 		return GlyphBitmap{}, errEmptySbixTable
+ 	}
+ 
+-	glyph := strikeGlyph(st, gid, 0)
+-	if glyph.GraphicType == 0 {
+-		return GlyphBitmap{}, fmt.Errorf("no glyph %d in 'sbix' table for resolution (%d, %d)", gid, xPpem, yPpem)
++	glyph, err := st.glyph(gid)
++	if err != nil {
++		return GlyphBitmap{}, err
+ 	}
+ 
+ 	out := GlyphBitmap{Data: glyph.Data}
+-	var err error
+ 	out.Width, out.Height, out.Format, err = decodeBitmapConfig(glyph)
+ 
+ 	return out, err
+@@ -473,6 +473,8 @@ func (f *Face) GlyphDataBitmap(gid GID) (GlyphBitmap, bool) {
+ 		if ok {
+ 			outB.Outline = &outline
+ 		}
++		// Bitmap payloads may borrow the immutable font snapshot.
++		outB.Data = bytes.Clone(outB.Data)
+ 		return outB, true
+ 	}
+ 
+@@ -482,6 +484,8 @@ func (f *Face) GlyphDataBitmap(gid GID) (GlyphBitmap, bool) {
+ 		if ok {
+ 			outB.Outline = &outline
+ 		}
++		// Bitmap payloads may borrow the immutable font snapshot.
++		outB.Data = bytes.Clone(outB.Data)
+ 		return outB, true
+ 	}
+ 
+diff --git a/font/bitmap_color.go b/font/bitmap_color.go
+new file mode 100644
+index 0000000..3e3fdb5
+--- /dev/null
++++ b/font/bitmap_color.go
+@@ -0,0 +1,233 @@
++// SPDX-License-Identifier: Unlicense OR BSD-3-Clause
++
++package font
++
++import (
++	"encoding/binary"
++	"errors"
++	"slices"
++
++	ot "github.com/tomasweigenast/pdfgen/internal/gotext/font/opentype"
++	"github.com/tomasweigenast/pdfgen/internal/gotext/font/opentype/tables"
++)
++
++const (
++	maxColorBitmapTable   = 512 << 20
++	maxColorLocationTable = 8 << 20
++	maxBitmapRecord       = 16 << 20
++	maxSbixStrikes        = 1024
++)
++
++var (
++	errBitmapBounds  = errors.New("invalid bitmap record bounds")
++	errMissingBitmap = errors.New("missing bitmap glyph")
++)
++
++type sbixStrike struct {
++	Ppem    uint16
++	data    []byte
++	offsets []byte // Big-endian offsets, including the end of the last glyph.
++}
++
++func loadSbix(ld *ot.Loader, glyphs int) (sbix, error) {
++	data, err := ld.TableSnapshot(ot.MustNewTag("sbix"), maxColorBitmapTable)
++	if err != nil {
++		return nil, err
++	}
++	return parseSbixStrikes(data, glyphs)
++}
++
++func parseSbixStrikes(data []byte, glyphs int) (sbix, error) {
++	if len(data) < 8 {
++		return nil, errBitmapBounds
++	}
++	count := binary.BigEndian.Uint32(data[4:])
++	if count > maxSbixStrikes || count > uint32((len(data)-8)/4) {
++		return nil, errBitmapBounds
++	}
++	dirSize := uint32(8 + 4*count)
++	indexSize := uint32(4 + 4*(glyphs+1))
++	strikes := make(sbix, count)
++	for i := range strikes {
++		start := binary.BigEndian.Uint32(data[8+4*i:])
++		end := uint32(len(data))
++		if i+1 < len(strikes) {
++			end = binary.BigEndian.Uint32(data[12+4*i:])
++		}
++		if start < dirSize || end > uint32(len(data)) || uint64(start)+uint64(indexSize) > uint64(end) {
++			return nil, errBitmapBounds
++		}
++		strike := data[start:end:end]
++		offsets := strike[4:indexSize]
++		prev := indexSize
++		for j := 0; j < len(offsets); j += 4 {
++			next := binary.BigEndian.Uint32(offsets[j:])
++			if next < prev || next > uint32(len(strike)) {
++				return nil, errBitmapBounds
++			}
++			prev = next
++		}
++		strikes[i] = sbixStrike{Ppem: binary.BigEndian.Uint16(strike), data: strike, offsets: offsets}
++	}
++	return strikes, nil
++}
++
++func (s *sbixStrike) glyph(gid gID) (tables.BitmapGlyphData, error) {
++	// Keep the same depth limit used for duplicate glyphs in the font.
++	const maxDupeLinks = 9
++	var visited [maxDupeLinks + 1]gID
++	for depth := range visited {
++		i := 4 * int(gid)
++		if i+8 > len(s.offsets) {
++			return tables.BitmapGlyphData{}, errMissingBitmap
++		}
++		start := binary.BigEndian.Uint32(s.offsets[i:])
++		end := binary.BigEndian.Uint32(s.offsets[i+4:])
++		if start == end {
++			return tables.BitmapGlyphData{}, errMissingBitmap
++		}
++		if size := end - start; size < 8 || size > maxBitmapRecord {
++			return tables.BitmapGlyphData{}, errBitmapBounds
++		}
++		record, _, err := tables.ParseBitmapGlyphData(s.data[start:end:end])
++		if err != nil {
++			return tables.BitmapGlyphData{}, err
++		}
++		switch record.GraphicType {
++		case 0:
++			return tables.BitmapGlyphData{}, errMissingBitmap
++		case dupe:
++			if len(record.Data) < 2 {
++				return tables.BitmapGlyphData{}, errBitmapBounds
++			}
++			visited[depth] = gid
++			gid = binary.BigEndian.Uint16(record.Data)
++			if slices.Contains(visited[:depth+1], gid) {
++				return tables.BitmapGlyphData{}, errors.New("cyclic sbix duplicate glyph")
++			}
++		default:
++			return record, nil
++		}
++	}
++	return tables.BitmapGlyphData{}, errors.New("sbix duplicate glyph chain exceeds limit")
++}
++
++func loadColorBitmap(ld *ot.Loader, tagLoc, tagData ot.Tag) (bitmap, error) {
++	loc, err := ld.TableSnapshot(tagLoc, maxColorLocationTable)
++	if err != nil {
++		return nil, err
++	}
++	data, err := ld.TableSnapshot(tagData, maxColorBitmapTable)
++	if err != nil {
++		return nil, err
++	}
++	return parseColorBitmap(loc, data)
++}
++
++func parseColorBitmap(loc, data []byte) (bitmap, error) {
++	if len(loc) < 8 || binary.BigEndian.Uint32(loc[4:]) > uint32((len(loc)-8)/48) {
++		return nil, errBitmapBounds
++	}
++	index, _, err := tables.ParseCBLC(loc)
++	if err != nil {
++		return nil, err
++	}
++	return buildBitmap(index, data, newColorBitmapSubtable)
++}
++
++type colorBitmapIndex struct {
++	data   []byte
++	header tables.IndexSubHeader
++}
++
++func newColorBitmapSubtable(header tables.BitmapSubtable, data []byte) (bitmapSubtable, error) {
++	if uint64(header.ImageDataOffset) > uint64(len(data)) {
++		return bitmapSubtable{}, errBitmapBounds
++	}
++	return bitmapSubtable{
++		first:       header.FirstGlyph,
++		last:        header.LastGlyph,
++		imageFormat: header.ImageFormat,
++		index:       colorBitmapIndex{data: data[header.ImageDataOffset:], header: header.IndexSubHeader},
++	}, nil
++}
++
++func (idx colorBitmapIndex) imageFor(gid, first, last gID) *bitmapImage {
++	if gid < first || gid > last {
++		return nil
++	}
++	i := int(gid - first)
++	var start, end uint64
++	switch index := idx.header.IndexData.(type) {
++	case tables.IndexData1:
++		start, end = uint64(index.SbitOffsets[i]), uint64(index.SbitOffsets[i+1])
++	case tables.IndexData3:
++		start, end = uint64(index.SbitOffsets[i]), uint64(index.SbitOffsets[i+1])
++	case tables.IndexData4:
++		for j, pair := range index.GlyphArray[:len(index.GlyphArray)-1] {
++			if pair.GlyphID == gid {
++				return idx.variableImage(uint64(pair.SbitOffset), uint64(index.GlyphArray[j+1].SbitOffset))
++			}
++		}
++		return nil
++	case tables.IndexData2:
++		return idx.fixedImage(i, index.ImageSize, index.BigMetrics.SmallGlyphMetrics)
++	case tables.IndexData5:
++		j, ok := slices.BinarySearch(index.GlyphIdArray, gid)
++		if !ok {
++			return nil
++		}
++		return idx.fixedImage(j, index.ImageSize, index.BigMetrics.SmallGlyphMetrics)
++	default:
++		return nil
++	}
++	return idx.variableImage(start, end)
++}
++
++func (idx colorBitmapIndex) record(start, end uint64) []byte {
++	if start >= end || end > uint64(len(idx.data)) || end-start > maxBitmapRecord {
++		return nil
++	}
++	return idx.data[start:end:end]
++}
++
++func (idx colorBitmapIndex) variableImage(start, end uint64) *bitmapImage {
++	raw := idx.record(start, end)
++	if raw == nil {
++		return nil
++	}
++	// Check length fields before the parser converts them to int.
++	switch idx.header.ImageFormat {
++	case 17:
++		if !bitmapPayloadFits(raw, 9) {
++			return nil
++		}
++	case 18:
++		if !bitmapPayloadFits(raw, 12) {
++			return nil
++		}
++	}
++	image, err := parseBitmapDataMetrics(raw, 0, tables.Offset32(len(raw)), idx.header.ImageFormat)
++	if err != nil {
++		return nil
++	}
++	return &image
++}
++
++func (idx colorBitmapIndex) fixedImage(i int, size uint32, metrics tables.SmallGlyphMetrics) *bitmapImage {
++	start := uint64(i) * uint64(size)
++	raw := idx.record(start, start+uint64(size))
++	if raw == nil || (idx.header.ImageFormat == 19 && !bitmapPayloadFits(raw, 4)) {
++		return nil
++	}
++	image, err := parseBitmapDataStandalone(raw, 0, uint32(len(raw)), idx.header.ImageFormat)
++	if err != nil {
++		return nil
++	}
++	return &bitmapImage{image: image, metrics: metrics}
++}
++
++func bitmapPayloadFits(record []byte, headerSize int) bool {
++	return len(record) >= headerSize &&
++		binary.BigEndian.Uint32(record[headerSize-4:]) <= uint32(len(record)-headerSize)
++}

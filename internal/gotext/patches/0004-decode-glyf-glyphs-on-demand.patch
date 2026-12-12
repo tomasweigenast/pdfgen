@@ -1,0 +1,803 @@
+diff --git a/font/font.go b/font/font.go
+--- a/font/font.go
++++ b/font/font.go
+@@ -152,7 +152,7 @@ type Font struct {
+ 	post post         // optional
+ 	svg  svg          // optional
+ 
+-	glyf   tables.Glyf
++	glyf   glyfTable
+ 	hmtx   tables.Hmtx
+ 	vmtx   tables.Vmtx
+ 	bitmap bitmap
+@@ -263,7 +263,7 @@ func NewFont(ld *ot.Loader) (*Font, error) {
+ 	// NewFont drops an invalid glyf instead of failing. Only cmap, head and maxp
+ 	// are required, and the font stays usable for cmap and metrics queries.
+ 	if err == nil {
+-		out.glyf, _ = tables.ParseGlyf(raw, loca)
++		out.glyf, _ = newGlyfTable(raw, loca)
+ 	}
+ 
+ 	out.bitmap = selectBitmapTable(ld)
+diff --git a/font/font_test.go b/font/font_test.go
+--- a/font/font_test.go
++++ b/font/font_test.go
+@@ -242,7 +242,7 @@ func TestNewFontIgnoresInvalidOptionalGlyf(t *testing.T) {
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+-	if font.glyf != nil {
++	if font.glyf.present() {
+ 		t.Fatal("invalid optional glyf table was retained")
+ 	}
+ }
+diff --git a/font/glyf.go b/font/glyf.go
+new file mode 100644
+--- /dev/null
++++ b/font/glyf.go
+@@ -0,0 +1,234 @@
++// SPDX-License-Identifier: Unlicense OR BSD-3-Clause
++
++package font
++
++import (
++	"encoding/binary"
++	"errors"
++	"fmt"
++	"sync"
++	"sync/atomic"
++
++	"github.com/tomasweigenast/pdfgen/internal/gotext/font/opentype/tables"
++)
++
++// glyfTable gives access to the glyphs of a 'glyf' table.
++//
++// Decoding every glyph when a font is loaded costs time and memory
++// proportional to the size of the font (tens of megabytes for CJK fonts),
++// even when only a few glyphs are ever drawn. glyfTable instead checks the
++// whole table when it is loaded, without allocating, and decodes a glyph the
++// first time it is used. The decoded glyph is kept, so each glyph is decoded
++// once (or a few times under concurrent first use).
++//
++// The check accepts exactly the tables [tables.ParseGlyf] accepts, so a font
++// with a malformed glyph still loads without any 'glyf' outline.
++type glyfTable struct {
++	data []byte
++	loca []uint32 // one offset per glyph, plus the end of the last glyph; nil without a valid table
++
++	// cache is shared by all the Faces of a Font, which may be used
++	// concurrently, hence the atomic access.
++	cache *glyfCache
++}
++
++type glyfCache struct {
++	once   sync.Once
++	glyphs []atomic.Pointer[tables.Glyph]
++}
++
++// newGlyfTable checks the loca offsets and every glyph of the glyf data, and
++// returns an error if and only if [tables.ParseGlyf] does.
++func newGlyfTable(data []byte, loca []uint32) (glyfTable, error) {
++	if len(loca) == 0 {
++		return glyfTable{}, errors.New("invalid loca offsets: missing end offset")
++	}
++	for i := 0; i+1 < len(loca); i++ {
++		start, end := loca[i], loca[i+1]
++		if start > end || uint64(end) > uint64(len(data)) {
++			return glyfTable{}, fmt.Errorf("invalid loca offsets for glyph %d: [%d, %d] (glyf length %d)", i, start, end, len(data))
++		}
++		if start == end {
++			continue
++		}
++		if _, err := checkGlyph(data[start:end]); err != nil {
++			return glyfTable{}, fmt.Errorf("invalid glyph %d: %s", i, err)
++		}
++	}
++	return glyfTable{data: data, loca: loca, cache: new(glyfCache)}, nil
++}
++
++// present reports whether the font has a valid 'glyf' table, possibly
++// without glyphs.
++func (g glyfTable) present() bool { return g.loca != nil }
++
++// len returns the number of glyphs, or 0 without a valid 'glyf' table.
++func (g glyfTable) len() int {
++	if len(g.loca) == 0 {
++		return 0
++	}
++	return len(g.loca) - 1
++}
++
++// glyph returns the decoded glyph gid, which must be less than g.len().
++// A glyph without outline is returned empty.
++func (g glyfTable) glyph(gid tables.GlyphID) tables.Glyph {
++	c := g.cache
++	c.once.Do(func() { c.glyphs = make([]atomic.Pointer[tables.Glyph], g.len()) })
++	if cached := c.glyphs[gid].Load(); cached != nil {
++		return *cached
++	}
++	var out tables.Glyph
++	if start, end := g.loca[gid], g.loca[gid+1]; start != end {
++		// newGlyfTable has checked the glyph, so this does not fail.
++		out, _, _ = tables.ParseGlyph(g.data[start:end])
++	}
++	c.glyphs[gid].Store(&out)
++	return out
++}
++
++// pointCount returns pointNumbersCount(g.glyph(gid)) without decoding the
++// glyph: the number of points of a simple glyph, or of components of a
++// composite one. gid must be less than g.len().
++func (g glyfTable) pointCount(gid tables.GlyphID) int {
++	start, end := g.loca[gid], g.loca[gid+1]
++	if start == end {
++		return 0
++	}
++	n, _ := checkGlyph(g.data[start:end])
++	return n
++}
++
++// checkGlyph returns the error [tables.ParseGlyph] would return for src, and
++// otherwise the number of points of the glyph (simple) or of its components
++// (composite), as pointNumbersCount, without allocating.
++func checkGlyph(src []byte) (int, error) {
++	if len(src) < 10 {
++		return 0, fmt.Errorf("EOF: expected length: 10, got %d", len(src))
++	}
++	contours := int16(binary.BigEndian.Uint16(src))
++	if contours < 0 {
++		return checkCompositeGlyph(src[10:])
++	}
++	return checkSimpleGlyph(src[10:], int(contours))
++}
++
++// see [tables.ParseSimpleGlyph]
++func checkSimpleGlyph(src []byte, contours int) (int, error) {
++	n := 2 * contours
++	if len(src) < n+2 {
++		return 0, fmt.Errorf("EOF: expected length: %d, got %d", n+2, len(src))
++	}
++	n += 2 + int(binary.BigEndian.Uint16(src[n:]))
++	if len(src) < n {
++		return 0, fmt.Errorf("EOF: expected length: %d, got %d", n, len(src))
++	}
++	if contours == 0 {
++		return 0, nil
++	}
++	prev := binary.BigEndian.Uint16(src)
++	for i := 1; i < contours; i++ {
++		end := binary.BigEndian.Uint16(src[2*i:])
++		if end <= prev {
++			return 0, errors.New("invalid simple glyph: endPtsOfContours is not increasing")
++		}
++		prev = end
++	}
++	numPoints := int(prev) + 1
++
++	// same walk as SimpleGlyph.parsePoints
++	const (
++		repeatFlag                    = 0x08
++		xShortVector                  = 0x02
++		xIsSameOrPositiveXShortVector = 0x10
++		yShortVector                  = 0x04
++		yIsSameOrPositiveYShortVector = 0x20
++	)
++	src = src[n:]
++	var coordinatesLength, cursor int
++	for i := 0; i < numPoints; i++ {
++		if len(src) <= cursor {
++			return 0, errors.New("invalid simple glyph data flags (EOF)")
++		}
++		flag := src[cursor]
++		cursor++
++
++		local := 0
++		if flag&xShortVector != 0 {
++			local = 1
++		} else if flag&xIsSameOrPositiveXShortVector == 0 {
++			local = 2
++		}
++		if flag&yShortVector != 0 {
++			local++
++		} else if flag&yIsSameOrPositiveYShortVector == 0 {
++			local += 2
++		}
++
++		if flag&repeatFlag != 0 {
++			if len(src) <= cursor {
++				return 0, errors.New("invalid simple glyph data flags (EOF)")
++			}
++			repeatCount := int(src[cursor])
++			cursor++
++			if i+repeatCount+1 > numPoints {
++				repeatCount = numPoints - i - 1
++			}
++			i += repeatCount
++			local += repeatCount * local
++		}
++		coordinatesLength += local
++	}
++	if L := len(src) - cursor; L < coordinatesLength {
++		return 0, fmt.Errorf("EOF: expected length: %d, got %d", coordinatesLength, L)
++	}
++	return numPoints, nil
++}
++
++// see [tables.CompositeGlyph] parsing
++func checkCompositeGlyph(src []byte) (int, error) {
++	const (
++		arg1And2AreWords   = 1 << 0
++		weHaveAScale       = 1 << 3
++		moreComponents     = 1 << 5
++		weHaveAnXAndYScale = 1 << 6
++		weHaveATwoByTwo    = 1 << 7
++		weHaveInstructions = 1 << 8
++	)
++	var (
++		flags      uint16
++		components int
++	)
++	for do := true; do; do = flags&moreComponents != 0 {
++		if L := len(src); L < 4 {
++			return 0, fmt.Errorf("EOF: expected length: %d, got %d", 4, L)
++		}
++		flags = binary.BigEndian.Uint16(src)
++		size := 6
++		if flags&arg1And2AreWords != 0 {
++			size = 8
++		}
++		switch {
++		case flags&weHaveAScale != 0:
++			size += 2
++		case flags&weHaveAnXAndYScale != 0:
++			size += 4
++		case flags&weHaveATwoByTwo != 0:
++			size += 8
++		}
++		if L := len(src); L < size {
++			return 0, fmt.Errorf("EOF: expected length: %d, got %d", size, L)
++		}
++		src = src[size:]
++		components++
++	}
++	if flags&weHaveInstructions != 0 {
++		if L := len(src); L < 2 {
++			return 0, fmt.Errorf("EOF: expected length: 2, got %d", L)
++		}
++		if L, E := len(src), 2+int(binary.BigEndian.Uint16(src)); L < E {
++			return 0, fmt.Errorf("EOF: expected length: %d, got %d", E, L)
++		}
++	}
++	return components, nil
++}
+diff --git a/font/glyf_test.go b/font/glyf_test.go
+new file mode 100644
+--- /dev/null
++++ b/font/glyf_test.go
+@@ -0,0 +1,369 @@
++// SPDX-License-Identifier: Unlicense OR BSD-3-Clause
++
++package font
++
++import (
++	"bytes"
++	"encoding/binary"
++	"math/rand"
++	"reflect"
++	"sync"
++	"sync/atomic"
++	"testing"
++
++	hd "github.com/go-text/typesetting-utils/harfbuzz"
++	td "github.com/go-text/typesetting-utils/opentype"
++	ot "github.com/tomasweigenast/pdfgen/internal/gotext/font/opentype"
++	"github.com/tomasweigenast/pdfgen/internal/gotext/font/opentype/tables"
++	tu "github.com/tomasweigenast/pdfgen/internal/gotext/testutils"
++)
++
++// glyfFixtures holds simple, composite, variable (gvar) and CJK TrueType
++// fonts.
++var glyfFixtures = []string{
++	"common/DejaVuSans.ttf",        // simple and composite
++	"common/Roboto-BoldItalic.ttf", // simple and composite
++	"common/Commissioner-VF.ttf",   // variable
++	"common/Selawik-VF.ttf",        // variable
++	"common/mplus-1p-regular.ttf",  // CJK
++	"common/NotoSansArabic-v2.ttf", // marks
++	"common/LiberationMono-Italic.ttf",
++}
++
++func readGlyfAndLoca(t testing.TB, ld *ot.Loader) ([]byte, []uint32) {
++	t.Helper()
++	head, _, err := LoadHeadTable(ld, nil)
++	tu.AssertNoErr(t, err)
++	raw, _ := ld.RawTable(ot.MustNewTag("maxp"))
++	maxp, _, err := tables.ParseMaxp(raw)
++	tu.AssertNoErr(t, err)
++	glyfRaw, _ := ld.RawTable(ot.MustNewTag("glyf"))
++	locaRaw, _ := ld.RawTable(ot.MustNewTag("loca"))
++	loca, err := tables.ParseLoca(locaRaw, int(maxp.NumGlyphs), head.IndexToLocFormat == 1)
++	tu.AssertNoErr(t, err)
++	return glyfRaw, loca
++}
++
++func TestGlyfTableMatchesParseGlyf(t *testing.T) {
++	for _, filename := range glyfFixtures {
++		glyfRaw, loca := readGlyfAndLoca(t, readFontFile(t, filename))
++
++		eager, err := tables.ParseGlyf(glyfRaw, loca)
++		tu.AssertNoErr(t, err)
++		lazy, err := newGlyfTable(glyfRaw, loca)
++		tu.AssertNoErr(t, err)
++
++		tu.AssertC(t, lazy.present() && lazy.len() == len(eager), filename)
++		composites := 0
++		for gid, want := range eager {
++			if _, ok := want.Data.(tables.CompositeGlyph); ok {
++				composites++
++			}
++			tu.AssertC(t, lazy.pointCount(tables.GlyphID(gid)) == pointNumbersCount(want), filename)
++			// once decoded, then from the cache
++			for range [2]int{} {
++				got := lazy.glyph(tables.GlyphID(gid))
++				tu.AssertC(t, reflect.DeepEqual(got, want), filename)
++			}
++		}
++		if filename == "common/DejaVuSans.ttf" {
++			tu.Assert(t, composites > 0)
++		}
++	}
++}
++
++// Outlines, extents and vertical origins, with and without variations, are
++// those of a font whose glyphs are all decoded up front.
++func TestGlyfOutlinesMatchEagerGlyphs(t *testing.T) {
++	// The variable CJK font has vmtx and gvar, so its vertical origins come
++	// from varied phantom points.
++	const variableCJK = "harfbuzz_reference/in-house/fonts/NotoSansCJK-VF.abc.ttf"
++	var vertical, variableVertical bool
++	for _, filename := range append(glyfFixtures[:len(glyfFixtures):len(glyfFixtures)], variableCJK) {
++		var ld *ot.Loader
++		if filename == variableCJK {
++			file, err := hd.Files.ReadFile(filename)
++			tu.AssertNoErr(t, err)
++			ld, err = ot.NewLoader(bytes.NewReader(file))
++			tu.AssertNoErr(t, err)
++		} else {
++			ld = readFontFile(t, filename)
++		}
++		lazy, err := NewFont(ld)
++		tu.AssertNoErr(t, err)
++		glyfRaw, loca := readGlyfAndLoca(t, ld)
++		eager, err := tables.ParseGlyf(glyfRaw, loca)
++		tu.AssertNoErr(t, err)
++
++		coordsSets := [][]VarCoord{nil}
++		if len(lazy.fvar) != 0 {
++			tu.AssertC(t, len(lazy.gvar.variations) != 0, filename)
++			mid := make([]VarCoord, len(lazy.fvar))
++			high := make([]VarCoord, len(lazy.fvar))
++			for i := range mid {
++				mid[i], high[i] = 1<<13, 1<<14
++			}
++			coordsSets = append(coordsSets, mid, high)
++		}
++		for _, coords := range coordsSets {
++			face := NewFace(lazy)
++			face.SetCoords(coords)
++			ref := eagerFace(face, eager)
++			for gid := range eager {
++				got, err := face.glyphDataFromGlyf(gID(gid))
++				tu.AssertNoErr(t, err)
++				want, err := ref.glyphDataFromGlyf(gID(gid))
++				tu.AssertNoErr(t, err)
++				tu.AssertC(t, reflect.DeepEqual(got, want), filename)
++
++				gotExt, ok := face.GlyphExtents(GID(gid))
++				tu.Assert(t, ok)
++				wantExt, ok := ref.getExtentsFromGlyf(gID(gid))
++				tu.Assert(t, ok)
++				tu.AssertC(t, gotExt == wantExt, filename)
++
++				gotX, gotY := face.GlyphVOrigin(GID(gid))
++				wantX, wantY := ref.GlyphVOrigin(GID(gid))
++				tu.AssertC(t, gotX == wantX && gotY == wantY, filename)
++			}
++		}
++		if !lazy.vmtx.IsEmpty() {
++			vertical = true
++			variableVertical = variableVertical || len(lazy.gvar.variations) != 0
++		}
++	}
++	tu.Assert(t, vertical && variableVertical)
++}
++
++// eagerFace copies face, with a glyf table whose cache already holds every
++// glyph of eager.
++func eagerFace(face *Face, eager tables.Glyf) *Face {
++	font := *face.Font
++	font.glyf.cache = new(glyfCache)
++	font.glyf.cache.once.Do(func() {
++		font.glyf.cache.glyphs = make([]atomic.Pointer[tables.Glyph], len(eager))
++	})
++	for i := range eager {
++		g := eager[i]
++		font.glyf.cache.glyphs[i].Store(&g)
++	}
++	ref := NewFace(&font)
++	ref.SetCoords(face.Coords())
++	return ref
++}
++
++func TestGlyfOutOfRange(t *testing.T) {
++	font := loadFont(t, "common/DejaVuSans.ttf")
++	face := NewFace(font)
++	n := GID(font.glyf.len())
++
++	_, ok := face.GlyphDataOutline(n)
++	tu.Assert(t, !ok)
++	_, ok = face.GlyphDataOutline(0xFFFF)
++	tu.Assert(t, !ok)
++	_, err := face.glyphDataFromGlyf(gID(n))
++	tu.Assert(t, err != nil)
++	_, ok = face.getExtentsFromGlyf(gID(n))
++	tu.Assert(t, !ok)
++	_, ok = face.GlyphDataOutline(n - 1)
++	tu.Assert(t, ok)
++}
++
++// A malformed glyph still drops the whole table when the font is loaded, as
++// when every glyph was decoded at load time.
++func TestNewGlyfTableRejectsAsParseGlyf(t *testing.T) {
++	glyfRaw, loca := readGlyfAndLoca(t, readFontFile(t, "common/DejaVuSans.ttf"))
++	var accepted, rejected int
++	check := func(data []byte, loca []uint32) {
++		t.Helper()
++		_, wantErr := tables.ParseGlyf(data, loca)
++		got, gotErr := newGlyfTable(data, loca)
++		tu.Assert(t, (wantErr == nil) == (gotErr == nil))
++		tu.Assert(t, got.present() == (gotErr == nil))
++		if gotErr == nil {
++			accepted++
++		} else {
++			rejected++
++		}
++	}
++
++	// truncated tables
++	for _, size := range []int{0, 1, 9, 10, len(glyfRaw) / 2, len(glyfRaw) - 1, len(glyfRaw)} {
++		check(glyfRaw[:size], loca)
++	}
++
++	// corrupted and truncated glyphs
++	rng := rand.New(rand.NewSource(1))
++	for i := 0; i < 600; i++ {
++		data := bytes.Clone(glyfRaw)
++		locaCopy := append([]uint32(nil), loca...)
++		gid := rng.Intn(len(loca) - 1)
++		start, end := locaCopy[gid], locaCopy[gid+1]
++		if start == end {
++			continue
++		}
++		switch i % 3 {
++		case 0: // random bytes
++			for j := 0; j < 1+rng.Intn(4); j++ {
++				data[int(start)+rng.Intn(int(end-start))] = byte(rng.Intn(256))
++			}
++		case 1: // truncated glyph: move the next glyphs closer
++			cut := uint32(rng.Intn(int(end - start)))
++			for j := gid + 1; j < len(locaCopy); j++ {
++				locaCopy[j] -= cut
++			}
++			data = append(data[:end-cut], data[end:]...)
++		case 2: // header fields: contours, instruction length, first flag
++			field := []int{0, 10, 12, 14}[rng.Intn(4)]
++			if int(start)+field+2 <= int(end) {
++				binary.BigEndian.PutUint16(data[int(start)+field:], uint16(rng.Intn(1<<16)))
++			}
++		}
++		check(data, locaCopy)
++	}
++
++	tu.Assert(t, accepted > 100 && rejected > 100)
++
++	_, err := newGlyfTable(nil, nil)
++	tu.Assert(t, err != nil)
++	_, err = newGlyfTable([]byte{0, 0, 0, 0}, []uint32{100, 50})
++	tu.Assert(t, err != nil)
++	_, err = newGlyfTable([]byte{0, 0, 0, 0}, []uint32{0, 500})
++	tu.Assert(t, err != nil)
++}
++
++func TestCheckGlyphMatchesParseGlyph(t *testing.T) {
++	for _, src := range [][]byte{
++		{},
++		{0, 1, 0, 0, 0, 0, 0, 0, 0},
++		// one contour, one point, no instruction: short x and y
++		{0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x37, 1, 1},
++		// coordinates missing
++		{0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x37, 1},
++		// flags missing
++		{0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0x31},
++		// repeated flag, then its count is missing
++		{0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0x39},
++		// repeat count past the last point
++		{0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0x39, 9},
++		// endPtsOfContours not increasing
++		{0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 2, 0, 0, 0x31, 0x31, 0x31},
++		// instructions longer than the glyph
++		{0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9, 0x31},
++		// zero contours, with and without instruction length
++		{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++		{0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++		// composite: one part with byte args
++		{0xff, 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 0, 0},
++		// composite: word args truncated
++		{0xff, 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 5, 0, 0},
++		// composite: two parts, a scale and a 2x2
++		{0xff, 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x28, 0, 5, 0, 0, 0x40, 0, 0, 0x80, 0, 6, 0, 0, 0x40, 0, 0, 0, 0, 0, 0x40, 0},
++		// composite: instructions truncated
++		{0xff, 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 5, 0, 0, 0, 4, 1},
++		{0xff, 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 5, 0, 0, 0, 1, 1},
++	} {
++		want, _, wantErr := tables.ParseGlyph(src)
++		got, gotErr := checkGlyph(src)
++		tu.Assert(t, (wantErr == nil) == (gotErr == nil))
++		if wantErr == nil {
++			tu.Assert(t, got == pointNumbersCount(want))
++		}
++	}
++}
++
++func FuzzCheckGlyph(f *testing.F) {
++	glyfRaw, loca := readGlyfAndLoca(f, readFontFile(f, "common/DejaVuSans.ttf"))
++	for gid := 0; gid+1 < len(loca) && gid < 64; gid++ {
++		f.Add(glyfRaw[loca[gid]:loca[gid+1]])
++	}
++	f.Fuzz(func(t *testing.T, src []byte) {
++		want, _, wantErr := tables.ParseGlyph(src)
++		got, gotErr := checkGlyph(src)
++		if (wantErr == nil) != (gotErr == nil) {
++			t.Fatalf("ParseGlyph error %v, checkGlyph error %v", wantErr, gotErr)
++		}
++		if wantErr == nil && got != pointNumbersCount(want) {
++			t.Fatalf("expected %d points, got %d", pointNumbersCount(want), got)
++		}
++	})
++}
++
++// A truncated 'glyf' table is dropped when the font is loaded; the font keeps
++// loading for cmap and metrics.
++func TestNewFontDropsTruncatedGlyf(t *testing.T) {
++	data, err := td.Files.ReadFile("common/DejaVuSans.ttf")
++	tu.AssertNoErr(t, err)
++	data = bytes.Clone(data)
++	found := false
++	for i := 0; i < int(binary.BigEndian.Uint16(data[4:])); i++ {
++		entry := data[12+16*i:]
++		if string(entry[:4]) == "glyf" {
++			binary.BigEndian.PutUint32(entry[12:], binary.BigEndian.Uint32(entry[12:])/2)
++			found = true
++			break
++		}
++	}
++	tu.Assert(t, found)
++	ld, err := ot.NewLoader(bytes.NewReader(data))
++	tu.AssertNoErr(t, err)
++	font, err := NewFont(ld)
++	tu.AssertNoErr(t, err)
++	tu.Assert(t, !font.glyf.present() && font.glyf.len() == 0)
++
++	face := NewFace(font)
++	gid, ok := face.NominalGlyph('A')
++	tu.Assert(t, ok)
++	_, ok = face.GlyphDataOutline(gid)
++	tu.Assert(t, !ok)
++	_, ok = face.GlyphExtents(gid)
++	tu.Assert(t, !ok)
++}
++
++// Faces of a shared Font decode glyphs concurrently; run with -race.
++func TestGlyfConcurrentAccess(t *testing.T) {
++	for _, filename := range []string{"common/DejaVuSans.ttf", "common/Commissioner-VF.ttf"} {
++		ref := NewFace(loadFont(t, filename))
++		n := ref.glyf.len()
++		want := make([]GlyphOutline, n)
++		for gid := range want {
++			want[gid], _ = ref.GlyphDataOutline(GID(gid))
++		}
++
++		shared := loadFont(t, filename)
++		var wg sync.WaitGroup
++		for w := 0; w < 8; w++ {
++			wg.Add(1)
++			go func(w int) {
++				defer wg.Done()
++				face := NewFace(shared)
++				for i := 0; i < n; i++ {
++					gid := (i*7 + w*13) % n
++					got, _ := face.GlyphDataOutline(GID(gid))
++					if !reflect.DeepEqual(got, want[gid]) {
++						t.Errorf("%s: glyph %d differs", filename, gid)
++						return
++					}
++					face.GlyphExtents(GID(gid))
++				}
++			}(w)
++		}
++		wg.Wait()
++	}
++}
++
++func BenchmarkGlyfLoad(b *testing.B) {
++	for _, filename := range []string{"common/DejaVuSans.ttf", "common/mplus-1p-regular.ttf"} {
++		data, err := td.Files.ReadFile(filename)
++		tu.AssertNoErr(b, err)
++		b.Run(filename, func(b *testing.B) {
++			b.ReportAllocs()
++			for i := 0; i < b.N; i++ {
++				ld, _ := ot.NewLoader(bytes.NewReader(data))
++				if _, err := NewFont(ld); err != nil {
++					b.Fatal(err)
++				}
++			}
++		})
++	}
++}
+diff --git a/font/glyphs.go b/font/glyphs.go
+--- a/font/glyphs.go
++++ b/font/glyphs.go
+@@ -61,7 +61,7 @@ const maxCompositeNesting = 20 // protect against malicious fonts
+ func (f *Face) getPointsForGlyphRec(gid tables.GlyphID, currentDepth int, currentGlyphs glyphSet, allPoints *[]contourPoint /* OUT */) {
+ 	// adapted from harfbuzz/src/OT/glyf/Glyph.hh
+ 
+-	if currentDepth > maxCompositeNesting || int(gid) >= len(f.glyf) {
++	if currentDepth > maxCompositeNesting || int(gid) >= f.glyf.len() {
+ 		// The glyph is missing or too deeply nested; still contribute the
+ 		// phantom points so the invariant documented above holds and callers
+ 		// never see a slice shorter than phantomCount.
+@@ -69,7 +69,7 @@ func (f *Face) getPointsForGlyphRec(gid tables.GlyphID, currentDepth int, curren
+ 		return
+ 	}
+ 
+-	g := f.glyf[gid]
++	g := f.glyf.glyph(gid)
+ 
+ 	var points []contourPoint
+ 	if data, ok := g.Data.(tables.SimpleGlyph); ok {
+@@ -210,7 +210,7 @@ func extentsFromPoints(allPoints []contourPoint) (ext GlyphExtents) {
+ // walk through the contour points of the given glyph to compute its extends and its phantom points
+ // As an optimization, if `computeExtents` is false, the extents computation is skipped (a zero value is returned).
+ func (f *Face) getGlyfPoints(gid tables.GlyphID, computeExtents bool) (ext GlyphExtents, ph [phantomCount]contourPoint) {
+-	if int(gid) >= len(f.glyf) {
++	if int(gid) >= f.glyf.len() {
+ 		return
+ 	}
+ 	allPoints := f.getPointsForGlyph(gid)
+diff --git a/font/metrics.go b/font/metrics.go
+--- a/font/metrics.go
++++ b/font/metrics.go
+@@ -300,7 +300,7 @@ func (f *Face) GlyphVOrigin(glyph GID) (x, y float32) {
+ 
+ 	// If and only if `vmtx` is present and it's a `glyf` font,
+ 	// we use the top phantom point, deduced from vmtx,glyf[,gvar].
+-	if !f.vmtx.IsEmpty() && f.glyf != nil {
++	if !f.vmtx.IsEmpty() && f.glyf.present() {
+ 		y = f.getVOriginWithVar(gID(glyph))
+ 		return x, y
+ 	}
+@@ -326,14 +326,14 @@ func (f *Face) getVOriginWithVar(gid gID) float32 {
+ }
+ 
+ func (f *Face) getExtentsFromGlyf(glyph gID) (GlyphExtents, bool) {
+-	if int(glyph) >= len(f.glyf) {
++	if int(glyph) >= f.glyf.len() {
+ 		return GlyphExtents{}, false
+ 	}
+ 	if f.isVar() { // we have to compute the outline points and apply variations
+ 		extents, _ := f.getGlyfPoints(glyph, true)
+ 		return extents, true
+ 	}
+-	return getGlyphExtents(f.glyf[glyph], f.hmtx, glyph), true
++	return getGlyphExtents(f.glyf.glyph(glyph), f.hmtx, glyph), true
+ }
+ 
+ func (f *Font) getExtentsFromBitmap(glyph gID, xPpem, yPpem uint16) (GlyphExtents, bool) {
+diff --git a/font/renderer.go b/font/renderer.go
+--- a/font/renderer.go
++++ b/font/renderer.go
+@@ -332,7 +332,7 @@ func (e errGlyphOutOfRange) Error() string {
+ 
+ // apply variation when needed
+ func (f *Face) glyphDataFromGlyf(glyph gID) (GlyphOutline, error) {
+-	if int(glyph) >= len(f.glyf) {
++	if int(glyph) >= f.glyf.len() {
+ 		return GlyphOutline{}, errGlyphOutOfRange(glyph)
+ 	}
+ 	points := f.getPointsForGlyph(glyph)
+diff --git a/font/renderer_test.go b/font/renderer_test.go
+--- a/font/renderer_test.go
++++ b/font/renderer_test.go
+@@ -211,7 +211,7 @@ func TestGlyfSegments1(t *testing.T) {
+ 		transform_(22381, 8192, 5996, 14188, 237, 258, lineTo(205, 0)),
+ 	}}
+ 
+-	tu.Assert(t, len(f.glyf) == len(expecteds))
++	tu.Assert(t, f.glyf.len() == len(expecteds))
+ 
+ 	face := NewFace(f)
+ 	for i, expected := range expecteds {
+@@ -653,12 +653,11 @@ func TestColorGlyphs(t *testing.T) {
+ // appended for a well-formed glyph. The glyph data accessors must treat this
+ // as an empty glyph rather than panicking with a negative slice bound.
+ func TestGlyphDataMalformedComposite(t *testing.T) {
+-	f := &Font{
+-		glyf: tables.Glyf{
+-			// glyph 0: composite referencing the out-of-range component 5
+-			{Data: tables.CompositeGlyph{Glyphs: []tables.CompositeGlyphPart{{GlyphIndex: 5}}}},
+-		},
+-	}
++	// glyph 0: composite referencing the out-of-range component 5
++	composite := []byte{0xff, 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 0, 0}
++	glyf, err := newGlyfTable(composite, []uint32{0, uint32(len(composite))})
++	tu.AssertNoErr(t, err)
++	f := &Font{glyf: glyf}
+ 	face := NewFace(f)
+ 
+ 	// must not panic, and yields an empty outline
+diff --git a/font/variations.go b/font/variations.go
+--- a/font/variations.go
++++ b/font/variations.go
+@@ -62,8 +62,8 @@ func checkTupleAxisCount(t tables.Tuple, axisCount int) error {
+ 	return nil
+ }
+ 
+-func newGvar(table tables.Gvar, glyf tables.Glyf, axisCount int) (gvar, error) {
+-	if len(table.GlyphVariationDatas) != len(glyf) {
++func newGvar(table tables.Gvar, glyf glyfTable, axisCount int) (gvar, error) {
++	if len(table.GlyphVariationDatas) != glyf.len() {
+ 		return gvar{}, fmt.Errorf("invalid 'gvar' table: mismatch in glyphs count")
+ 	}
+ 	for _, ts := range table.SharedTuples.SharedTuples {
+@@ -95,7 +95,7 @@ func newGvar(table tables.Gvar, glyf tables.Glyf, axisCount int) (gvar, error) {
+ 			tvs[j].TupleVariationHeader = header
+ 		}
+ 
+-		pointsNumberCountAll := pointNumbersCount(glyf[i]) + phantomCount
++		pointsNumberCountAll := glyf.pointCount(tables.GlyphID(i)) + phantomCount
+ 		err := parseGlyphVariationSerializedData(vs.SerializedData,
+ 			vs.HasSharedPointNumbers(), pointsNumberCountAll, false, tvs)
+ 		if err != nil {
+diff --git a/font/variations_test.go b/font/variations_test.go
+--- a/font/variations_test.go
++++ b/font/variations_test.go
+@@ -185,7 +185,7 @@ func TestInvalidGVAR(t *testing.T) {
+ 	raw, _ = ld.RawTable(ot.MustNewTag("glyf"))
+ 	locaRaw, _ := ld.RawTable(ot.MustNewTag("loca"))
+ 	loca, _ := tables.ParseLoca(locaRaw, int(maxp.NumGlyphs), head.IndexToLocFormat == 1)
+-	glyf, _ := tables.ParseGlyf(raw, loca)
++	glyf, _ := newGlyfTable(raw, loca)
+ 
+ 	raw, err = ld.RawTable(ot.MustNewTag("gvar"))
+ 	tu.AssertNoErr(t, err)
+@@ -794,9 +794,9 @@ func TestPointNumbersBounds(t *testing.T) {
+ 
+ func TestGvarAxisCountMismatch(t *testing.T) {
+ 	table := tables.Gvar{SharedTuples: tables.SharedTuples{SharedTuples: []tables.Tuple{{Values: []tables.Coord{0, 0}}}}}
+-	_, err := newGvar(table, nil, 1)
++	_, err := newGvar(table, glyfTable{}, 1)
+ 	tu.Assert(t, err != nil)
+-	_, err = newGvar(table, nil, 2)
++	_, err = newGvar(table, glyfTable{}, 2)
+ 	tu.AssertNoErr(t, err)
+ }
+ 
+@@ -811,7 +811,7 @@ func TestGvarInvalidSerializedData(t *testing.T) {
+ 			{TupleVariationHeaders: []tables.TupleVariationHeader{{VariationDataSize: 1}}},
+ 		},
+ 	}
+-	gv, err := newGvar(table, make(tables.Glyf, 2), 2)
++	gv, err := newGvar(table, glyfTable{loca: []uint32{0, 0, 0}}, 2)
+ 	tu.Assert(t, err != nil)
+ 	// NewFont ignores optional-table errors, so an error in a later glyph
+ 	// must leave no partially initialized variations behind.

@@ -3,7 +3,7 @@ package linebreak
 import (
 	"testing"
 
-	"github.com/go-text/typesetting/bidi"
+	"github.com/tomasweigenast/pdfgen/internal/gotext/bidi"
 )
 
 func layoutOf(t *testing.T, ctx *Context, style *Style, text string, wrapWidth float64) *Layout {

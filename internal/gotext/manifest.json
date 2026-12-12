@@ -1,0 +1,63 @@
+{
+  "module": "github.com/go-text/typesetting",
+  "version": "v0.3.6-0.20261006155729-e49e2bdf1e4b",
+  "commit": "e49e2bdf1e4b82a816d663c5861f830800e2ae3b",
+  "sum": "h1:+YpMAu+RHFD0dpib3oSbF7itU7TiZ4YffS0LMfXWQLw=",
+  "import_path": "github.com/tomasweigenast/pdfgen/internal/gotext",
+  "packages": [
+    "bidi",
+    "font",
+    "font/cff",
+    "font/cff/interpreter",
+    "font/opentype",
+    "font/opentype/tables",
+    "fontscan",
+    "harfbuzz",
+    "internal/unicodedata",
+    "language",
+    "segmenter"
+  ],
+  "licenses": [
+    "LICENSE",
+    "harfbuzz/LICENSE"
+  ],
+  "digest": "fontscan",
+  "patches": [
+    "0001-skip-current-font-index-write.patch",
+    "0002-trust-own-font-index.patch",
+    "0003-system-font-loader.patch",
+    "0004-decode-glyf-glyphs-on-demand.patch",
+    "0005-read-color-bitmaps-by-glyph.patch",
+    "0006-round-scaled-and-varied-metrics.patch",
+    "0007-normalize-variation-coordinates.patch",
+    "0008-retry-index-open-on-windows.patch"
+  ],
+  "local": [
+    "generate.go",
+    "harfbuzz/staticcheck.conf",
+    "manifest.json",
+    "patches/"
+  ],
+  "tests": {
+    "packages": [
+      "di",
+      "shaping",
+      "testutils"
+    ],
+    "data": [
+      "bidi/test/",
+      "font/testdata/",
+      "fontscan/fontconfig_test/",
+      "segmenter/test/"
+    ],
+    "require": [
+      {
+        "path": "github.com/go-text/typesetting-utils",
+        "version": "v0.0.0-20260922124329-7d4869a3934e",
+        "sum": "h1:ARqqlg1JI1oiFHTGKXqh08omHnZuPrMcwtrEGELOW/E=",
+        "go_mod_sum": "h1:3/62I4La/HBRX9TcTpBj4eipLiwzf+vhI+7whTc9V7o="
+      }
+    ],
+    "sums": []
+  }
+}

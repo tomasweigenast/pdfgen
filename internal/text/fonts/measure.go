@@ -1,8 +1,8 @@
 package fonts
 
 import (
-	"fmt"
-	"strconv"
+	"encoding/binary"
+	"math"
 
 	"github.com/tomasweigenast/pdfgen/internal/css/props"
 )
@@ -29,16 +29,66 @@ func (s Spec) Language() string { return Language(s.LanguageOverride, s.Lang) }
 // FontFeatures returns the OpenType features the spec turns on or off.
 func (s Spec) FontFeatures() []Feature { return Features(s.Features) }
 
-// key identifies the font a spec selects, whatever its size. The language
-// takes the place of lang and font-language-override, which only matter
-// through it. Kerning is left out: the measures are taken on one glyph.
-func (s Spec) key() string {
+// appendKey appends to dst a key that identifies the font a spec selects,
+// whatever its size. The language takes the place of lang and
+// font-language-override, which only matter through it. Kerning is left
+// out: the measures are taken on one glyph.
+//
+// Every string and list is prefixed with its length, so separators inside
+// family names, keywords or tags cannot make two specs share a key.
+func (s Spec) appendKey(dst []byte) []byte {
 	d, f := s.Font, s.Features
-	return fmt.Sprintf("%q|%d|%q|%q|%#v|%q|%q|%q|%q|%q|%q|%#v|%q",
-		d.Families, d.Weight, d.Style, d.Stretch, d.Variations,
-		f.Ligatures, f.Position, f.Caps, f.Numeric, f.Alternates, f.EastAsian,
-		f.Settings, s.Language())
+	dst = binary.AppendUvarint(dst, uint64(len(d.Families)))
+	for _, name := range d.Families {
+		dst = appendKeyString(dst, name)
+	}
+	dst = binary.AppendVarint(dst, int64(d.Weight))
+	dst = appendKeyString(dst, d.Style)
+	dst = appendKeyString(dst, d.Stretch)
+	dst = appendKeySettings(dst, d.Variations)
+	dst = appendKeyKeywords(dst, f.Ligatures)
+	dst = appendKeyString(dst, string(f.Position))
+	dst = appendKeyString(dst, string(f.Caps))
+	dst = appendKeyKeywords(dst, f.Numeric)
+	dst = appendKeyString(dst, string(f.Alternates))
+	dst = appendKeyKeywords(dst, f.EastAsian)
+	dst = appendKeySettings(dst, f.Settings)
+	return appendKeyString(dst, s.Language())
 }
+
+func appendKeyString(dst []byte, s string) []byte {
+	return append(binary.AppendUvarint(dst, uint64(len(s))), s...)
+}
+
+func appendKeyKeywords(dst []byte, words props.Keywords) []byte {
+	dst = binary.AppendUvarint(dst, uint64(len(words)))
+	for _, w := range words {
+		dst = appendKeyString(dst, string(w))
+	}
+	return dst
+}
+
+// appendKeySettings keeps apart settings without items and settings with an
+// empty list of them.
+func appendKeySettings(dst []byte, settings props.FontSettings) []byte {
+	var flags byte
+	if settings.Normal {
+		flags |= 1
+	}
+	if settings.Items == nil {
+		flags |= 2
+	}
+	dst = append(dst, flags)
+	dst = binary.AppendUvarint(dst, uint64(len(settings.Items)))
+	for _, item := range settings.Items {
+		dst = appendKeyString(dst, item.Tag)
+		dst = binary.LittleEndian.AppendUint64(dst, math.Float64bits(item.Value))
+	}
+	return dst
+}
+
+// keyBuffer is the room most keys fit in without a heap allocation.
+const keyBuffer = 256
 
 // LineHeight is the computed value of line-height, resolved to what a strut
 // needs.
@@ -80,15 +130,17 @@ func (fc *FontConfiguration) Strut(s Spec, lineHeight LineHeight) (height, basel
 }
 
 func (fc *FontConfiguration) fontMetrics(s Spec) Metrics {
-	key := s.key() + "|" + strconv.FormatFloat(s.Font.Size, 'g', -1, 64)
-	if m, ok := fc.metrics[key]; ok {
+	var storage [keyBuffer]byte
+	key := binary.LittleEndian.AppendUint64(storage[:0], math.Float64bits(s.Font.Size))
+	key = s.appendKey(key)
+	if m, ok := fc.metrics[string(key)]; ok {
 		return m
 	}
 	var m Metrics
 	if face := fc.Query(s.Font, s.Language(), ' '); face != nil {
 		m = face.Metrics(s.Font.Size)
 	}
-	fc.metrics[key] = m
+	fc.metrics[string(key)] = m
 	return m
 }
 
@@ -102,8 +154,9 @@ func (fc *FontConfiguration) CharacterRatio(s Spec, unit string) float64 {
 	if !ok {
 		return 0
 	}
-	key := unit + "|" + s.key()
-	if v, ok := fc.ratios[key]; ok {
+	var storage [keyBuffer]byte
+	key := s.appendKey(appendKeyString(storage[:0], unit))
+	if v, ok := fc.ratios[string(key)]; ok {
 		return v
 	}
 	d := s.Font
@@ -112,6 +165,6 @@ func (fc *FontConfiguration) CharacterRatio(s Spec, unit string) float64 {
 	if face := fc.Query(d, s.Language(), r); face != nil {
 		v = face.CharacterRatio(unit, s.Language(), s.FontFeatures())
 	}
-	fc.ratios[key] = v
+	fc.ratios[string(key)] = v
 	return v
 }

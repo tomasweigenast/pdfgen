@@ -7,7 +7,7 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/go-text/typesetting/font/opentype"
+	"github.com/tomasweigenast/pdfgen/internal/gotext/font/opentype"
 
 	"github.com/tomasweigenast/pdfgen/internal/testutil"
 )

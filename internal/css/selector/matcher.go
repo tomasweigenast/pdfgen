@@ -1,7 +1,8 @@
 package selector
 
 import (
-	"sort"
+	"cmp"
+	"slices"
 
 	"github.com/tomasweigenast/pdfgen/internal/css/syntax"
 )
@@ -70,7 +71,14 @@ func appendEntry(index map[string][]entry, key string, e entry) map[string][]ent
 // highest specificity and, among equal specificities, in the order they were
 // added.
 func (m *Matcher) Match(el Element) []Match {
-	var out []Match
+	return m.MatchInto(el, nil)
+}
+
+// MatchInto is Match appending to out[:0], so that a caller matching many
+// elements can reuse the storage of the previous result. The result is
+// only valid until out is reused.
+func (m *Matcher) MatchInto(el Element, out []Match) []Match {
+	out = out[:0]
 	var cache memo
 
 	if id := el.ID(); id != "" {
@@ -92,11 +100,13 @@ func (m *Matcher) Match(el Element) []Match {
 	}
 	out = collect(el, m.other, &cache, out)
 
-	sort.Slice(out, func(i, j int) bool {
-		if c := compareSpecificity(out[i].Specificity, out[j].Specificity); c != 0 {
-			return c < 0
+	// Orders are unique, so the order does not depend on the sort being
+	// stable.
+	slices.SortFunc(out, func(a, b Match) int {
+		if c := compareSpecificity(a.Specificity, b.Specificity); c != 0 {
+			return c
 		}
-		return out[i].Order < out[j].Order
+		return cmp.Compare(a.Order, b.Order)
 	})
 	return out
 }

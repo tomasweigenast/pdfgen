@@ -8,11 +8,11 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/go-text/typesetting/font"
-	"github.com/go-text/typesetting/font/opentype"
-	"github.com/go-text/typesetting/font/opentype/tables"
-	"github.com/go-text/typesetting/harfbuzz"
 	tdfont "github.com/tdewolff/font"
+	"github.com/tomasweigenast/pdfgen/internal/gotext/font"
+	"github.com/tomasweigenast/pdfgen/internal/gotext/font/opentype"
+	"github.com/tomasweigenast/pdfgen/internal/gotext/font/opentype/tables"
+	"github.com/tomasweigenast/pdfgen/internal/gotext/harfbuzz"
 )
 
 // Axis is a variation axis of a variable font.
@@ -30,6 +30,7 @@ type Face struct {
 
 	// Raw is the sfnt data, after WOFF and WOFF2 decompression. For a
 	// collection it is the whole collection, and Index selects the face.
+	// The face shares these bytes for its lifetime. Treat them as read-only.
 	Raw   []byte
 	Index int
 
@@ -54,11 +55,13 @@ type Face struct {
 	// the face: making a plan costs far more than shaping a short run.
 	buffers *sync.Pool
 
-	color ColorTables
+	color      ColorTables
+	compressed bool
 }
 
 // NewFace parses a font from raw bytes. WOFF and WOFF2 data is decompressed,
-// and index selects a face inside a collection.
+// and index selects a face inside a collection. The caller must keep data
+// immutable for the lifetime of the face.
 func NewFace(data []byte, index int) (*Face, error) {
 	raw, err := Decompress(data)
 	if err != nil {
@@ -79,8 +82,13 @@ func NewFace(data []byte, index int) (*Face, error) {
 	if err != nil {
 		return nil, fmt.Errorf("loading font: %w", err)
 	}
-	return newFace(raw, index, ld, gt), nil
+	f := newFace(newFontData(raw), index, ld, gt)
+	f.compressed = len(data) >= 4 && (string(data[:4]) == "wOFF" || string(data[:4]) == "wOF2")
+	return f, nil
 }
+
+// WasCompressed reports whether the source was decoded from WOFF or WOFF2.
+func (f *Face) WasCompressed() bool { return f.compressed }
 
 // parseFont parses the tables of a font. The parser sizes and indexes its
 // slices with counts read from the font, and counts that contradict each
@@ -95,11 +103,21 @@ func parseFont(ld *opentype.Loader) (ft *font.Font, err error) {
 	return font.NewFont(ld)
 }
 
-func newFace(raw []byte, index int, ld *opentype.Loader, gt *font.Font) *Face {
+// fontData pairs a font's bytes with the digest prefix used by all its faces.
+type fontData struct {
+	raw    []byte
+	digest [8]byte
+}
+
+func newFontData(raw []byte) fontData {
 	sum := sha256.Sum256(raw)
+	return fontData{raw: raw, digest: [8]byte(sum[:8])}
+}
+
+func newFace(data fontData, index int, ld *opentype.Loader, gt *font.Font) *Face {
 	f := &Face{
-		ID:     hex.EncodeToString(sum[:8]) + "-" + strconv.Itoa(index),
-		Raw:    raw,
+		ID:     hex.EncodeToString(data.digest[:]) + "-" + strconv.Itoa(index),
+		Raw:    data.raw,
 		Index:  index,
 		GoText: font.NewFace(gt),
 		IsCFF:  ld.HasTable(opentype.MustNewTag("CFF ")) || ld.HasTable(opentype.MustNewTag("CFF2")),

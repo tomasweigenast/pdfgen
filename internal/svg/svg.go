@@ -165,8 +165,10 @@ type SVG struct {
 	// outside text, and textStream the stream they are drawn on.
 	textChunks []*textChunk
 	textStream *stream.Stream
-	// text lays out the text, see textContext.
-	text *linebreak.Context
+	// text lays out the text, see textContext, and letters are the shapes
+	// of the letters laid out by the drawing in course, see letterLine.
+	text    *linebreak.Context
+	letters map[letterKey]linebreak.SplitResult
 
 	// beforeDrawNode, when set, is called before each node is drawn.
 	beforeDrawNode func(node *Node)
@@ -357,6 +359,8 @@ func (s *SVG) draw(st *stream.Stream, concreteWidth, concreteHeight float64, bas
 	s.stream = st
 	// A previous drawing stopped by an error may have left text chunks.
 	s.textChunks, s.textStream = nil, nil
+	// Letters are shaped again by each drawing, with its fonts.
+	s.letters = nil
 	s.setSVGSize(s.tree, concreteWidth, concreteHeight)
 	s.baseURL = baseURL
 	s.visited = visited

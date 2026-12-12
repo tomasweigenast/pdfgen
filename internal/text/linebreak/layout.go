@@ -8,8 +8,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/go-text/typesetting/bidi"
-	"github.com/go-text/typesetting/language"
+	"github.com/tomasweigenast/pdfgen/internal/gotext/bidi"
+	"github.com/tomasweigenast/pdfgen/internal/gotext/language"
 
 	"github.com/tomasweigenast/pdfgen/internal/text/fonts"
 	"github.com/tomasweigenast/pdfgen/internal/text/shape"
@@ -336,6 +336,11 @@ func (l *Layout) restore() {
 		l.setText(l.source, l.justify)
 	}
 }
+
+// Released reports whether the layout dropped what it computed, as
+// SplitFirstLine leaves it, and must be reactivated before its lines are
+// used.
+func (l *Layout) Released() bool { return l.released }
 
 // FirstLineRTL reports whether the paragraph of the first line is set from
 // right to left.

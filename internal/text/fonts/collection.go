@@ -4,24 +4,19 @@ import (
 	"bytes"
 	"encoding/binary"
 	"fmt"
-	"io"
 
-	"github.com/go-text/typesetting/font/opentype"
+	"github.com/tomasweigenast/pdfgen/internal/gotext/font/opentype"
 )
 
 // loadFace returns the loader of face index of the font data. The parser
-// reads the table directory of every face of a collection, and the faces
-// of a hostile collection can all share one directory of thousands of
-// tables, so a collection is shown to the parser as if it held only the
-// face asked for: its header is replaced by one with a single offset, and
-// every other byte stays where it was. Other data is parsed whole. The
-// table records of the face are cut to the data first (see boundTables).
+// reads the table directory of only the requested TTC face. Table records of
+// that face are cut to the data first (see boundTables).
 func loadFace(data []byte, index int) (*opentype.Loader, error) {
 	if !bytes.HasPrefix(data, []byte("ttcf")) || len(data) < 12 {
 		if isSFNT(data) {
 			data = boundTables(data, 0)
 		}
-		loaders, err := opentype.NewLoaders(bytes.NewReader(data))
+		loaders, err := opentype.NewSnapshotLoaders(data)
 		if err != nil {
 			return nil, err
 		}
@@ -40,15 +35,7 @@ func loadFace(data []byte, index int) (*opentype.Loader, error) {
 	if dir >= int64(len(data)) || !isSFNT(data[dir:]) {
 		return nil, fmt.Errorf("face %d of the collection is not an sfnt", index)
 	}
-	o := &overlay{data: boundTables(data, int(dir))}
-	copy(o.head[:], data[:8])
-	binary.BigEndian.PutUint32(o.head[8:], 1)
-	copy(o.head[12:], data[12+4*index:16+4*index])
-	loaders, err := opentype.NewLoaders(io.NewSectionReader(o, 0, int64(len(data))))
-	if err != nil {
-		return nil, err
-	}
-	return loaders[0], nil
+	return opentype.NewSnapshotLoaderAt(boundTables(data, int(dir)), uint32(dir))
 }
 
 // isSFNT reports whether data starts with an sfnt version tag (OpenType,
@@ -91,27 +78,4 @@ func boundTables(data []byte, dir int) []byte {
 		binary.BigEndian.PutUint32(out[rec+12:], uint32(uint64(len(data))-min(offset, uint64(len(data)))))
 	}
 	return out
-}
-
-// overlay reads data with its first bytes replaced by head.
-type overlay struct {
-	head [16]byte
-	data []byte
-}
-
-func (o *overlay) ReadAt(p []byte, off int64) (int, error) {
-	if off < 0 {
-		return 0, fmt.Errorf("negative offset %d", off)
-	}
-	if off >= int64(len(o.data)) {
-		return 0, io.EOF
-	}
-	n := copy(p, o.data[off:])
-	if off < int64(len(o.head)) {
-		copy(p, o.head[off:])
-	}
-	if n < len(p) {
-		return n, io.EOF
-	}
-	return n, nil
 }

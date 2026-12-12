@@ -190,27 +190,75 @@ func TestSharedCacheKeepsImageOptionsApart(t *testing.T) {
 	}
 }
 
+func cacheAlpha(t *testing.T) *pdfgen.HTML {
+	t.Helper()
+	h, err := pdfgen.HTMLFromString(
+		`<img src="logo_small.png" style="width: 96px">`,
+		pdfgen.WithBaseURL(testutil.ResourceURL(t, "logo_small.png")),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return h
+}
+
+func TestReducedImageAcrossDocumentWrites(t *testing.T) {
+	h := cacheAlpha(t)
+	cache, _ := cacheDisk(t)
+	opts := pdfgen.Options{DPI: 48, Cache: cache}
+	write := func(doc *pdfgen.Document, opts pdfgen.Options) []byte {
+		t.Helper()
+		var out bytes.Buffer
+		if err := doc.WritePDF(&out, opts); err != nil {
+			t.Fatal(err)
+		}
+		return out.Bytes()
+	}
+	doc := docRender(t, h, opts)
+	want := write(doc, opts)
+	if got := write(doc.Copy(doc.Pages), opts); !bytes.Equal(got, want) {
+		t.Error("copy changed the PDF")
+	}
+
+	other := pdfgen.Options{DPI: 24, Cache: cache}
+	if got := write(doc, other); !bytes.Equal(got, want) {
+		t.Error("writing the same document with a different DPI changed the PDF")
+	}
+	rerendered := cacheWritePDF(t, h, other)
+	if bytes.Equal(rerendered, want) {
+		t.Error("rendering again with a different DPI reused the previous resolution")
+	}
+	if fresh := cacheWritePDF(t, h, pdfgen.Options{DPI: other.DPI}); !bytes.Equal(rerendered, fresh) {
+		t.Error("rendering with a different DPI and a shared cache changed the PDF")
+	}
+}
+
 func TestConcurrentRendersShareACache(t *testing.T) {
 	disk, _ := cacheDisk(t)
 	for name, cache := range map[string]*pdfgen.Cache{"memory": pdfgen.NewCache(), "disk": disk} {
 		t.Run(name, func(t *testing.T) {
-			pages := []*pdfgen.HTML{cachePattern(t), cacheNotOptimized(t)}
-			options := []pdfgen.Options{{}, {OptimizeImages: true, DPI: 1}}
+			pages := []func() *pdfgen.HTML{
+				func() *pdfgen.HTML { return cachePattern(t) },
+				func() *pdfgen.HTML { return cacheNotOptimized(t) },
+				func() *pdfgen.HTML { return cacheAlpha(t) },
+			}
+			options := []pdfgen.Options{{}, {OptimizeImages: true, DPI: 1}, {DPI: 48}}
 			want := map[[2]int][]byte{}
-			for p, h := range pages {
+			for p, open := range pages {
+				h := open()
 				for o, opts := range options {
 					want[[2]int{p, o}] = cacheWritePDF(t, h, opts)
 				}
 			}
 			var wg sync.WaitGroup
-			for i := range 16 {
+			for i := range 2 * len(pages) * len(options) {
 				wg.Add(1)
 				go func() {
 					defer wg.Done()
-					p, o := i%2, i/2%2
+					p, o := i%len(pages), i/len(pages)%len(options)
 					opts := options[o]
 					opts.Cache = cache
-					h := []func(*testing.T, ...pdfgen.SourceOption) *pdfgen.HTML{cachePattern, cacheNotOptimized}[p](t)
+					h := pages[p]()
 					var out bytes.Buffer
 					if err := h.WritePDF(&out, opts); err != nil {
 						t.Error(err)

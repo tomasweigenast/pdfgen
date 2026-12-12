@@ -42,22 +42,6 @@ type StringSetItem struct {
 	Name, Text string
 }
 
-// FlexItemFields holds the values computed for a flex item during the
-// layout of its container (CSS Flexbox 1 §9.7).
-type FlexItemFields struct {
-	BaseSize             float64
-	MainOuterExtra       float64
-	HypotheticalMainSize float64
-	TargetMainSize       float64
-	Frozen               bool
-	Factor               float64
-	ScaledShrinkFactor   float64
-	Adjustment           float64
-	// Baseline is the baseline of the item before its container is laid
-	// out in the cross axis.
-	Baseline float64
-}
-
 // BoxFields holds what every box has: the element and style it comes from,
 // the used values that layout sets, and the flags that building and layout
 // attach to boxes. The geometry methods are defined on it.
@@ -65,8 +49,6 @@ type FlexItemFields struct {
 // Fields documented as used values are meaningless until layout resolves
 // them. Lengths that can be auto during layout are [units.MaybeFloat].
 type BoxFields struct {
-	kind Kind
-
 	// ElementTag is the tag of the element, followed by the pseudo-element
 	// for generated boxes, such as "p::before". It is empty for boxes that
 	// have no element.
@@ -81,10 +63,6 @@ type BoxFields struct {
 	// copies, so that the anonymous boxes that layout creates for each
 	// page share it.
 	budget *treeBudget
-
-	// RemoveDecorationSides are the sides whose decoration was removed by
-	// RemoveDecoration.
-	RemoveDecorationSides DecorationSides
 
 	// Index is the position of the box among its siblings when it was
 	// taken from the tree, which resume points refer to.
@@ -103,9 +81,6 @@ type BoxFields struct {
 	PaddingTop, PaddingRight, PaddingBottom, PaddingLeft float64
 	BorderTopWidth, BorderRightWidth                     float64
 	BorderBottomWidth, BorderLeftWidth                   float64
-	// CollapsedBordersResolved distinguishes resolved zero widths from borders
-	// whose used widths still need to be read from the style.
-	CollapsedBordersResolved bool
 
 	BorderTopLeftRadius, BorderTopRightRadius       Radius
 	BorderBottomRightRadius, BorderBottomLeftRadius Radius
@@ -123,6 +98,9 @@ type BoxFields struct {
 	// BorderImage and MaskBorderImage are the images of border-image-source
 	// and mask-border-source.
 	BorderImage, MaskBorderImage images.Image
+
+	// Keep the one-byte fields together to avoid padding between larger fields.
+	kind Kind
 
 	// Flags that building and layout set on instances.
 	IsTableWrapper   bool
@@ -143,6 +121,14 @@ type BoxFields struct {
 	// box, kept as wrap opportunities.
 	LeadingCollapsibleSpace  bool
 	TrailingCollapsibleSpace bool
+
+	// RemoveDecorationSides are the sides whose decoration was removed by
+	// RemoveDecoration.
+	RemoveDecorationSides DecorationSides
+
+	// CollapsedBordersResolved distinguishes resolved zero widths from borders
+	// whose used widths still need to be read from the style.
+	CollapsedBordersResolved bool
 
 	TransformationMatrix *matrix.Matrix
 	// ViewportOverflow is the overflow of the root or body element, which
@@ -165,9 +151,6 @@ type BoxFields struct {
 	// MissingLinkBox ties the boxes made from a box whose content has
 	// counters known only during pagination to the original box.
 	MissingLinkBox Box
-
-	// Flex holds the values of a flex item.
-	Flex FlexItemFields
 }
 
 // Base returns the fields of the box.

@@ -98,7 +98,13 @@ func appendReal(dst []byte, f float64) []byte {
 		return append(dst, new(big.Float).SetFloat64(f).Text('f', 0)...)
 	}
 	s := strconv.AppendFloat(nil, f, 'f', 6, 64)
-	return append(dst, bytes.TrimRight(s, "0")...)
+	// Values that round to an integer at six decimals must read the same as
+	// the integral path above: no trailing point and no negative zero.
+	s = bytes.TrimSuffix(bytes.TrimRight(s, "0"), []byte("."))
+	if len(s) == 2 && s[0] == '-' && s[1] == '0' {
+		s = s[1:]
+	}
+	return append(dst, s...)
 }
 
 func appendName(dst []byte, s string) []byte {
