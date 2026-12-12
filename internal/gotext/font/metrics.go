@@ -371,8 +371,8 @@ func (f *Font) getExtentsFromSbix(glyph gID, xPpem, yPpem uint16) (GlyphExtents,
 	if strike == nil || strike.Ppem == 0 {
 		return GlyphExtents{}, false
 	}
-	data := strikeGlyph(strike, glyph, 0)
-	if data.GraphicType == 0 {
+	data, err := strike.glyph(glyph)
+	if err != nil {
 		return GlyphExtents{}, false
 	}
 	extents, ok := bitmapGlyphExtents(data)

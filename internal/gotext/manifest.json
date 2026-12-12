@@ -26,7 +26,8 @@
     "0001-skip-current-font-index-write.patch",
     "0002-trust-own-font-index.patch",
     "0003-system-font-loader.patch",
-    "0004-decode-glyf-glyphs-on-demand.patch"
+    "0004-decode-glyf-glyphs-on-demand.patch",
+    "0005-read-color-bitmaps-by-glyph.patch"
   ],
   "local": [
     "generate.go",

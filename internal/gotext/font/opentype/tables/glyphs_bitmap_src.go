@@ -2,7 +2,10 @@
 
 package tables
 
-import "fmt"
+import (
+	"encoding/binary"
+	"fmt"
+)
 
 // CBLC is the Color Bitmap Location Table
 // See - https://learn.microsoft.com/fr-fr/typography/opentype/spec/cblc
@@ -14,6 +17,10 @@ type CBLC struct {
 }
 
 func (cb *CBLC) parseIndexSubTables(src []byte) error {
+	// A small table can point to the same large index repeatedly. Bound the
+	// total entries before allocating either strike or glyph indexes.
+	const maxBitmapIndexEntries = 1 << 20
+	remaining := uint64(maxBitmapIndexEntries)
 	cb.IndexSubTables = make([][]BitmapSubtable, len(cb.BitmapSizes))
 	for i, size := range cb.BitmapSizes {
 		start := uint64(size.indexSubTableArrayOffset)
@@ -23,6 +30,10 @@ func (cb *CBLC) parseIndexSubTables(src []byte) error {
 		if required := uint64(size.numberOfIndexSubTables) * 8; required > uint64(len(src))-start {
 			return fmt.Errorf("EOF: expected length: %d, got %d", start+required, len(src))
 		}
+		if uint64(size.numberOfIndexSubTables) > remaining {
+			return fmt.Errorf("bitmap subtable limit exceeded")
+		}
+		remaining -= uint64(size.numberOfIndexSubTables)
 		subtables, _, err := ParseIndexSubTableArray(src[start:], int(size.numberOfIndexSubTables))
 		if err != nil {
 			return err
@@ -34,13 +45,30 @@ func (cb *CBLC) parseIndexSubTables(src []byte) error {
 			}
 			numGlyphs := int(subtable.LastGlyph) - int(subtable.FirstGlyph) + 1
 			subtableStart := start + uint64(subtable.additionalOffsetToIndexSubtable)
-			if L := uint64(len(src)); L < subtableStart {
-				return fmt.Errorf("EOF: expected length: %d, got %d", subtableStart, L)
+			if L := uint64(len(src)); L < subtableStart+8 {
+				return fmt.Errorf("EOF: expected length: %d, got %d", subtableStart+8, L)
 			}
+
+			index := src[subtableStart:]
+			entries := uint64(numGlyphs + 1)
+			switch indexVersion(binary.BigEndian.Uint16(index)) {
+			case indexVersion4:
+				if len(index) >= 12 {
+					entries = uint64(binary.BigEndian.Uint32(index[8:])) + 1
+				}
+			case indexVersion5:
+				if len(index) >= 24 {
+					entries = uint64(binary.BigEndian.Uint32(index[20:]))
+				}
+			}
+			if entries > uint64(numGlyphs+1) || entries > remaining {
+				return fmt.Errorf("bitmap glyph index limit exceeded")
+			}
+			remaining -= entries
 
 			sizeSubtables[j].FirstGlyph = subtable.FirstGlyph
 			sizeSubtables[j].LastGlyph = subtable.LastGlyph
-			sizeSubtables[j].IndexSubHeader, _, err = ParseIndexSubHeader(src[subtableStart:], numGlyphs+1)
+			sizeSubtables[j].IndexSubHeader, _, err = ParseIndexSubHeader(index, numGlyphs+1)
 			if err != nil {
 				return err
 			}

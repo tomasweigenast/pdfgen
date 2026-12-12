@@ -47,7 +47,8 @@ type Font struct {
 
 	name       string
 	glyphCount int
-	parsed     *subset.Font // nil when the font cannot be subset
+	parsed     *subset.Font // set when using the regular subsetter
+	sparse     *subset.SparseFont
 	identity   bool
 	// coords is the instance of a variable font to embed; static is set
 	// when its variations cannot be read and the default instance is
@@ -134,20 +135,31 @@ func newFont(face *textfonts.Face, full bool, logger *slog.Logger) *Font {
 		// Codes are glyph indices and nothing is embedded to subset.
 		f.bitmap, f.identity = true, true
 	} else if !full {
-		f.parsed, err = subset.ParseInstance(face.Raw, face.Index, f.coords)
-		if errors.Is(err, subset.ErrVariations) {
-			f.warnStatic(err)
-			f.parsed, err = subset.Parse(face.Raw, face.Index)
+		if len(f.coords) == 0 && !face.WasCompressed() && !face.IsCFF {
+			f.sparse = subset.OpenSparse(face.Raw, face.Index)
 		}
-		if err != nil {
-			logging.Warnf(f.log, "Unable to subset %q, embedding the whole font: %v", f.Family, err)
-			f.identity = true
+		if f.sparse == nil {
+			f.prepareSubset()
 		}
 	}
 	if f.identity && face.IsCFF {
 		f.setFullCIDs()
 	}
 	return f
+}
+
+func (f *Font) prepareSubset() {
+	face := f.Face
+	parsed, err := subset.ParseInstance(face.Raw, face.Index, f.coords)
+	if errors.Is(err, subset.ErrVariations) {
+		f.warnStatic(err)
+		parsed, err = subset.Parse(face.Raw, face.Index)
+	}
+	if err != nil {
+		logging.Warnf(f.log, "Unable to subset %q, embedding the whole font: %v", f.Family, err)
+		f.identity = true
+	}
+	f.parsed = parsed
 }
 
 func (f *Font) warnStatic(err error) {

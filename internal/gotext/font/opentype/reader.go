@@ -3,6 +3,7 @@
 package opentype
 
 import (
+	"bytes"
 	"compress/zlib"
 	"encoding/binary"
 	"errors"
@@ -57,8 +58,9 @@ type tableSection struct {
 // Loader is the low level font reader, providing
 // full control over table loading.
 type Loader struct {
-	file   Resource             // source, needed to parse each table
-	tables map[Tag]tableSection // header only, contents is processed on demand
+	file     Resource             // source, needed to parse each table
+	tables   map[Tag]tableSection // header only, contents is processed on demand
+	snapshot []byte
 
 	// Type represents the kind of this font being loaded.
 	// It is one of TrueType, TrueTypeApple, PostScript1, OpenType
@@ -125,6 +127,53 @@ func NewLoaders(file Resource) ([]*Loader, error) {
 		}
 	}
 	return out, nil
+}
+
+// NewSnapshotLoaders is like NewLoaders but can share immutable table bytes.
+func NewSnapshotLoaders(data []byte) ([]*Loader, error) {
+	loaders, err := NewLoaders(bytes.NewReader(data))
+	for _, loader := range loaders {
+		loader.snapshot = data
+	}
+	return loaders, err
+}
+
+// NewSnapshotLoaderAt reads one SFNT directory in an immutable collection.
+func NewSnapshotLoaderAt(data []byte, offset uint32) (*Loader, error) {
+	loader, err := parseOneFont(bytes.NewReader(data), offset, false)
+	if err == nil {
+		loader.snapshot = data
+	}
+	return loader, err
+}
+
+// TableSnapshot returns immutable table bytes, sharing the backing snapshot
+// when possible. For compressed tables and other resources it owns a copy, so
+// the result remains usable after the source is closed.
+func (pr *Loader) TableSnapshot(tag Tag, limit uint32) ([]byte, error) {
+	s, found := pr.tables[tag]
+	if !found {
+		return nil, fmt.Errorf("missing table %s", tag)
+	}
+	if max(s.length, s.zLength) > limit {
+		return nil, fmt.Errorf("table %s exceeds size limit", tag)
+	}
+	end := uint64(s.offset) + uint64(s.length)
+	if pr.snapshot != nil {
+		if end > uint64(len(pr.snapshot)) {
+			return nil, io.ErrUnexpectedEOF
+		}
+		if s.length >= s.zLength {
+			return pr.snapshot[s.offset:end:end], nil
+		}
+	} else if s.length != 0 {
+		// Check the range before allocating from lengths in the directory.
+		var last [1]byte
+		if _, err := pr.file.ReadAt(last[:], int64(end)-1); err != nil {
+			return nil, err
+		}
+	}
+	return pr.findTableBuffer(s, nil)
 }
 
 // dst is an optional storage which may be provided to reduce allocations.

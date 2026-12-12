@@ -13,13 +13,11 @@ import (
 
 // sbix
 
-type sbix []tables.Strike
-
-func newSbix(table tables.Sbix) sbix { return table.Strikes }
+type sbix []sbixStrike
 
 // chooseStrike selects the best match for the given resolution.
 // It returns nil only if the table is empty
-func (sb sbix) chooseStrike(xPpem, yPpem uint16) *tables.Strike {
+func (sb sbix) chooseStrike(xPpem, yPpem uint16) *sbixStrike {
 	if len(sb) == 0 {
 		return nil
 	}
@@ -56,7 +54,7 @@ func (sb sbix) availableSizes(horizontal *tables.Hhea, avgWidth, upem uint16) []
 	return out
 }
 
-func strikeSizeMetrics(b tables.Strike, hori *tables.Hhea, avgWidth, upem uint16) (out BitmapSize) {
+func strikeSizeMetrics(b sbixStrike, hori *tables.Hhea, avgWidth, upem uint16) (out BitmapSize) {
 	out.XPpem, out.YPpem = b.Ppem, b.Ppem
 	out.Height = mulDiv(uint16(hori.Ascender-hori.Descender+hori.LineGap), b.Ppem, upem)
 
@@ -68,6 +66,9 @@ func strikeSizeMetrics(b tables.Strike, hori *tables.Hhea, avgWidth, upem uint16
 // ---------------------------- bitmap ----------------------------
 
 func loadBitmap(ld *ot.Loader, tagLoc, tagData ot.Tag) (bitmap, error) {
+	if tagData == ot.MustNewTag("CBDT") {
+		return loadColorBitmap(ld, tagLoc, tagData)
+	}
 	raw, err := ld.RawTable(tagLoc)
 	if err != nil {
 		return nil, err
@@ -87,6 +88,14 @@ func loadBitmap(ld *ot.Loader, tagLoc, tagData ot.Tag) (bitmap, error) {
 type bitmap []bitmapStrike
 
 func newBitmap(table tables.EBLC, imageTable []byte) (bitmap, error) {
+	return buildBitmap(table, imageTable, newBitmapSubtable)
+}
+
+func buildBitmap(
+	table tables.EBLC,
+	imageTable []byte,
+	newSubtable func(tables.BitmapSubtable, []byte) (bitmapSubtable, error),
+) (bitmap, error) {
 	out := make(bitmap, len(table.BitmapSizes))
 	for i, strike := range table.BitmapSizes {
 		subtables := table.IndexSubTables[i]
@@ -99,7 +108,7 @@ func newBitmap(table tables.EBLC, imageTable []byte) (bitmap, error) {
 		}
 		for j, subtable := range subtables {
 			var err error
-			out[i].subTables[j], err = newBitmapSubtable(subtable, imageTable)
+			out[i].subTables[j], err = newSubtable(subtable, imageTable)
 			if err != nil {
 				return nil, err
 			}

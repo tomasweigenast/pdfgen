@@ -3,6 +3,7 @@
 package font
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 
@@ -127,13 +128,12 @@ func (sb sbix) glyphData(gid gID, xPpem, yPpem uint16) (GlyphBitmap, error) {
 		return GlyphBitmap{}, errEmptySbixTable
 	}
 
-	glyph := strikeGlyph(st, gid, 0)
-	if glyph.GraphicType == 0 {
-		return GlyphBitmap{}, fmt.Errorf("no glyph %d in 'sbix' table for resolution (%d, %d)", gid, xPpem, yPpem)
+	glyph, err := st.glyph(gid)
+	if err != nil {
+		return GlyphBitmap{}, err
 	}
 
 	out := GlyphBitmap{Data: glyph.Data}
-	var err error
 	out.Width, out.Height, out.Format, err = decodeBitmapConfig(glyph)
 
 	return out, err
@@ -473,6 +473,8 @@ func (f *Face) GlyphDataBitmap(gid GID) (GlyphBitmap, bool) {
 		if ok {
 			outB.Outline = &outline
 		}
+		// Bitmap payloads may borrow the immutable font snapshot.
+		outB.Data = bytes.Clone(outB.Data)
 		return outB, true
 	}
 
@@ -482,6 +484,8 @@ func (f *Face) GlyphDataBitmap(gid GID) (GlyphBitmap, bool) {
 		if ok {
 			outB.Outline = &outline
 		}
+		// Bitmap payloads may borrow the immutable font snapshot.
+		outB.Data = bytes.Clone(outB.Data)
 		return outB, true
 	}
 

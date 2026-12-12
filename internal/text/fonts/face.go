@@ -30,6 +30,7 @@ type Face struct {
 
 	// Raw is the sfnt data, after WOFF and WOFF2 decompression. For a
 	// collection it is the whole collection, and Index selects the face.
+	// The face shares these bytes for its lifetime. Treat them as read-only.
 	Raw   []byte
 	Index int
 
@@ -54,11 +55,13 @@ type Face struct {
 	// the face: making a plan costs far more than shaping a short run.
 	buffers *sync.Pool
 
-	color ColorTables
+	color      ColorTables
+	compressed bool
 }
 
 // NewFace parses a font from raw bytes. WOFF and WOFF2 data is decompressed,
-// and index selects a face inside a collection.
+// and index selects a face inside a collection. The caller must keep data
+// immutable for the lifetime of the face.
 func NewFace(data []byte, index int) (*Face, error) {
 	raw, err := Decompress(data)
 	if err != nil {
@@ -79,8 +82,13 @@ func NewFace(data []byte, index int) (*Face, error) {
 	if err != nil {
 		return nil, fmt.Errorf("loading font: %w", err)
 	}
-	return newFace(newFontData(raw), index, ld, gt), nil
+	f := newFace(newFontData(raw), index, ld, gt)
+	f.compressed = len(data) >= 4 && (string(data[:4]) == "wOFF" || string(data[:4]) == "wOF2")
+	return f, nil
 }
+
+// WasCompressed reports whether the source was decoded from WOFF or WOFF2.
+func (f *Face) WasCompressed() bool { return f.compressed }
 
 // parseFont parses the tables of a font. The parser sizes and indexes its
 // slices with counts read from the font, and counts that contradict each

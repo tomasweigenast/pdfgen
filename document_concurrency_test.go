@@ -18,6 +18,8 @@ const concurrencySource = `
 <style>
   @font-face { font-family: test; src: url(testfont.otf) }
   @font-face { font-family: emoji; src: url(testemoji-colr.ttf) }
+  @font-face { font-family: sbix; src: url(testemoji-sbix.ttf) }
+  @font-face { font-family: cbdt; src: url(testemoji-cbdt.ttf) }
   @page { size: 300px 400px; margin: 20px;
           @bottom-center { content: counter(page) " / " counter(pages) } }
   body { font: 12px serif }
@@ -32,7 +34,8 @@ const concurrencySource = `
   img { width: 20px }
 </style>
 <p>Serif text <span class="sans">sans bold</span> <span class="mono">mono italic</span>
-   <span class="test">test font</span> <span style="font-family: emoji">ABC</span></p>
+   <span class="test">test font</span> <span style="font-family: emoji">ABC</span>
+   <span style="font-family: sbix">EF</span> <span style="font-family: cbdt">FE</span></p>
 <p><img src="pattern.png"><img src="blue.jpg"><img src="pattern.gif"><img src="pattern.svg">
    <img src="not-optimized.jpg"><img src="logo_small.png"><img src="mask.svg">
    <img src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='40' height='20'><text y='15' font-family='monospace'>SVG</text></svg>"></p>

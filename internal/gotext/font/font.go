@@ -268,9 +268,7 @@ func NewFont(ld *ot.Loader) (*Font, error) {
 
 	out.bitmap = selectBitmapTable(ld)
 
-	raw, _ = ld.RawTable(ot.MustNewTag("sbix"))
-	sbix, _, _ := tables.ParseSbix(raw, out.nGlyphs)
-	out.sbix = newSbix(sbix)
+	out.sbix, _ = loadSbix(ld, out.nGlyphs)
 
 	out.cff, _ = loadCff(ld, out.nGlyphs)
 	out.cff2, _ = loadCff2(ld, out.nGlyphs, len(out.fvar))

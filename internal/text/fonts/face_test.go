@@ -41,6 +41,9 @@ func TestWOFFDecodesToSameFont(t *testing.T) {
 	if !bytes.HasPrefix(woff.Raw, []byte("OTTO")) && !bytes.HasPrefix(woff.Raw, []byte{0, 1, 0, 0}) {
 		t.Errorf("Raw starts with % x, want an sfnt header", woff.Raw[:4])
 	}
+	if !woff.WasCompressed() || otf.WasCompressed() {
+		t.Error("font faces lost their original container format")
+	}
 	for _, text := range []string{"abc", "kk", "liga", "woff font"} {
 		if a, b := textWidth(t, otf, 16, text), textWidth(t, woff, 16, text); a != b {
 			t.Errorf("width of %q: otf %v, woff %v", text, a, b)

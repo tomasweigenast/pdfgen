@@ -399,31 +399,33 @@ func readTables(b []byte, index int) (map[string][]byte, uint32, error) {
 	}
 	dir := 0
 	if string(b[:4]) == "ttcf" {
-		n := int(binary.BigEndian.Uint32(b[8:]))
-		if index < 0 || index >= n || 12+4*n > len(b) {
+		n := binary.BigEndian.Uint32(b[8:])
+		if index < 0 || uint64(index) >= uint64(n) || uint64(n) > uint64((len(b)-12)/4) {
 			return nil, 0, fmt.Errorf("font index %d out of range", index)
 		}
-		dir = int(binary.BigEndian.Uint32(b[12+4*index:]))
+		offset := binary.BigEndian.Uint32(b[12+4*index:])
+		if uint64(offset) > uint64(len(b)-12) {
+			return nil, 0, errors.New("truncated font directory")
+		}
+		dir = int(offset)
 	} else if index != 0 {
 		return nil, 0, fmt.Errorf("font index %d out of range", index)
 	}
-	if dir+12 > len(b) {
-		return nil, 0, errors.New("truncated font directory")
-	}
 	version := binary.BigEndian.Uint32(b[dir:])
 	n := int(binary.BigEndian.Uint16(b[dir+4:]))
-	if dir+12+16*n > len(b) {
+	if n > (len(b)-dir-12)/16 {
 		return nil, 0, errors.New("truncated font directory")
 	}
 	tables := make(map[string][]byte, n)
 	for i := 0; i < n; i++ {
 		rec := b[dir+12+16*i:]
-		off := int(binary.BigEndian.Uint32(rec[8:]))
-		length := int(binary.BigEndian.Uint32(rec[12:]))
-		if off < 0 || length < 0 || off+length > len(b) {
+		offset := binary.BigEndian.Uint32(rec[8:])
+		length := binary.BigEndian.Uint32(rec[12:])
+		if uint64(offset)+uint64(length) > uint64(len(b)) {
 			return nil, 0, fmt.Errorf("table %q outside the font data", rec[:4])
 		}
-		tables[string(rec[:4])] = b[off : off+length : off+length]
+		start, end := int(offset), int(offset)+int(length)
+		tables[string(rec[:4])] = b[start:end:end]
 	}
 	return tables, version, nil
 }
