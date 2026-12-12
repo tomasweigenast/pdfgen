@@ -1,6 +1,7 @@
 package fontscan
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -57,7 +58,8 @@ func SystemFonts(logger Logger, cacheDir string) ([]Footprint, error) {
 // [FontMap] is mainly designed to work with an index built by scanning the system fonts :
 // see [UseSystemFonts] for more details.
 type FontMap struct {
-	logger Logger
+	logger           Logger
+	systemFontLoader func(Location) (*font.Face, error)
 	// caches of already loaded faceCache : the two maps are updated conjointly
 	firstFace *font.Face
 	faceCache map[Location]*font.Face
@@ -104,6 +106,12 @@ func NewFontMap(logger Logger) *FontMap {
 	return fm
 }
 
+// SetSystemFontLoader supplies the loader for installed faces. Set it before
+// resolving any faces. A nil loader uses the default file loader.
+func (fm *FontMap) SetSystemFontLoader(load func(Location) (*font.Face, error)) {
+	fm.systemFontLoader = load
+}
+
 // SetRuneCacheSize configures the size of the cache powering [FontMap.ResolveFace].
 // Applications displaying large quantities of text should tune this value to be greater
 // than the number of unique glyphs they expect to display at one time in order to achieve
@@ -135,6 +143,11 @@ func (fm *FontMap) UseSystemFonts(cacheDir string) error {
 	// systemFonts is read-only, so may be used concurrently
 	fm.addSystemFonts(systemFonts.flatten())
 	return nil
+}
+
+// AddSystemFonts appends an existing index, only once per font map.
+func (fm *FontMap) AddSystemFonts(footprints []Footprint) {
+	fm.addSystemFonts(footprints)
 }
 
 // addSystemFonts appends the system fonts to the database, only once per font map.
@@ -212,11 +225,15 @@ func refreshSystemFontsIndex(logger Logger, cachePath string) (systemFontsIndex,
 	}
 	logger.Printf("using system font dirs %q", fontDirectories)
 
-	currentIndex, err := deserializeIndexFile(cachePath)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	return refreshFontsIndex(logger, cachePath, fontDirectories)
+}
+
+func refreshFontsIndex(logger Logger, cachePath string, fontDirectories []string) (systemFontsIndex, error) {
+	currentIndex, stamp, readErr := deserializeIndexFile(cachePath)
+	if readErr != nil && !errors.Is(readErr, fs.ErrNotExist) {
 		// The cache file is missing on first run. Any other error means the
 		// cache is corrupt, and the scan starts from scratch.
-		logger.Printf("ignoring invalid font index cache %q: %v", cachePath, err)
+		logger.Printf("ignoring invalid font index cache %q: %v", cachePath, readErr)
 	}
 
 	updatedIndex, err := scanFontFootprints(logger, currentIndex, fontDirectories...)
@@ -224,22 +241,48 @@ func refreshSystemFontsIndex(logger Logger, cachePath string) (systemFontsIndex,
 		return nil, fmt.Errorf("scanning system fonts: %s", err)
 	}
 
+	// The scan reuses footprints by path and modification time. With the
+	// same ordered files and this build's stamp, the index on disk is the
+	// one this build wrote and validated: see indexStamp.
+	own := indexStamp()
+	sameFiles := readErr == nil && updatedIndex.sameFiles(currentIndex)
+	stamped := own != nil && bytes.Equal(stamp, own)
+	if sameFiles && stamped {
+		return updatedIndex, nil
+	}
+
 	// since ResolveFace must always return a valid face, we make sure
 	// at least one font exists and is valid.
 	// Otherwise, the font map is useless; this is an extreme case anyway.
-	err = updatedIndex.assertValid()
+	err = validateIndex(updatedIndex)
 	if err != nil {
 		return nil, fmt.Errorf("loading system fonts: %s", err)
 	}
 
-	// write back the index in the cache file
-	err = updatedIndex.serializeToFile(cachePath)
-	if err != nil {
+	// A build that cannot stamp leaves an up-to-date index as it is.
+	if sameFiles && own == nil {
+		return updatedIndex, nil
+	}
+
+	if err := writeIndex(updatedIndex, cachePath); err != nil {
+		if sameFiles {
+			// Only the stamp is missing: the index on disk is current and
+			// has just been validated.
+			logger.Printf("unable to stamp font index cache %q: %v", cachePath, err)
+			return updatedIndex, nil
+		}
 		return nil, fmt.Errorf("updating cache: %s", err)
 	}
 
 	return updatedIndex, nil
 }
+
+// validateIndex and writeIndex are replaced by tests to observe
+// validations and to make writes fail.
+var (
+	validateIndex = systemFontsIndex.assertValid
+	writeIndex    = systemFontsIndex.serializeToFile
+)
 
 // [AddFont] loads the faces contained in [fontFile] and add them to
 // the font map.
@@ -623,7 +666,13 @@ func (fm *FontMap) loadFont(fp Footprint) (*font.Face, error) {
 
 	// since user provided fonts are added to `faceCache`
 	// we may now assume the font is stored on the file system
-	face, err := fp.loadFromDisk()
+	var face *font.Face
+	var err error
+	if fm.systemFontLoader == nil {
+		face, err = fp.loadFromDisk()
+	} else {
+		face, err = fm.systemFontLoader(fp.Location)
+	}
 	if err != nil {
 		return nil, err
 	}

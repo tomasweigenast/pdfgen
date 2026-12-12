@@ -1,0 +1,763 @@
+diff --git a/fontscan/fontmap.go b/fontscan/fontmap.go
+--- a/fontscan/fontmap.go
++++ b/fontscan/fontmap.go
+@@ -212,11 +212,15 @@
+ 	}
+ 	logger.Printf("using system font dirs %q", fontDirectories)
+ 
+-	currentIndex, err := deserializeIndexFile(cachePath)
+-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
++	return refreshFontsIndex(logger, cachePath, fontDirectories)
++}
++
++func refreshFontsIndex(logger Logger, cachePath string, fontDirectories []string) (systemFontsIndex, error) {
++	currentIndex, readErr := deserializeIndexFile(cachePath)
++	if readErr != nil && !errors.Is(readErr, fs.ErrNotExist) {
+ 		// The cache file is missing on first run. Any other error means the
+ 		// cache is corrupt, and the scan starts from scratch.
+-		logger.Printf("ignoring invalid font index cache %q: %v", cachePath, err)
++		logger.Printf("ignoring invalid font index cache %q: %v", cachePath, readErr)
+ 	}
+ 
+ 	updatedIndex, err := scanFontFootprints(logger, currentIndex, fontDirectories...)
+@@ -232,9 +236,13 @@
+ 		return nil, fmt.Errorf("loading system fonts: %s", err)
+ 	}
+ 
+-	// write back the index in the cache file
+-	err = updatedIndex.serializeToFile(cachePath)
+-	if err != nil {
++	// The scan reuses footprints by path and modification time. With the
++	// same ordered files, the validated index is already on disk.
++	if readErr == nil && updatedIndex.sameFiles(currentIndex) {
++		return updatedIndex, nil
++	}
++
++	if err := updatedIndex.serializeToFile(cachePath); err != nil {
+ 		return nil, fmt.Errorf("updating cache: %s", err)
+ 	}
+ 
+diff --git a/fontscan/index_mode_unix_test.go b/fontscan/index_mode_unix_test.go
+new file mode 100644
+--- /dev/null
++++ b/fontscan/index_mode_unix_test.go
+@@ -0,0 +1,75 @@
++//go:build unix
++
++package fontscan
++
++import (
++	"os"
++	"path/filepath"
++	"testing"
++	"time"
++
++	"golang.org/x/image/font/gofont/gobold"
++	"golang.org/x/image/font/gofont/goregular"
++)
++
++func TestIndexRefreshPreservesFilePermissions(t *testing.T) {
++	dir, cache, refresh := newIndexTest(t)
++	fontPath := filepath.Join(dir, "a.ttf")
++	writeIndexTestFont(t, fontPath, goregular.TTF, indexSentinel)
++	refresh(t)
++	info, err := os.Stat(cache)
++	if err != nil {
++		t.Fatal(err)
++	}
++	probe, err := os.Create(filepath.Join(filepath.Dir(cache), "mode-probe"))
++	if err != nil {
++		t.Fatal(err)
++	}
++	probeInfo, err := probe.Stat()
++	closeErr := probe.Close()
++	if err != nil || closeErr != nil {
++		t.Fatalf("checking default mode: stat: %v, close: %v", err, closeErr)
++	}
++	if info.Mode().Perm() != probeInfo.Mode().Perm() {
++		t.Errorf("new index mode = %o, want %o", info.Mode().Perm(), probeInfo.Mode().Perm())
++	}
++
++	const sharedMode = 0o660
++	if err := os.Chmod(cache, sharedMode); err != nil {
++		t.Fatal(err)
++	}
++	setIndexSentinel(t, cache)
++	writeIndexTestFont(t, fontPath, gobold.TTF, indexSentinel.Add(time.Minute))
++	checkIndexRefresh(t, cache, refresh(t), true)
++	info, err = os.Stat(cache)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if info.Mode().Perm() != sharedMode {
++		t.Errorf("replaced index mode = %o, want %o", info.Mode().Perm(), sharedMode)
++	}
++}
++
++func TestIndexRefreshResolvesParentOfDanglingLink(t *testing.T) {
++	dir, cache, refresh := newIndexTest(t)
++	writeIndexTestFont(t, filepath.Join(dir, "a.ttf"), goregular.TTF, indexSentinel)
++
++	cacheDir := filepath.Dir(cache)
++	targetDir := filepath.Join(cacheDir, "indexes")
++	fontDir := filepath.Join(targetDir, "fonts")
++	if err := os.MkdirAll(fontDir, 0o700); err != nil {
++		t.Fatal(err)
++	}
++	if err := os.Symlink(fontDir, filepath.Join(cacheDir, "fonts")); err != nil {
++		t.Fatal(err)
++	}
++	const relativeTarget = "fonts/../system.cache"
++	if err := os.Symlink(relativeTarget, cache); err != nil {
++		t.Fatal(err)
++	}
++
++	checkIndexRefresh(t, filepath.Join(targetDir, "system.cache"), refresh(t), true)
++	if got, err := os.Readlink(cache); err != nil || got != relativeTarget {
++		t.Fatalf("link points to %q, want %q: %v", got, relativeTarget, err)
++	}
++}
+diff --git a/fontscan/index_refresh_test.go b/fontscan/index_refresh_test.go
+new file mode 100644
+--- /dev/null
++++ b/fontscan/index_refresh_test.go
+@@ -0,0 +1,355 @@
++package fontscan
++
++import (
++	"bytes"
++	"compress/gzip"
++	"errors"
++	"io"
++	"log"
++	"os"
++	"path/filepath"
++	"runtime"
++	"sync"
++	"syscall"
++	"testing"
++	"time"
++
++	"golang.org/x/image/font/gofont/gobold"
++	"golang.org/x/image/font/gofont/goregular"
++)
++
++var indexSentinel = time.Unix(1_600_000_000, 0)
++
++func writeIndexTestFont(t *testing.T, path string, data []byte, mtime time.Time) {
++	t.Helper()
++	if err := os.WriteFile(path, data, 0o600); err != nil {
++		t.Fatal(err)
++	}
++	if err := os.Chtimes(path, mtime, mtime); err != nil {
++		t.Fatal(err)
++	}
++}
++
++func newIndexTest(t *testing.T) (string, string, func(*testing.T) systemFontsIndex) {
++	t.Helper()
++	dir := t.TempDir()
++	path := filepath.Join(t.TempDir(), "index.cache")
++	logger := log.New(io.Discard, "", 0)
++	return dir, path, func(t *testing.T) systemFontsIndex {
++		t.Helper()
++		index, err := refreshFontsIndex(logger, path, []string{dir})
++		if err != nil {
++			t.Fatal(err)
++		}
++		return index
++	}
++}
++
++func setIndexSentinel(t *testing.T, path string) {
++	t.Helper()
++	if err := os.Chtimes(path, indexSentinel, indexSentinel); err != nil {
++		t.Fatal(err)
++	}
++}
++
++func checkIndexRefresh(t *testing.T, path string, index systemFontsIndex, wantWrite bool) {
++	t.Helper()
++	info, err := os.Stat(path)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if wrote := !info.ModTime().Equal(indexSentinel); wrote != wantWrite {
++		t.Errorf("cache rewritten = %v, want %v", wrote, wantWrite)
++	}
++	disk, err := deserializeIndexFile(path)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if !disk.sameFiles(index) {
++		t.Errorf("cached files do not match the refreshed index")
++	}
++}
++
++func TestIndexRefresh(t *testing.T) {
++	dir, cache, refresh := newIndexTest(t)
++	original := filepath.Join(dir, "a.ttf")
++	writeIndexTestFont(t, original, goregular.TTF, indexSentinel)
++	index := refresh(t)
++	if len(index) != 1 || len(index[0].footprints) != 1 {
++		t.Fatal("cold scan did not find the font")
++	}
++	checkIndexRefresh(t, cache, index, true)
++
++	setIndexSentinel(t, cache)
++	checkIndexRefresh(t, cache, refresh(t), false)
++
++	added := filepath.Join(dir, "b.ttf")
++	writeIndexTestFont(t, added, gobold.TTF, indexSentinel)
++	index = refresh(t)
++	if len(index) != 2 || index[1].path != added {
++		t.Fatal("added font missing from index")
++	}
++	checkIndexRefresh(t, cache, index, true)
++
++	setIndexSentinel(t, cache)
++	renamed := filepath.Join(dir, "c.ttf")
++	if err := os.Rename(added, renamed); err != nil {
++		t.Fatal(err)
++	}
++	index = refresh(t)
++	if len(index) != 2 || index[1].path != renamed {
++		t.Fatal("renamed font missing from index")
++	}
++	checkIndexRefresh(t, cache, index, true)
++
++	setIndexSentinel(t, cache)
++	if err := os.Remove(renamed); err != nil {
++		t.Fatal(err)
++	}
++	index = refresh(t)
++	if len(index) != 1 || index[0].path != original {
++		t.Fatal("removed font still indexed")
++	}
++	checkIndexRefresh(t, cache, index, true)
++
++	oldWeight := index[0].footprints[0].Aspect.Weight
++	setIndexSentinel(t, cache)
++	writeIndexTestFont(t, original, gobold.TTF, indexSentinel.Add(time.Minute))
++	index = refresh(t)
++	if index[0].footprints[0].Aspect.Weight == oldWeight {
++		t.Fatal("modified font footprint was reused")
++	}
++	checkIndexRefresh(t, cache, index, true)
++}
++
++func TestIndexRefreshWithPreservedFontMtime(t *testing.T) {
++	dir, cache, refresh := newIndexTest(t)
++	path := filepath.Join(dir, "a.ttf")
++	replacement := filepath.Join(t.TempDir(), "replacement.ttf")
++	writeIndexTestFont(t, path, goregular.TTF, indexSentinel)
++	weight := refresh(t)[0].footprints[0].Aspect.Weight
++
++	// Reuse is based on path and mtime. A different font with the same
++	// mtime still inherits the cached footprint.
++	setIndexSentinel(t, cache)
++	writeIndexTestFont(t, replacement, gobold.TTF, indexSentinel)
++	if err := os.Rename(replacement, path); err != nil {
++		t.Fatal(err)
++	}
++	index := refresh(t)
++	if index[0].footprints[0].Aspect.Weight != weight {
++		t.Fatal("expected reuse of the existing footprint")
++	}
++	checkIndexRefresh(t, cache, index, false)
++
++	// Even with the same mtime, the refresh must check that a face loads.
++	writeIndexTestFont(t, path, []byte("invalid font"), indexSentinel)
++	logger := log.New(io.Discard, "", 0)
++	if _, err := refreshFontsIndex(logger, cache, []string{dir}); err == nil {
++		t.Fatal("refresh accepted an index with no loadable faces")
++	}
++	checkIndexRefresh(t, cache, index, false)
++}
++
++func TestIndexRefreshRepairsCorruptCache(t *testing.T) {
++	dir, cache, refresh := newIndexTest(t)
++	path := filepath.Join(dir, "a.ttf")
++	writeIndexTestFont(t, path, goregular.TTF, indexSentinel)
++	refresh(t)
++	good, err := os.ReadFile(cache)
++	if err != nil {
++		t.Fatal(err)
++	}
++	badChecksum := bytes.Clone(good)
++	badChecksum[len(badChecksum)-8] ^= 1
++	for name, data := range map[string][]byte{
++		"invalid gzip":     []byte("invalid index"),
++		"truncated body":   good[:len(good)/2],
++		"truncated footer": good[:len(good)-1],
++		"bad checksum":     badChecksum,
++	} {
++		t.Run(name, func(t *testing.T) {
++			writeIndexTestFont(t, cache, data, indexSentinel)
++			checkIndexRefresh(t, cache, refresh(t), true)
++		})
++	}
++}
++
++func TestIndexRefreshPreservesSymlinks(t *testing.T) {
++	dir, cache, refresh := newIndexTest(t)
++	fontPath := filepath.Join(dir, "a.ttf")
++	writeIndexTestFont(t, fontPath, goregular.TTF, indexSentinel)
++
++	target := filepath.Join(t.TempDir(), "target.cache")
++	// Windows determines the symlink type at creation time.
++	f, err := os.Create(target)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if err := f.Close(); err != nil {
++		t.Fatal(err)
++	}
++	inner := filepath.Join(filepath.Dir(target), "inner.cache")
++	if err := os.Symlink(filepath.Base(target), inner); err != nil {
++		const privilegeNotHeld = syscall.Errno(1314)
++		if runtime.GOOS == "windows" && errors.Is(err, privilegeNotHeld) {
++			t.Skipf("creating symbolic links requires privileges: %v", err)
++		}
++		t.Fatal(err)
++	}
++	if err := os.Symlink(inner, cache); err != nil {
++		t.Fatal(err)
++	}
++	if err := os.Remove(target); err != nil {
++		t.Fatal(err)
++	}
++
++	index := refresh(t)
++	checkIndexRefresh(t, target, index, true)
++	setIndexSentinel(t, target)
++	checkIndexRefresh(t, target, refresh(t), false)
++
++	writeIndexTestFont(t, fontPath, gobold.TTF, indexSentinel.Add(time.Minute))
++	index = refresh(t)
++	checkIndexRefresh(t, target, index, true)
++	for path, want := range map[string]string{cache: inner, inner: filepath.Base(target)} {
++		got, err := os.Readlink(path)
++		if err != nil || got != want {
++			t.Errorf("link %q points to %q, want %q: %v", path, got, want, err)
++		}
++	}
++	checkIndexDirectory(t, cache)
++}
++
++func TestIndexConcurrentReadersAndWriters(t *testing.T) {
++	dir, cache, refresh := newIndexTest(t)
++	path := filepath.Join(dir, "a.ttf")
++	writeIndexTestFont(t, path, goregular.TTF, indexSentinel)
++	old := refresh(t)
++
++	writeIndexTestFont(t, path, gobold.TTF, indexSentinel.Add(time.Minute))
++	logger := log.New(io.Discard, "", 0)
++	newIndex, err := scanFontFootprints(logger, nil, dir)
++	if err != nil {
++		t.Fatal(err)
++	}
++	reader, err := os.Open(cache)
++	if err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(func() { _ = reader.Close() })
++
++	if err := newIndex.serializeToFile(cache); err != nil {
++		t.Fatal(err)
++	}
++	held, err := deserializeIndex(reader)
++	if err != nil || !held.sameFiles(old) {
++		t.Fatalf("open reader lost its original index: %v", err)
++	}
++	if err := reader.Close(); err != nil {
++		t.Fatal(err)
++	}
++
++	start := make(chan struct{})
++	var group sync.WaitGroup
++	for _, candidate := range []systemFontsIndex{old, newIndex} {
++		group.Go(func() {
++			<-start
++			for range 8 {
++				if err := candidate.serializeToFile(cache); err != nil {
++					t.Error(err)
++					return
++				}
++			}
++		})
++	}
++	group.Go(func() {
++		<-start
++		for range 32 {
++			index, err := deserializeIndexFile(cache)
++			if err != nil {
++				t.Error(err)
++				return
++			}
++			if !index.sameFiles(old) && !index.sameFiles(newIndex) {
++				t.Error("reader saw an incomplete index")
++				return
++			}
++		}
++	})
++	close(start)
++	group.Wait()
++
++	index := refresh(t)
++	if !index.sameFiles(newIndex) {
++		t.Fatal("last refresh did not use the modified font")
++	}
++	checkIndexRefresh(t, cache, index, true)
++	checkIndexDirectory(t, cache)
++}
++
++func TestIndexFailedReplacementCleansTemporaryFile(t *testing.T) {
++	cache := filepath.Join(t.TempDir(), "index.cache")
++	if err := os.Mkdir(cache, 0o700); err != nil {
++		t.Fatal(err)
++	}
++
++	// The destination became a directory after the writer resolved it.
++	var index systemFontsIndex
++	err := index.replaceFile(cache, nil)
++	var renameErr *os.LinkError
++	if !errors.As(err, &renameErr) || renameErr.Op != "rename" || renameErr.New != cache {
++		t.Fatalf("expected a rename error for %q, got %v", cache, err)
++	}
++	info, err := os.Stat(cache)
++	if err != nil || !info.IsDir() {
++		t.Fatalf("destination directory was lost: %v", err)
++	}
++	checkIndexDirectory(t, cache)
++}
++
++func checkIndexDirectory(t *testing.T, path string) {
++	t.Helper()
++	entries, err := os.ReadDir(filepath.Dir(path))
++	if err != nil {
++		t.Fatal(err)
++	}
++	if len(entries) != 1 || entries[0].Name() != filepath.Base(path) {
++		t.Errorf("unexpected cache directory entries: %v", entries)
++	}
++}
++
++func TestIndexRefreshRejectsTrailingRecords(t *testing.T) {
++	dir, cache, refresh := newIndexTest(t)
++	writeIndexTestFont(t, filepath.Join(dir, "a.ttf"), goregular.TTF, indexSentinel)
++	refresh(t)
++
++	// Recompress a valid index with one byte after the declared record
++	// count: the refresh must treat it as corrupt and regenerate the file.
++	good, err := os.ReadFile(cache)
++	if err != nil {
++		t.Fatal(err)
++	}
++	zr, err := gzip.NewReader(bytes.NewReader(good))
++	if err != nil {
++		t.Fatal(err)
++	}
++	raw, err := io.ReadAll(zr)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if err := zr.Close(); err != nil {
++		t.Fatal(err)
++	}
++	var compressed bytes.Buffer
++	zw := gzip.NewWriter(&compressed)
++	if _, err := zw.Write(append(raw, 0)); err != nil {
++		t.Fatal(err)
++	}
++	if err := zw.Close(); err != nil {
++		t.Fatal(err)
++	}
++	writeIndexTestFont(t, cache, compressed.Bytes(), indexSentinel)
++
++	checkIndexRefresh(t, cache, refresh(t), true)
++}
+diff --git a/fontscan/replace_other.go b/fontscan/replace_other.go
+new file mode 100644
+--- /dev/null
++++ b/fontscan/replace_other.go
+@@ -0,0 +1,5 @@
++//go:build !windows
++
++package fontscan
++
++func indexReplacementBlocked(string, error) bool { return false }
+diff --git a/fontscan/replace_windows.go b/fontscan/replace_windows.go
+new file mode 100644
+--- /dev/null
++++ b/fontscan/replace_windows.go
+@@ -0,0 +1,18 @@
++package fontscan
++
++import (
++	"errors"
++	"os"
++	"syscall"
++)
++
++func indexReplacementBlocked(path string, err error) bool {
++	const sharingViolation = syscall.Errno(32)
++	if !errors.Is(err, sharingViolation) && !errors.Is(err, syscall.ERROR_ACCESS_DENIED) {
++		return false
++	}
++	// A reader can prevent replacement on Windows. Keep the previous
++	// file and use the refreshed in-memory index for this process.
++	info, statErr := os.Stat(path)
++	return statErr == nil && info.Mode().IsRegular()
++}
+diff --git a/fontscan/scan.go b/fontscan/scan.go
+--- a/fontscan/scan.go
++++ b/fontscan/scan.go
+@@ -8,6 +8,7 @@
+ 	"os/user"
+ 	"path/filepath"
+ 	"runtime"
++	"slices"
+ 	"sort"
+ 	"strings"
+ 
+@@ -170,13 +171,21 @@
+ type systemFontsIndex []fileFootprints
+ 
+ func (sfi systemFontsIndex) flatten() fontSet {
+-	var out fontSet
++	count := 0
+ 	for _, file := range sfi {
+-		for _, fp := range file.footprints {
+-			out = append(out, fp)
+-		}
++		count += len(file.footprints)
++	}
++	out := make(fontSet, 0, count)
++	for _, file := range sfi {
++		out = append(out, file.footprints...)
+ 	}
+ 	return out
++}
++
++func (sfi systemFontsIndex) sameFiles(other systemFontsIndex) bool {
++	return slices.EqualFunc(sfi, other, func(a, b fileFootprints) bool {
++		return a.path == b.path && a.modTime == b.modTime
++	})
+ }
+ 
+ // assertValid makes sur at least one face is valid
+@@ -204,9 +213,11 @@
+ }
+ 
+ type footprintScanner struct {
+-	previousIndex map[string]fileFootprints // reference index, to be updated
+-
+-	dst systemFontsIndex // accumulated footprints
++	previousIndex systemFontsIndex
++	matched       int // ordered prefix that can be reused directly
++	byPath        map[string]fileFootprints
++
++	dst systemFontsIndex // accumulated after the first mismatch
+ 
+ 	// used to reduce allocations
+ 	scanBuffer
+@@ -217,20 +228,30 @@
+ 	cmapBuffer  [][2]rune
+ }
+ 
+-func newFootprintAccumulator(currentIndex systemFontsIndex) footprintScanner {
+-	// map font files to their footprints
+-	out := footprintScanner{previousIndex: make(map[string]fileFootprints, len(currentIndex))}
+-	for _, fp := range currentIndex {
+-		out.previousIndex[fp.path] = fp
+-	}
+-	return out
+-}
+-
+ func (fa *footprintScanner) consume(path string, info os.FileInfo) error {
+ 	modTime := newTimeStamp(info)
+ 
++	// Validate each file during the walk. Keep the decoded index as-is
++	// until a changed file or a different walk order requires a rebuild.
++	if fa.byPath == nil {
++		if fa.matched < len(fa.previousIndex) {
++			entry := fa.previousIndex[fa.matched]
++			if entry.path == path && entry.modTime == modTime {
++				fa.matched++
++				return nil
++			}
++		}
++
++		fa.byPath = make(map[string]fileFootprints, len(fa.previousIndex))
++		for _, entry := range fa.previousIndex {
++			fa.byPath[entry.path] = entry
++		}
++		fa.dst = make(systemFontsIndex, fa.matched, len(fa.previousIndex))
++		copy(fa.dst, fa.previousIndex[:fa.matched])
++	}
++
+ 	// try to avoid scanning the file
+-	if indexedFile, has := fa.previousIndex[path]; has && indexedFile.modTime == modTime {
++	if indexedFile, has := fa.byPath[path]; has && indexedFile.modTime == modTime {
+ 		// we already have an up to date scan of the file:
+ 		// skip the scan and add the current footprints
+ 		fa.dst = append(fa.dst, indexedFile)
+@@ -291,12 +312,19 @@
+ 	// do not add a file twice. The walk does not resolve symlinks.
+ 	visited := make(map[string]bool)
+ 
+-	accu := newFootprintAccumulator(currentIndex)
++	accu := footprintScanner{previousIndex: currentIndex}
+ 	for _, dir := range dirs {
+ 		err := accu.scanDirectory(logger, dir, visited)
+ 		if err != nil {
+ 			return nil, err
+ 		}
+ 	}
++	if accu.byPath == nil {
++		if accu.matched == len(currentIndex) {
++			return currentIndex, nil
++		}
++		// Only trailing entries disappeared. Release their footprints.
++		return slices.Clone(currentIndex[:accu.matched]), nil
++	}
+ 	return accu.dst, nil
+ }
+diff --git a/fontscan/serialize.go b/fontscan/serialize.go
+--- a/fontscan/serialize.go
++++ b/fontscan/serialize.go
+@@ -3,6 +3,7 @@
+ import (
+ 	"bytes"
+ 	"compress/gzip"
++	"crypto/rand"
+ 	"encoding/binary"
+ 	"errors"
+ 	"fmt"
+@@ -261,6 +262,15 @@
+ 		out = append(out, fp)
+ 	}
+ 
++	// Reading to EOF verifies the gzip checksum even when the last record
++	// ends before the trailer. Reject extra data without buffering it.
++	if _, err := io.ReadFull(r, buf[:1]); err != io.EOF {
++		if err == nil {
++			return nil, errors.New("unexpected data after font index")
++		}
++		return nil, fmt.Errorf("invalid index trailer: %w", err)
++	}
++
+ 	return out, nil
+ }
+ 
+@@ -276,20 +286,95 @@
+ }
+ 
+ func (index systemFontsIndex) serializeToFile(cachePath string) error {
+-	dir, _ := filepath.Split(cachePath)
++	dir := filepath.Dir(cachePath)
+ 	if err := os.MkdirAll(dir, 0o700); err != nil {
+ 		return fmt.Errorf("unable to create system font cache dir %q: %w", dir, err)
+ 	}
+-	f, err := os.Create(cachePath)
+-	if err != nil {
+-		return err
+-	}
+-
+-	err = index.serializeTo(f)
+-	if err != nil {
+-		return err
+-	}
+-
+-	err = f.Close()
+-	return err
+-}
++	cachePath, info, err := indexWriteTarget(cachePath)
++	if err != nil {
++		return err
++	}
++	return index.replaceFile(cachePath, info)
++}
++
++func (index systemFontsIndex) replaceFile(cachePath string, info os.FileInfo) error {
++	mode := os.FileMode(0o666) // match os.Create, including the caller's umask
++	if info != nil {
++		mode = 0o600 // apply the existing permissions before publication
++	}
++	tempPath := filepath.Join(filepath.Dir(cachePath), ".font-index-"+rand.Text())
++	f, err := os.OpenFile(tempPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
++	if err != nil {
++		return err
++	}
++	defer os.Remove(tempPath)
++
++	writeErr := index.serializeTo(f)
++	if writeErr == nil && info != nil {
++		writeErr = f.Chmod(info.Mode().Perm())
++	}
++	closeErr := f.Close()
++	if err := errors.Join(writeErr, closeErr); err != nil {
++		return err
++	}
++	if err := os.Rename(tempPath, cachePath); err != nil {
++		if indexReplacementBlocked(cachePath, err) {
++			return nil
++		}
++		return err
++	}
++	return nil
++}
++
++// indexWriteTarget follows the final link so that publishing the index
++// replaces its target. A dangling link can still point to a new cache file.
++func indexWriteTarget(path string) (string, os.FileInfo, error) {
++	for range 40 {
++		info, err := os.Lstat(path)
++		if errors.Is(err, os.ErrNotExist) {
++			return path, nil, nil
++		}
++		if err != nil {
++			return "", nil, err
++		}
++		if info.Mode().IsRegular() {
++			return path, info, nil
++		}
++		if info.Mode()&os.ModeSymlink == 0 {
++			return "", nil, fmt.Errorf("font index %q is not a regular file", path)
++		}
++
++		resolved, err := filepath.EvalSymlinks(path)
++		if err == nil {
++			path = resolved
++			continue
++		}
++		if !errors.Is(err, os.ErrNotExist) {
++			return "", nil, err
++		}
++		target, err := os.Readlink(path)
++		if err != nil {
++			return "", nil, err
++		}
++		if !filepath.IsAbs(target) {
++			if filepath.VolumeName(target) != "" || (len(target) > 0 && os.IsPathSeparator(target[0])) {
++				return "", nil, fmt.Errorf("ambiguous font index link target %q", target)
++			}
++			dir, _ := filepath.Split(path)
++			target = dir + target
++		}
++
++		// Resolve the parent before cleaning the path. A ".." after a
++		// directory link refers to the parent of its resolved target.
++		dir, name := filepath.Split(target)
++		if name == "" || name == "." || name == ".." {
++			return "", nil, fmt.Errorf("invalid font index link target %q", target)
++		}
++		dir, err = filepath.EvalSymlinks(dir)
++		if err != nil {
++			return "", nil, err
++		}
++		path = filepath.Join(dir, name)
++	}
++	return "", nil, fmt.Errorf("too many symbolic links for font index %q", path)
++}

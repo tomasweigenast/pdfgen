@@ -79,7 +79,7 @@ func NewFace(data []byte, index int) (*Face, error) {
 	if err != nil {
 		return nil, fmt.Errorf("loading font: %w", err)
 	}
-	return newFace(raw, index, ld, gt), nil
+	return newFace(newFontData(raw), index, ld, gt), nil
 }
 
 // parseFont parses the tables of a font. The parser sizes and indexes its
@@ -95,11 +95,21 @@ func parseFont(ld *opentype.Loader) (ft *font.Font, err error) {
 	return font.NewFont(ld)
 }
 
-func newFace(raw []byte, index int, ld *opentype.Loader, gt *font.Font) *Face {
+// fontData pairs a font's bytes with the digest prefix used by all its faces.
+type fontData struct {
+	raw    []byte
+	digest [8]byte
+}
+
+func newFontData(raw []byte) fontData {
 	sum := sha256.Sum256(raw)
+	return fontData{raw: raw, digest: [8]byte(sum[:8])}
+}
+
+func newFace(data fontData, index int, ld *opentype.Loader, gt *font.Font) *Face {
 	f := &Face{
-		ID:     hex.EncodeToString(sum[:8]) + "-" + strconv.Itoa(index),
-		Raw:    raw,
+		ID:     hex.EncodeToString(data.digest[:]) + "-" + strconv.Itoa(index),
+		Raw:    data.raw,
 		Index:  index,
 		GoText: font.NewFace(gt),
 		IsCFF:  ld.HasTable(opentype.MustNewTag("CFF ")) || ld.HasTable(opentype.MustNewTag("CFF2")),

@@ -8,6 +8,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 
@@ -170,13 +171,21 @@ func (fh *timeStamp) deserialize(src []byte) {
 type systemFontsIndex []fileFootprints
 
 func (sfi systemFontsIndex) flatten() fontSet {
-	var out fontSet
+	count := 0
 	for _, file := range sfi {
-		for _, fp := range file.footprints {
-			out = append(out, fp)
-		}
+		count += len(file.footprints)
+	}
+	out := make(fontSet, 0, count)
+	for _, file := range sfi {
+		out = append(out, file.footprints...)
 	}
 	return out
+}
+
+func (sfi systemFontsIndex) sameFiles(other systemFontsIndex) bool {
+	return slices.EqualFunc(sfi, other, func(a, b fileFootprints) bool {
+		return a.path == b.path && a.modTime == b.modTime
+	})
 }
 
 // assertValid makes sur at least one face is valid
@@ -204,9 +213,11 @@ type fileFootprints struct {
 }
 
 type footprintScanner struct {
-	previousIndex map[string]fileFootprints // reference index, to be updated
+	previousIndex systemFontsIndex
+	matched       int // ordered prefix that can be reused directly
+	byPath        map[string]fileFootprints
 
-	dst systemFontsIndex // accumulated footprints
+	dst systemFontsIndex // accumulated after the first mismatch
 
 	// used to reduce allocations
 	scanBuffer
@@ -217,20 +228,30 @@ type scanBuffer struct {
 	cmapBuffer  [][2]rune
 }
 
-func newFootprintAccumulator(currentIndex systemFontsIndex) footprintScanner {
-	// map font files to their footprints
-	out := footprintScanner{previousIndex: make(map[string]fileFootprints, len(currentIndex))}
-	for _, fp := range currentIndex {
-		out.previousIndex[fp.path] = fp
-	}
-	return out
-}
-
 func (fa *footprintScanner) consume(path string, info os.FileInfo) error {
 	modTime := newTimeStamp(info)
 
+	// Validate each file during the walk. Keep the decoded index as-is
+	// until a changed file or a different walk order requires a rebuild.
+	if fa.byPath == nil {
+		if fa.matched < len(fa.previousIndex) {
+			entry := fa.previousIndex[fa.matched]
+			if entry.path == path && entry.modTime == modTime {
+				fa.matched++
+				return nil
+			}
+		}
+
+		fa.byPath = make(map[string]fileFootprints, len(fa.previousIndex))
+		for _, entry := range fa.previousIndex {
+			fa.byPath[entry.path] = entry
+		}
+		fa.dst = make(systemFontsIndex, fa.matched, len(fa.previousIndex))
+		copy(fa.dst, fa.previousIndex[:fa.matched])
+	}
+
 	// try to avoid scanning the file
-	if indexedFile, has := fa.previousIndex[path]; has && indexedFile.modTime == modTime {
+	if indexedFile, has := fa.byPath[path]; has && indexedFile.modTime == modTime {
 		// we already have an up to date scan of the file:
 		// skip the scan and add the current footprints
 		fa.dst = append(fa.dst, indexedFile)
@@ -291,12 +312,19 @@ func scanFontFootprints(logger Logger, currentIndex systemFontsIndex, dirs ...st
 	// do not add a file twice. The walk does not resolve symlinks.
 	visited := make(map[string]bool)
 
-	accu := newFootprintAccumulator(currentIndex)
+	accu := footprintScanner{previousIndex: currentIndex}
 	for _, dir := range dirs {
 		err := accu.scanDirectory(logger, dir, visited)
 		if err != nil {
 			return nil, err
 		}
+	}
+	if accu.byPath == nil {
+		if accu.matched == len(currentIndex) {
+			return currentIndex, nil
+		}
+		// Only trailing entries disappeared. Release their footprints.
+		return slices.Clone(currentIndex[:accu.matched]), nil
 	}
 	return accu.dst, nil
 }

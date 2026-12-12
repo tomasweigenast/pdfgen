@@ -3,6 +3,7 @@ package fontscan
 import (
 	"bytes"
 	"compress/gzip"
+	"crypto/rand"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -186,8 +187,15 @@ func (ff *fileFootprints) deserializeFrom(src []byte) error {
 // Version 8 excludes code points mapped to glyph 0 from rune coverage.
 const cacheFormatVersion = 8
 
-// serialize into binary format, compressed with gzip
+// serialize into binary format, compressed with gzip, with this build's
+// stamp in the gzip header (see indexStamp)
 func (index systemFontsIndex) serializeTo(w io.Writer) error {
+	return index.serializeStampedTo(w, indexStamp())
+}
+
+// serializeStampedTo writes the index with the given stamp, which is
+// either nil or indexStampSize bytes.
+func (index systemFontsIndex) serializeStampedTo(w io.Writer, stamp []byte) error {
 	// version as uint16 + len as uint32 + somewhat the minimum size for a footprint
 	buffer := make([]byte, 6, max(6, 4+len(index)*(aspectSize+1+2)))
 	binary.BigEndian.PutUint16(buffer[:], cacheFormatVersion)
@@ -205,6 +213,9 @@ func (index systemFontsIndex) serializeTo(w io.Writer) error {
 		binary.BigEndian.PutUint32(buffer[n:], uint32(size))
 	}
 	wr := gzip.NewWriter(w)
+	if stamp != nil {
+		wr.Header.Extra = stampExtra(stamp)
+	}
 	_, err := wr.Write(buffer)
 	if err != nil {
 		return fmt.Errorf("serializing font footprints: %s", err)
@@ -216,11 +227,12 @@ func (index systemFontsIndex) serializeTo(w io.Writer) error {
 	return nil
 }
 
-// parses the format written by `fontIndex.serializeTo`
-func deserializeIndex(src io.Reader) (systemFontsIndex, error) {
+// parses the format written by `fontIndex.serializeTo`, returning the
+// stamp of the index, or nil when it has none
+func deserializeIndex(src io.Reader) (systemFontsIndex, []byte, error) {
 	r, err := gzip.NewReader(src)
 	if err != nil {
-		return nil, fmt.Errorf("invalid compressed index file: %s", err)
+		return nil, nil, fmt.Errorf("invalid compressed index file: %s", err)
 	}
 	defer r.Close()
 
@@ -232,64 +244,147 @@ func deserializeIndex(src io.Reader) (systemFontsIndex, error) {
 
 	// read the expected length
 	if _, err := io.ReadFull(r, buf[:]); err != nil {
-		return nil, fmt.Errorf("invalid index format: %s", err)
+		return nil, nil, fmt.Errorf("invalid index format: %s", err)
 	}
 	version := binary.BigEndian.Uint16(buf[:])
 	if version != cacheFormatVersion {
-		return nil, fmt.Errorf("different index version format: found %d", version)
+		return nil, nil, fmt.Errorf("different index version format: found %d", version)
 	}
 	L := binary.BigEndian.Uint32(buf[2:])
 	for i := uint32(0); i < L; i++ {
 		// size of the encoded footprint
 		if _, err := io.ReadFull(r, buf[:4]); err != nil {
-			return nil, fmt.Errorf("invalid index: %s", err)
+			return nil, nil, fmt.Errorf("invalid index: %s", err)
 		}
 		size := binary.BigEndian.Uint32(buf[:4])
 		// buffer the fileFootprints segment
 		buffer.Reset()
 		_, err := io.CopyN(&buffer, r, int64(size))
 		if err != nil {
-			return nil, fmt.Errorf("invalid index: %s", err)
+			return nil, nil, fmt.Errorf("invalid index: %s", err)
 		}
 
 		var fp fileFootprints
 		err = fp.deserializeFrom(buffer.Bytes())
 		if err != nil {
-			return nil, fmt.Errorf("invalid index: %s", err)
+			return nil, nil, fmt.Errorf("invalid index: %s", err)
 		}
 
 		out = append(out, fp)
 	}
 
-	return out, nil
+	// Reading to EOF verifies the gzip checksum even when the last record
+	// ends before the trailer. Reject extra data without buffering it.
+	if _, err := io.ReadFull(r, buf[:1]); err != io.EOF {
+		if err == nil {
+			return nil, nil, errors.New("unexpected data after font index")
+		}
+		return nil, nil, fmt.Errorf("invalid index trailer: %w", err)
+	}
+
+	return out, extraStamp(r.Header.Extra), nil
 }
 
-func deserializeIndexFile(cachePath string) (systemFontsIndex, error) {
+func deserializeIndexFile(cachePath string) (systemFontsIndex, []byte, error) {
 	f, err := os.Open(cachePath)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer f.Close()
 
-	out, err := deserializeIndex(f)
-	return out, err
+	return deserializeIndex(f)
 }
 
 func (index systemFontsIndex) serializeToFile(cachePath string) error {
-	dir, _ := filepath.Split(cachePath)
+	dir := filepath.Dir(cachePath)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("unable to create system font cache dir %q: %w", dir, err)
 	}
-	f, err := os.Create(cachePath)
+	cachePath, info, err := indexWriteTarget(cachePath)
 	if err != nil {
 		return err
 	}
+	return index.replaceFile(cachePath, info)
+}
 
-	err = index.serializeTo(f)
+func (index systemFontsIndex) replaceFile(cachePath string, info os.FileInfo) error {
+	mode := os.FileMode(0o666) // match os.Create, including the caller's umask
+	if info != nil {
+		mode = 0o600 // apply the existing permissions before publication
+	}
+	tempPath := filepath.Join(filepath.Dir(cachePath), ".font-index-"+rand.Text())
+	f, err := os.OpenFile(tempPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
 	if err != nil {
 		return err
 	}
+	defer os.Remove(tempPath)
 
-	err = f.Close()
-	return err
+	writeErr := index.serializeTo(f)
+	if writeErr == nil && info != nil {
+		writeErr = f.Chmod(info.Mode().Perm())
+	}
+	closeErr := f.Close()
+	if err := errors.Join(writeErr, closeErr); err != nil {
+		return err
+	}
+	if err := os.Rename(tempPath, cachePath); err != nil {
+		if indexReplacementBlocked(cachePath, err) {
+			return nil
+		}
+		return err
+	}
+	return nil
+}
+
+// indexWriteTarget follows the final link so that publishing the index
+// replaces its target. A dangling link can still point to a new cache file.
+func indexWriteTarget(path string) (string, os.FileInfo, error) {
+	for range 40 {
+		info, err := os.Lstat(path)
+		if errors.Is(err, os.ErrNotExist) {
+			return path, nil, nil
+		}
+		if err != nil {
+			return "", nil, err
+		}
+		if info.Mode().IsRegular() {
+			return path, info, nil
+		}
+		if info.Mode()&os.ModeSymlink == 0 {
+			return "", nil, fmt.Errorf("font index %q is not a regular file", path)
+		}
+
+		resolved, err := filepath.EvalSymlinks(path)
+		if err == nil {
+			path = resolved
+			continue
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return "", nil, err
+		}
+		target, err := os.Readlink(path)
+		if err != nil {
+			return "", nil, err
+		}
+		if !filepath.IsAbs(target) {
+			if filepath.VolumeName(target) != "" || (len(target) > 0 && os.IsPathSeparator(target[0])) {
+				return "", nil, fmt.Errorf("ambiguous font index link target %q", target)
+			}
+			dir, _ := filepath.Split(path)
+			target = dir + target
+		}
+
+		// Resolve the parent before cleaning the path. A ".." after a
+		// directory link refers to the parent of its resolved target.
+		dir, name := filepath.Split(target)
+		if name == "" || name == "." || name == ".." {
+			return "", nil, fmt.Errorf("invalid font index link target %q", target)
+		}
+		dir, err = filepath.EvalSymlinks(dir)
+		if err != nil {
+			return "", nil, err
+		}
+		path = filepath.Join(dir, name)
+	}
+	return "", nil, fmt.Errorf("too many symbolic links for font index %q", path)
 }

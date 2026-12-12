@@ -9,7 +9,9 @@
 // module's import paths, disables imported go:generate directives, formats
 // the files, applies the patches in order (failing on any conflict) and
 // writes VENDOR.md with the revision, licenses and SHA-256 hashes of the
-// patches and files. Nothing is written until the whole copy is built, so a
+// patches and files. When the manifest names a digest package, the
+// generator also writes copy_digest.go there, declaring the SHA-256 of the
+// copy's non-test files after patching. Nothing is written until the whole copy is built, so a
 // failure leaves the installed tree as it was.
 //
 // Usage:

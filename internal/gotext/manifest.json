@@ -21,7 +21,13 @@
     "LICENSE",
     "harfbuzz/LICENSE"
   ],
-  "patches": [],
+  "digest": "fontscan",
+  "patches": [
+    "0001-skip-current-font-index-write.patch",
+    "0002-trust-own-font-index.patch",
+    "0003-system-font-loader.patch",
+    "0004-decode-glyf-glyphs-on-demand.patch"
+  ],
   "local": [
     "generate.go",
     "harfbuzz/staticcheck.conf",

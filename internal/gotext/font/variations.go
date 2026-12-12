@@ -62,8 +62,8 @@ func checkTupleAxisCount(t tables.Tuple, axisCount int) error {
 	return nil
 }
 
-func newGvar(table tables.Gvar, glyf tables.Glyf, axisCount int) (gvar, error) {
-	if len(table.GlyphVariationDatas) != len(glyf) {
+func newGvar(table tables.Gvar, glyf glyfTable, axisCount int) (gvar, error) {
+	if len(table.GlyphVariationDatas) != glyf.len() {
 		return gvar{}, fmt.Errorf("invalid 'gvar' table: mismatch in glyphs count")
 	}
 	for _, ts := range table.SharedTuples.SharedTuples {
@@ -95,7 +95,7 @@ func newGvar(table tables.Gvar, glyf tables.Glyf, axisCount int) (gvar, error) {
 			tvs[j].TupleVariationHeader = header
 		}
 
-		pointsNumberCountAll := pointNumbersCount(glyf[i]) + phantomCount
+		pointsNumberCountAll := glyf.pointCount(tables.GlyphID(i)) + phantomCount
 		err := parseGlyphVariationSerializedData(vs.SerializedData,
 			vs.HasSharedPointNumbers(), pointsNumberCountAll, false, tvs)
 		if err != nil {

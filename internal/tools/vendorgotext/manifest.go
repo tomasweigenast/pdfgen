@@ -35,6 +35,12 @@ type Manifest struct {
 	// Licenses are the license files copied verbatim.
 	Licenses []string `json:"licenses"`
 
+	// Digest, when set, names one of Packages that receives a generated
+	// copy_digest.go declaring copyDigest, the SHA-256 of the copy's
+	// non-test files after patching. Code in the copy can use it to tell
+	// data it wrote from data written by any other version of the copy.
+	Digest string `json:"digest,omitempty"`
+
 	// Patches are the file names under patches/, applied in this order.
 	Patches []string `json:"patches"`
 
@@ -136,6 +142,9 @@ func (m *Manifest) validate() error {
 		if m.isLocal(p) || m.isLocal(p+"/x") {
 			return fmt.Errorf("%s is both generated and local", p)
 		}
+	}
+	if m.Digest != "" && !slices.Contains(m.Packages, m.Digest) {
+		return fmt.Errorf("digest package %q is not listed in packages", m.Digest)
 	}
 	for i, name := range m.Patches {
 		if !patchNameRE.MatchString(name) {
