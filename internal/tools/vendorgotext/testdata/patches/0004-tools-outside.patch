@@ -1,0 +1,6 @@
+--- a/tools/main.go
++++ b/tools/main.go
+@@ -1,2 +1,2 @@
+-// Command tools is a generator that is not copied.
++// Command tools is a generator that is not in the copy.
+ package main

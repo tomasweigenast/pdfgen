@@ -1,0 +1,10 @@
+--- a/b/b.go
++++ /dev/null
+@@ -1,7 +0,0 @@
+-// Package b is part of the fake module.
+-package b
+-
+-// Name returns a name.
+-func Name() string {
+-	return "world"
+-}

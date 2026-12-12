@@ -1,0 +1,14 @@
+diff --git a/a/extra.go b/a/extra.go
+new file mode 100644
+--- /dev/null
++++ b/a/extra.go
+@@ -0,0 +1,9 @@
++package a
++
++import "example.com/source/b"
++
++//go:generate echo added by a patch
++
++// Extra is added by a patch that still names the source module.
++func Extra() string { return b.Name() }
++

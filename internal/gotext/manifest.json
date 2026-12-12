@@ -1,0 +1,52 @@
+{
+  "module": "github.com/go-text/typesetting",
+  "version": "v0.3.6-0.20261006155729-e49e2bdf1e4b",
+  "commit": "e49e2bdf1e4b82a816d663c5861f830800e2ae3b",
+  "sum": "h1:+YpMAu+RHFD0dpib3oSbF7itU7TiZ4YffS0LMfXWQLw=",
+  "import_path": "github.com/tomasweigenast/pdfgen/internal/gotext",
+  "packages": [
+    "bidi",
+    "font",
+    "font/cff",
+    "font/cff/interpreter",
+    "font/opentype",
+    "font/opentype/tables",
+    "fontscan",
+    "harfbuzz",
+    "internal/unicodedata",
+    "language",
+    "segmenter"
+  ],
+  "licenses": [
+    "LICENSE",
+    "harfbuzz/LICENSE"
+  ],
+  "patches": [],
+  "local": [
+    "generate.go",
+    "manifest.json",
+    "patches/"
+  ],
+  "tests": {
+    "packages": [
+      "di",
+      "shaping",
+      "testutils"
+    ],
+    "data": [
+      "bidi/test/",
+      "font/testdata/",
+      "fontscan/fontconfig_test/",
+      "segmenter/test/"
+    ],
+    "require": [
+      {
+        "path": "github.com/go-text/typesetting-utils",
+        "version": "v0.0.0-20260922124329-7d4869a3934e",
+        "sum": "h1:ARqqlg1JI1oiFHTGKXqh08omHnZuPrMcwtrEGELOW/E=",
+        "go_mod_sum": "h1:3/62I4La/HBRX9TcTpBj4eipLiwzf+vhI+7whTc9V7o="
+      }
+    ],
+    "sums": []
+  }
+}

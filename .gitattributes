@@ -2,3 +2,7 @@
 # Expected documents are compared byte for byte.
 internal/text/fonts/testdata/colr/*.svg -text
 *.dict.gz binary
+# The generated go-text copy, its patches and the generator's fixtures are
+# compared and patched byte for byte.
+internal/gotext/** -text
+internal/tools/vendorgotext/testdata/** -text
