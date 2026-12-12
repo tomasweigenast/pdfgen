@@ -367,7 +367,7 @@ func inlineLineWidths(
 }
 
 func wrapsIntrinsicText(box boxes.Box) bool {
-	switch box.Base().Style.WhiteSpace() {
+	switch box.Base().Style.WrapWhiteSpace() {
 	case "normal", "pre-wrap", "pre-line":
 		return true
 	}

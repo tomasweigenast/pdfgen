@@ -641,7 +641,7 @@ func (s *inlineSplit) canBreakBefore(child boxes.Box, last, first boundary) bool
 		// is not separated from the leader by a break opportunity of its own.
 		last = boundary{Kind: characterBoundary, Rune: '\u00a0'}
 	default:
-		if ws := s.box.Base().Style.WhiteSpace(); ws == "pre" || ws == "nowrap" {
+		if ws := s.box.Base().Style.WrapWhiteSpace(); ws == "pre" || ws == "nowrap" {
 			return false
 		}
 	}

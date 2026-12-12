@@ -18,6 +18,8 @@ func init() {
 	registerExpander(generic([]string{"overflow-x", "overflow-y"}, overflowParts), "overflow")
 	registerExpander(generic([]string{"max-lines", "continue", "block-ellipsis"}, lineClampParts), "line-clamp")
 	registerExpander(generic([]string{"-all", "-last"}, textAlignParts), "text-align")
+	registerExpander(generic([]string{"-mode", "-style"}, textWrapParts), "text-wrap")
+	registerExpander(generic([]string{"white-space", "text-wrap-mode"}, whiteSpaceParts), "white-space")
 }
 
 func ident(like syntax.Node, name string) syntax.Node {
@@ -352,4 +354,53 @@ func overflowParts(tokens []syntax.Node, _, _ string) ([]part, error) {
 		return []part{{"overflow-x", tokens[:1]}, {"overflow-y", tokens[1:]}}, nil
 	}
 	return nil, tk.Invalid("overflow takes one or two values")
+}
+
+// textWrapParts splits text-wrap, which is text-wrap-mode and text-wrap-style
+// in either order (CSS Text 4 §6.1).
+func textWrapParts(tokens []syntax.Node, _, _ string) ([]part, error) {
+	var mode, style []syntax.Node
+	for _, token := range tokens {
+		switch tk.GetKeyword(token) {
+		case "wrap", "nowrap":
+			if mode != nil {
+				return nil, tk.ErrInvalid
+			}
+			mode = []syntax.Node{token}
+		case "auto", "balance", "stable", "pretty":
+			if style != nil {
+				return nil, tk.ErrInvalid
+			}
+			style = []syntax.Node{token}
+		default:
+			return nil, tk.ErrInvalid
+		}
+	}
+	if len(tokens) == 0 {
+		return nil, tk.ErrInvalid
+	}
+	var parts []part
+	if mode != nil {
+		parts = append(parts, part{"-mode", mode})
+	}
+	if style != nil {
+		parts = append(parts, part{"-style", style})
+	}
+	return parts, nil
+}
+
+// whiteSpaceParts expands white-space. The property stays a single keyword
+// that holds the white space collapsing and preserving of the shorthand
+// (CSS Text 4 §3); the wrapping it implies is also set in text-wrap-mode, so
+// that a white-space declaration overrides an inherited text-wrap-mode.
+func whiteSpaceParts(tokens []syntax.Node, _, _ string) ([]part, error) {
+	if len(tokens) != 1 {
+		return nil, tk.ErrInvalid
+	}
+	mode := "wrap"
+	switch tk.GetSingleKeyword(tokens) {
+	case "pre", "nowrap":
+		mode = "nowrap"
+	}
+	return []part{{"white-space", tokens}, {"text-wrap-mode", []syntax.Node{ident(tokens[0], mode)}}}, nil
 }

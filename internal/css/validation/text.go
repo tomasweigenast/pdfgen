@@ -20,6 +20,8 @@ func init() {
 	register(singleToken(plain(lengthOrNone(true))), 0, "text-indent")
 	register(keywordOf("none", "uppercase", "lowercase", "capitalize", "full-width"), 0, "text-transform")
 	register(keywordOf("normal", "pre", "nowrap", "pre-wrap", "pre-line"), 0, "white-space")
+	register(keywordOf("wrap", "nowrap"), 0, "text-wrap-mode")
+	register(keywordOf("auto", "balance", "stable", "pretty"), 0, "text-wrap-style")
 	register(keywordOf("anywhere", "normal", "break-word"), 0, "overflow-wrap")
 	register(keywordOf("normal", "break-all"), 0, "word-break")
 	register(singleToken(plain(validateTabSize)), 0, "tab-size")

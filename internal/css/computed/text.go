@@ -31,7 +31,7 @@ func (s *Style) newLineBreakStyle() *linebreak.Style {
 		WordSpacing:   float64(s.WordSpacing()),
 		LineHeight:    s.fontLineHeight(),
 
-		WhiteSpace:   string(s.WhiteSpace()),
+		WhiteSpace:   string(s.WrapWhiteSpace()),
 		WordBreak:    string(s.WordBreak()),
 		OverflowWrap: string(s.OverflowWrap()),
 
@@ -103,3 +103,27 @@ const (
 	// any page, and small enough to convert to layout units.
 	maxTabLength = 1 << 20
 )
+
+// WrapWhiteSpace returns white-space combined with text-wrap-mode: the
+// shorthand keyword that has the white space handling of white-space and the
+// wrapping of text-wrap-mode (CSS Text 4 §3). pre-line has no non-wrapping
+// counterpart among the keywords, so it keeps wrapping.
+func (s *Style) WrapWhiteSpace() props.Keyword {
+	ws := s.WhiteSpace()
+	if s.TextWrapMode() == "nowrap" {
+		switch ws {
+		case "normal":
+			return "nowrap"
+		case "pre-wrap":
+			return "pre"
+		}
+		return ws
+	}
+	switch ws {
+	case "nowrap":
+		return "normal"
+	case "pre":
+		return "pre-wrap"
+	}
+	return ws
+}

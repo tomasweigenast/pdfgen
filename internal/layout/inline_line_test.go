@@ -87,7 +87,7 @@ func TestIterLineBoxesPercentageIndent(t *testing.T) {
 
 func TestGetNextLineboxHasNoLineAfterTheLastText(t *testing.T) {
 	f := newLineFixture(t, `<p style="font: 10px testfont">aa`, "p", 100)
-	result := getNextLinebox(f.ctx, f.line, f.block, 0, 0, ResumeAt{0: {2: nil}}, &positionedBoxes{}, nil, nil)
+	result := getNextLinebox(f.ctx, f.line, f.block, 0, 0, ResumeAt{0: {2: nil}}, &positionedBoxes{}, nil, nil, 0)
 	if result.Line != nil {
 		t.Fatalf("got a line %v after all the text, want none", result.Line)
 	}
@@ -95,7 +95,7 @@ func TestGetNextLineboxHasNoLineAfterTheLastText(t *testing.T) {
 
 func TestGetNextLineboxSkipsSpacesAfterTheResumePoint(t *testing.T) {
 	f := newLineFixture(t, `<p style="font: 10px testfont">aa   bb`, "p", 100)
-	result := getNextLinebox(f.ctx, f.line, f.block, 0, 0, ResumeAt{0: {2: nil}}, &positionedBoxes{}, nil, nil)
+	result := getNextLinebox(f.ctx, f.line, f.block, 0, 0, ResumeAt{0: {2: nil}}, &positionedBoxes{}, nil, nil, 0)
 	if result.Line == nil {
 		t.Fatal("no line")
 	}

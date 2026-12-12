@@ -502,6 +502,12 @@ func (s *Style) TextTransform() props.Keyword { return get[props.Keyword](s, pro
 // WhiteSpace returns the value of the white-space property.
 func (s *Style) WhiteSpace() props.Keyword { return get[props.Keyword](s, props.PropWhiteSpace) }
 
+// TextWrapMode returns the value of the text-wrap-mode property.
+func (s *Style) TextWrapMode() props.Keyword { return get[props.Keyword](s, props.PropTextWrapMode) }
+
+// TextWrapStyle returns the value of the text-wrap-style property.
+func (s *Style) TextWrapStyle() props.Keyword { return get[props.Keyword](s, props.PropTextWrapStyle) }
+
 // WordBreak returns the value of the word-break property.
 func (s *Style) WordBreak() props.Keyword { return get[props.Keyword](s, props.PropWordBreak) }
 

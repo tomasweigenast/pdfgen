@@ -255,7 +255,9 @@ items:
 			// The anonymous style is shared with the text box: neither the
 			// leader can break nor its spaces collapse.
 			leader.Base().Style.Set(props.PropWhiteSpace, props.Keyword("pre"))
+			leader.Base().Style.Set(props.PropTextWrapMode, props.Keyword("nowrap"))
 			textBox.Style.Set(props.PropWhiteSpace, props.Keyword("pre"))
+			textBox.Style.Set(props.PropTextWrapMode, props.Keyword("nowrap"))
 			leader.Base().IsLeader = true
 			out.addBox(leader)
 		}

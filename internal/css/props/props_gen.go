@@ -139,6 +139,8 @@ const (
 	PropTextIndent
 	PropTextTransform
 	PropWhiteSpace
+	PropTextWrapMode
+	PropTextWrapStyle
 	PropWordBreak
 	PropWordSpacing
 	PropTransformOrigin
@@ -395,6 +397,8 @@ var propNames = [...]string{
 	"text-indent",
 	"text-transform",
 	"white-space",
+	"text-wrap-mode",
+	"text-wrap-style",
 	"word-break",
 	"word-spacing",
 	"transform-origin",
@@ -621,6 +625,8 @@ var idByName = map[string]PropID{
 	"text-indent":                PropTextIndent,
 	"text-transform":             PropTextTransform,
 	"white-space":                PropWhiteSpace,
+	"text-wrap-mode":             PropTextWrapMode,
+	"text-wrap-style":            PropTextWrapStyle,
 	"word-break":                 PropWordBreak,
 	"word-spacing":               PropWordSpacing,
 	"transform-origin":           PropTransformOrigin,
@@ -718,11 +724,11 @@ var idByName = map[string]PropID{
 	"text-shadow":                PropTextShadow,
 }
 
-var inheritedBits = bitset{0x8100020004b2, 0xffe0068183fffc02, 0x3, 0x2e10c000}
+var inheritedBits = bitset{0x8100020004b2, 0xffe0068183fffc02, 0xf, 0x1b8430000}
 
-var initialNotComputedBits = bitset{0x10488000000040, 0xf000000000080, 0x3c00000080, 0xc0100}
+var initialNotComputedBits = bitset{0x10488000000040, 0xf000000000080, 0xf000000200, 0x300400}
 
-var tableWrapperBits = bitset{0x5587b05, 0x18000004, 0x3c0000c, 0x1cc0000}
+var tableWrapperBits = bitset{0x5587b05, 0x18000004, 0xf000030, 0x7300000}
 
 var initialValues = [...]Value{
 	PropBottom:                  Length{Keyword: Keyword("auto")},
@@ -853,6 +859,8 @@ var initialValues = [...]Value{
 	PropTextIndent:              Length{Dimension: Dimension{Unit: "px"}},
 	PropTextTransform:           Keyword("none"),
 	PropWhiteSpace:              Keyword("normal"),
+	PropTextWrapMode:            Keyword("wrap"),
+	PropTextWrapStyle:           Keyword("auto"),
 	PropWordBreak:               Keyword("normal"),
 	PropWordSpacing:             Pixels(0),
 	PropTransformOrigin:         LengthPair{X: Length{Dimension: Dimension{Value: 50, Unit: "%"}}, Y: Length{Dimension: Dimension{Value: 50, Unit: "%"}}},

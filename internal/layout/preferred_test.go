@@ -83,6 +83,8 @@ func TestIntrinsicInlineLineWidths(t *testing.T) {
 	}{
 		{"words", "", "ab cdef", []float64{4, 8}, []float64{14}},
 		{"nowrap", "white-space:nowrap", "ab cdef", []float64{14}, []float64{14}},
+		{"text-wrap nowrap", "text-wrap:nowrap", "ab cdef", []float64{14}, []float64{14}},
+		{"text-wrap nowrap over pre-wrap", "white-space:pre-wrap;text-wrap-mode:nowrap", "ab cdef", []float64{14}, []float64{14}},
 		{"preserved breaks", "white-space:pre", "ab\ncdef", []float64{4, 8}, []float64{4, 8}},
 		{"nested fragments", "", `<span style="padding:0 2px">ab cdef</span> gh`, []float64{6, 10, 4}, []float64{24}},
 		{"atomic breaks", "", `ab<span style="display:inline-block;width:10px"></span>cd`, []float64{4, 10, 4}, []float64{18}},

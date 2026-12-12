@@ -346,6 +346,7 @@ func TestLineBreakStyleIsMadeOnceUntilAValueIsSet(t *testing.T) {
 		t.Error("LineBreakStyle returns a new style when called again")
 	}
 	s.Set(props.PropWhiteSpace, props.Keyword("pre"))
+	s.Set(props.PropTextWrapMode, props.Keyword("nowrap"))
 	if got := s.LineBreakStyle(); got.WhiteSpace != "pre" {
 		t.Errorf("WhiteSpace = %q after setting white-space, want pre", got.WhiteSpace)
 	}
@@ -446,6 +447,7 @@ func TestLineBreakStyleFollowsChangesToTheStyle(t *testing.T) {
 		t.Fatalf("WhiteSpace = %q", got)
 	}
 	s.Set(props.PropWhiteSpace, props.Keyword("pre"))
+	s.Set(props.PropTextWrapMode, props.Keyword("nowrap"))
 	if got := s.LineBreakStyle().WhiteSpace; got != "pre" {
 		t.Errorf("WhiteSpace = %q after Set, want pre", got)
 	}

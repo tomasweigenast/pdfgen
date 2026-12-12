@@ -206,6 +206,8 @@ var Table = []PropInfo{
 	{Name: "text-indent", Initial: Px(0), Inherited: true},
 	{Name: "text-transform", Initial: Keyword("none"), Inherited: true},
 	{Name: "white-space", Initial: Keyword("normal"), Inherited: true},
+	{Name: "text-wrap-mode", Initial: Keyword("wrap"), Inherited: true},
+	{Name: "text-wrap-style", Initial: Keyword("auto"), Inherited: true},
 	{Name: "word-break", Initial: Keyword("normal"), Inherited: true},
 	{Name: "word-spacing", Initial: Pixels(0), Inherited: true},
 	{Name: "transform-origin", Initial: LengthPair{Length{Dimension: Dimension{Value: 50, Unit: "%"}}, Length{Dimension: Dimension{Value: 50, Unit: "%"}}}, TableWrapper: true},
