@@ -9,6 +9,9 @@ import (
 	"github.com/tomasweigenast/pdfgen/internal/text/fonts"
 )
 
+// maxBidiScratchRunes bounds the input size allowed to grow context scratch.
+const maxBidiScratchRunes = 2048
+
 // item is a piece of a paragraph shaped as a whole: one face, one bidi
 // level, one script and one letter-spacing. Indices are in characters.
 type item struct {
@@ -128,19 +131,18 @@ func (l *Layout) itemize(start, end int) []*item {
 		return nil
 	}
 	para := l.runes[start:end]
-	var p bidi.Paragraph
 	dir := bidi.LeftToRight
 	if l.Style.rtl() {
 		dir = bidi.RightToLeft
 	}
-	levels := make([]bidi.Level, len(para))
-	runs := p.Segment(para, dir)
-	for i := 0; i < runs.NumRuns(); i++ {
-		run := runs.Run(i)
-		for j := run.Start; j < run.End; j++ {
-			levels[j] = run.Level
-		}
+	var local bidi.Paragraph
+	paragraph := &local
+	if len(para) <= maxBidiScratchRunes {
+		paragraph = &l.ctx.bidiParagraph
 	}
+	// Segment lends its run view to itemize until the next segmentation on
+	// this paragraph object. Each item keeps its own level by value.
+	runs := paragraph.Segment(para, dir)
 	scripts := scriptRuns(para)
 
 	desc := l.description()
@@ -150,12 +152,27 @@ func (l *Layout) itemize(start, end int) []*item {
 
 	var items []*item
 	var cur *item
+	var run bidi.Run
+	nextRun := 0
 	firstSpace := -1
 	lastWasForcedBreak := false
 	for i := range para {
 		r := para[i]
 		pos := start + i
-		newRun := i == 0 || levels[i] != levels[i-1] || scripts[i] != scripts[i-1] ||
+		levelChanged := false
+		if i == run.End {
+			previousLevel := run.Level
+			if nextRun < runs.NumRuns() {
+				run = runs.Run(nextRun)
+				nextRun++
+			} else {
+				// Segment can stop at a paragraph separator. Treat the
+				// remainder as level zero.
+				run = bidi.Run{End: len(para)}
+			}
+			levelChanged = run.Level != previousLevel
+		}
+		newRun := i == 0 || levelChanged || scripts[i] != scripts[i-1] ||
 			l.spacing[pos] != l.spacing[pos-1] || l.spaced[pos] != l.spaced[pos-1]
 		if newRun {
 			if cur != nil && cur.face == nil {
@@ -205,12 +222,12 @@ func (l *Layout) itemize(start, end int) []*item {
 			}
 			cur.end = startAt
 			cur = &item{start: startAt, end: pos + 1, face: face, fontPosition: position,
-				level: levels[i], script: scripts[i], spacing: l.spacing[pos], spaced: l.spaced[pos]}
+				level: run.Level, script: scripts[i], spacing: l.spacing[pos], spaced: l.spaced[pos]}
 			items = append(items, cur)
 			continue
 		}
 		cur = &item{start: pos, end: pos + 1, face: face, fontPosition: position,
-			level: levels[i], script: scripts[i], spacing: l.spacing[pos], spaced: l.spaced[pos]}
+			level: run.Level, script: scripts[i], spacing: l.spacing[pos], spaced: l.spaced[pos]}
 		items = append(items, cur)
 	}
 	if cur != nil && cur.face == nil {
