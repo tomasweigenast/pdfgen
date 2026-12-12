@@ -65,6 +65,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+          cache: false
       - run: go build ./...
 
   test:
@@ -239,6 +240,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+          cache: false
       - name: Restore govulncheck
         id: govulncheck-cache
         uses: actions/cache@v6
@@ -290,6 +292,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version: '1.27.1'
+          cache: false
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
@@ -354,7 +357,6 @@ jobs:
           platforms: linux/amd64,linux/arm64
           outputs: type=oci,dest=${{ runner.temp }}/pdfgen.oci.tar
           cache-from: type=gha,scope=container
-          cache-to: type=gha,mode=max,scope=container
       - uses: docker/build-push-action@v7
         with:
           context: .
@@ -384,6 +386,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+          cache: false
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -480,9 +483,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-          cache-dependency-path: |
-            go.sum
-            internal/gotext/manifest.json
+          cache: false
       - name: Build the test copy
         shell: bash
         run: go run ./internal/tools/vendorgotext -dir internal/gotext -tests "$RUNNER_TEMP/gotext-suite"
