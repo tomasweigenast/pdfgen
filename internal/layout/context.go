@@ -159,7 +159,7 @@ func (ctx *Context) FinishBFC(root boxes.Box) {
 		return
 	}
 	frame := ctx.bfcStack[len(ctx.bfcStack)-1]
-	if root != nil && root.Base().Style.Height().Keyword == "auto" && len(frame.Shapes) != 0 {
+	if root != nil && root.Base().Style.Height().IsAutoSize() && len(frame.Shapes) != 0 {
 		boxBottom := root.ContentBoxY() + root.Base().Height.V
 		bottom := boxBottom
 		for _, shape := range frame.Shapes {

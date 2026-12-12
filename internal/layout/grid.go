@@ -2098,7 +2098,7 @@ func (g *gridFragment) run() BlockResult {
 		cb := c.Base()
 		cb.PositionX = wrapValueAt(g.columnsPositions, x)
 		cb.PositionY = wrapValueAt(g.rowsPositions, y) - skipHeight
-		resolvePercentages(c, containingBlockOf(box))
+		resolveSizes(ctx, c, containingBlockOf(box))
 		width := sumOf(negativeSlice(g.colSizes, x, x+w)) + float64(w-1)*g.columnGap
 		height := sumOf(negativeSlice(rowSizes, y, y+h)) + float64(h-1)*g.rowGap
 		if hasSkip {
@@ -2140,7 +2140,7 @@ func (g *gridFragment) run() BlockResult {
 		if anyKeyword(alignSelf, "auto") {
 			alignSelf = alignItems
 		}
-		if anyKeyword(alignSelf, "normal", "stretch") && c.Base().Style.Height().IsAuto() {
+		if anyKeyword(alignSelf, "normal", "stretch") && c.Base().Style.Height().IsAutoSize() {
 			size := childBorderHeight
 			if c.Base().Style.BoxSizing() == "content-box" {
 				size = childContentHeight

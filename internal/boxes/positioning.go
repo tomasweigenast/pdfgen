@@ -53,7 +53,7 @@ func (b *BoxFields) IsMonolithic() bool {
 		}
 	}
 	if b.Style.OverflowY() == "hidden" {
-		return !b.Style.Height().IsAuto()
+		return !b.Style.Height().IsAutoSize()
 	}
 	return false
 }

@@ -103,6 +103,12 @@ func pixels(ctx props.ComputeContext, id props.PropID, l props.Length) float64 {
 
 func computeLength(ctx props.ComputeContext, id props.PropID, v props.Value) props.Value {
 	if l, ok := v.(props.Length); ok {
+		if l.Keyword == "fit-content()" {
+			// The argument of fit-content() is computed like any length.
+			arg := length(ctx, id, props.Length{Dimension: l.Dimension, Calc: l.Calc})
+			arg.Keyword = l.Keyword
+			return arg
+		}
 		return length(ctx, id, l)
 	}
 	return v

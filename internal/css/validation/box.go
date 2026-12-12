@@ -55,6 +55,9 @@ func lengthPercentageOrAuto(token syntax.Node) props.Value {
 }
 
 func widthHeight(token syntax.Node) props.Value {
+	if l := intrinsicSize(token); l != nil {
+		return l
+	}
 	if l, ok := tk.GetLength(token, false, true); ok {
 		return l
 	}
@@ -64,9 +67,38 @@ func widthHeight(token syntax.Node) props.Value {
 	return nil
 }
 
+// intrinsicSize parses the intrinsic size keywords min-content, max-content
+// and fit-content, and the function fit-content(<length-percentage>), which
+// the sizing properties accept (CSS Sizing 3 §3.2, §5). The function is kept
+// as the keyword "fit-content()" with its argument in the dimension (or the
+// math function) of the length.
+func intrinsicSize(token syntax.Node) props.Value {
+	switch k := tk.GetKeyword(token); k {
+	case "min-content", "max-content", "fit-content":
+		return props.LengthKeyword(props.Keyword(k))
+	}
+	f := tk.NewFunction(token)
+	if !f.IsFunction() || f.Name != "fit-content" {
+		return nil
+	}
+	arguments := f.SplitComma()
+	if len(arguments) != 1 {
+		return nil
+	}
+	l, ok := tk.GetLength(arguments[0], false, true)
+	if !ok || l.IsKeyword() {
+		return nil
+	}
+	l.Keyword = "fit-content()"
+	return l
+}
+
 // minWidthHeight allows auto as the automatic minimum size of flex items
 // (CSS Flexbox 1 §4.5).
 func minWidthHeight(token syntax.Node) props.Value {
+	if l := intrinsicSize(token); l != nil {
+		return l
+	}
 	if tk.GetKeyword(token) == "auto" {
 		return auto
 	}
@@ -81,6 +113,9 @@ func lengthOrPercentage(token syntax.Node) props.Value {
 }
 
 func maxWidthHeight(token syntax.Node) props.Value {
+	if l := intrinsicSize(token); l != nil {
+		return l
+	}
 	if l, ok := tk.GetLength(token, false, true); ok {
 		return l
 	}

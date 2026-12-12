@@ -63,7 +63,7 @@ func splitInlineLevel(ctx *Context, box, containing boxes.Box, o inlineOptions) 
 		applyDeclared(base.Style, o.FirstLineStyle, true)
 		boxes.ProcessTextTransform(box)
 	}
-	resolvePercentages(box, containingBlockOf(containing))
+	resolveSizes(ctx, box, containingBlockOf(containing))
 
 	switch b := box.(type) {
 	case *boxes.TextBox:
@@ -227,7 +227,7 @@ func inlineBlockBoxLayout(
 // inline-block, which do not depend on where it is placed or on the layout
 // of its content.
 func inlineBlockSize(ctx *Context, box boxes.Box, containing boxes.Box) {
-	resolvePercentages(box, containingBlockOf(containing))
+	resolveSizes(ctx, box, containingBlockOf(containing))
 
 	// CSS 2.1 §10.3.9 and §10.6.6: auto margins of inline blocks are zero.
 	b := box.Base()

@@ -183,8 +183,136 @@ func resolvePercentages(box boxes.Box, cb containingBlock) {
 		b.BorderLeftWidth = float64(style.BorderLeftWidth())
 	}
 
+	// The intrinsic size keywords are auto in the block axis, and no limit
+	// as a maximum (CSS Sizing 3 §5.1, §5.2).
+	if style.MaxHeight().IsIntrinsicSize() {
+		b.MaxHeight = units.F(math.Inf(1))
+	}
+	if style.MaxWidth().IsIntrinsicSize() {
+		b.MaxWidth = units.F(math.Inf(1))
+	}
+
 	adjustBoxSizing(b, false)
 	adjustBoxSizing(b, true)
+}
+
+// resolveSizes is resolvePercentages followed by resolveIntrinsicSizes.
+func resolveSizes(ctx *Context, box boxes.Box, cb containingBlock) {
+	resolvePercentages(box, cb)
+	resolveIntrinsicSizes(ctx, box, cb, 0)
+}
+
+// resolveIntrinsicSizes sets the content width, minimum and maximum of a
+// box whose width, min-width or max-width is min-content, max-content,
+// fit-content or fit-content(<length-percentage>) (CSS Sizing 3 §3.2, §5.1).
+// It runs after resolvePercentages, so that the box-sizing padding and the
+// borders are known. insets is the space taken from the containing block by
+// the offsets of an absolutely positioned box, whose available width is the
+// inset-modified containing block (CSS Position 3 §4). The heights never get here: in the block axis of
+// horizontal text the keywords behave as auto, or as no limit for
+// max-height, and resolvePercentages leaves them so.
+//
+// Boxes that size themselves, such as replaced elements, tables and table
+// cells, treat the keywords as auto.
+func resolveIntrinsicSizes(ctx *Context, box boxes.Box, cb containingBlock, insets float64) {
+	b := box.Base()
+	style := b.Style
+	width, minWidth, maxWidth := style.Width(), style.MinWidth(), style.MaxWidth()
+	if !width.IsIntrinsicSize() && !minWidth.IsIntrinsicSize() && !maxWidth.IsIntrinsicSize() {
+		return
+	}
+	if !hasIntrinsicSizing(box) {
+		return
+	}
+	var delta float64
+	switch style.BoxSizing() {
+	case "border-box":
+		delta = b.PaddingLeft + b.PaddingRight + b.BorderLeftWidth + b.BorderRightWidth
+	case "padding-box":
+		delta = b.PaddingLeft + b.PaddingRight
+	}
+	available := units.Auto
+	if !cb.Width.Auto {
+		margins := b.MarginLeft.Or(0) + b.MarginRight.Or(0)
+		available = units.F(cb.Width.V - insets - margins - b.PaddingLeft - b.PaddingRight -
+			b.BorderLeftWidth - b.BorderRightWidth)
+	}
+	// The measures are taken once, and only for the keywords that need them.
+	var lowest, highest float64
+	var measured bool
+	measure := func() (float64, float64) {
+		if !measured {
+			// The content is measured without the width and the limits of
+			// the box, which are not part of what the keywords refer to.
+			target := box
+			if limitsWidth(width) || limitsWidth(minWidth) || limitsWidth(maxWidth) {
+				target = styledCopy(box, map[props.PropID]props.Value{
+					props.PropWidth:    props.LengthKeyword("auto"),
+					props.PropMinWidth: props.Px(0),
+					props.PropMaxWidth: props.Px(math.Inf(1)),
+				})
+			}
+			lowest = minContentWidth(ctx, target, false)
+			highest = maxContentWidth(ctx, target, false)
+			measured = true
+		}
+		return lowest, highest
+	}
+	resolve := func(l props.Length) float64 {
+		low, high := measure()
+		switch l.Keyword {
+		case "min-content":
+			return low
+		case "max-content":
+			return high
+		}
+		// fit-content: the available width, or the argument of
+		// fit-content(), between the minimum and the maximum.
+		limit := available
+		if l.Keyword == "fit-content()" {
+			limit = percentage(l.FitContentArgument(), style, cb.Width)
+			if !limit.Auto {
+				limit = units.F(firstMax(0, limit.V-delta))
+			}
+		}
+		if limit.Auto {
+			return high
+		}
+		return firstMin(high, firstMax(low, limit.V))
+	}
+	if width.IsIntrinsicSize() {
+		b.Width = units.F(resolve(width))
+	}
+	if minWidth.IsIntrinsicSize() {
+		b.MinWidth = units.F(resolve(minWidth))
+	}
+	if maxWidth.IsIntrinsicSize() {
+		b.MaxWidth = units.F(resolve(maxWidth))
+	}
+}
+
+// limitsWidth reports whether a width or a limit is a size of its own, not
+// auto, none or one of the keywords of the content.
+func limitsWidth(l props.Length) bool {
+	return !l.IsKeyword() && !l.IsInfinite()
+}
+
+// hasIntrinsicSizing reports whether the width of box can follow its content:
+// it is a block container, a flex container or a grid container that is not
+// a table or a table cell.
+func hasIntrinsicSizing(box boxes.Box) bool {
+	if box.Base().IsTableWrapper {
+		return false
+	}
+	switch box.Kind() {
+	case boxes.KindTable, boxes.KindTableCell:
+		return false
+	}
+	switch box.(type) {
+	case boxes.FlexContainer, boxes.GridContainer, boxes.BlockContainer:
+		return true
+	}
+	return false
 }
 
 // resolveRadiiPercentages sets the used radii of the corners of a box.

@@ -30,7 +30,7 @@ func floatLayout(ctx *Context, box, containing boxes.Box, positioned *positioned
 	b := box.Base()
 	cb := containingBlockOf(containing)
 	direction := containing.Base().Style.Direction()
-	resolvePercentages(box, cb)
+	resolveSizes(ctx, box, cb)
 
 	// The height of the containing block is only known once it is laid
 	// out; until then the content laid out so far stands for it.
