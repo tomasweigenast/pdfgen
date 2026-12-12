@@ -94,6 +94,10 @@ var knownFailures = map[string]map[string]map[string]string{
 		"4f":  {"6.9-5": noAttachment},
 		"ua2": ua2Failures("8.8-1"),
 	},
+	"testdata/verapdf/effects.html": {
+		"4f":  {"6.9-5": noAttachment},
+		"ua2": ua2Failures("8.8-1"),
+	},
 	"testdata/samples/book/book.html": {
 		"4f":  {"6.9-5": noAttachment},
 		"ua2": ua2Failures("8.2.5.25-1", "8.2.5.27-1", "8.8-1", "Table 5. Art-Span-1", "Table 5. BlockQuote-Span-1", "Table 5. Document-Span-1"),

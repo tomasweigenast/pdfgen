@@ -27,3 +27,16 @@ type BackgroundLayer struct {
 	PaintingArea, PositioningArea Rect
 	ClippedBoxes                  []RoundedBox
 }
+
+// Mask is the mask of a box (CSS Masking 1 §6), drawn from one image layer.
+// A layer whose image is missing or empty masks the whole box.
+type Mask struct {
+	Layer BackgroundLayer
+	// Luminance uses the luminance of the image instead of its alpha.
+	Luminance bool
+	// OtherLayer reports that mask-image has other layers than none, which
+	// are not drawn.
+	OtherLayer bool
+	// Style gives the current color and the image rendering of the layer.
+	Style *computed.Style
+}

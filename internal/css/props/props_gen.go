@@ -239,6 +239,15 @@ const (
 	PropAnchor
 	PropLang
 	PropTextShadow
+	PropFilter
+	PropMaskImage
+	PropMaskMode
+	PropMaskRepeat
+	PropMaskPosition
+	PropMaskClip
+	PropMaskOrigin
+	PropMaskSize
+	PropMaskComposite
 )
 
 // ID returns the identifier of the property with the given name. Names are
@@ -500,6 +509,15 @@ var propNames = [...]string{
 	"anchor",
 	"lang",
 	"text-shadow",
+	"filter",
+	"mask-image",
+	"mask-mode",
+	"mask-repeat",
+	"mask-position",
+	"mask-clip",
+	"mask-origin",
+	"mask-size",
+	"mask-composite",
 }
 
 var idByName = map[string]PropID{
@@ -731,13 +749,22 @@ var idByName = map[string]PropID{
 	"anchor":                     PropAnchor,
 	"lang":                       PropLang,
 	"text-shadow":                PropTextShadow,
+	"filter":                     PropFilter,
+	"mask-image":                 PropMaskImage,
+	"mask-mode":                  PropMaskMode,
+	"mask-repeat":                PropMaskRepeat,
+	"mask-position":              PropMaskPosition,
+	"mask-clip":                  PropMaskClip,
+	"mask-origin":                PropMaskOrigin,
+	"mask-size":                  PropMaskSize,
+	"mask-composite":             PropMaskComposite,
 }
 
 var inheritedBits = bitset{0x8100020004b2, 0xffe0068183fffc02, 0xf, 0xdf8430000}
 
 var initialNotComputedBits = bitset{0x10488000000040, 0xf000000000080, 0xf000000200, 0x300400}
 
-var tableWrapperBits = bitset{0x5587b05, 0x18000004, 0xf000030, 0x7300000}
+var tableWrapperBits = bitset{0x5587b05, 0x18000004, 0xf000030, 0x1ff007300000}
 
 var initialValues = [...]Value{
 	PropBottom:                  Length{Keyword: Keyword("auto")},
@@ -968,4 +995,13 @@ var initialValues = [...]Value{
 	PropAnchor:                  String(""),
 	PropLang:                    String(""),
 	PropTextShadow:              TextShadows{},
+	PropFilter:                  Filters{},
+	PropMaskImage:               Images{{Type: Keyword("none")}},
+	PropMaskMode:                Keywords{"match-source"},
+	PropMaskRepeat:              Repeats{{X: Keyword("repeat"), Y: Keyword("repeat")}},
+	PropMaskPosition:            Positions{{OriginX: Keyword("left"), X: Length{Dimension: Dimension{Unit: "%"}}, OriginY: Keyword("top"), Y: Length{Dimension: Dimension{Unit: "%"}}}},
+	PropMaskClip:                Keywords{"border-box"},
+	PropMaskOrigin:              Keywords{"border-box"},
+	PropMaskSize:                BackgroundSizes{{Width: Length{Keyword: Keyword("auto")}, Height: Length{Keyword: Keyword("auto")}}},
+	PropMaskComposite:           Keywords{"add"},
 }

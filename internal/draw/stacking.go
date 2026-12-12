@@ -28,6 +28,10 @@ type StackingContext struct {
 	NegativeZ []*StackingContext // step 3, by increasing z-index
 	ZeroZ     []*StackingContext // step 8, in tree order
 	PositiveZ []*StackingContext // step 9, by increasing z-index
+
+	// source is the laid-out box that Box was copied from, by which the
+	// page knows its mask.
+	source boxes.Box
 }
 
 // BlockEntry is a block-level box or a table cell with the entries of the
@@ -75,8 +79,11 @@ func fromBox(box boxes.Box, page *boxes.PageBox, parentContexts *[]*StackingCont
 	var floats []*StackingContext
 	var cells []BlockEntry
 	d := dispatcher{page: page, contexts: contexts, blocks: &blocks, floats: &floats}
+	source := box
 	box = d.children(box, &cells)
-	return newContext(box, own, blocks, floats, cells, page)
+	c := newContext(box, own, blocks, floats, cells, page)
+	c.source = source
+	return c
 }
 
 func newContext(box boxes.Box, children []*StackingContext, blocks []boxes.Box,
@@ -130,7 +137,8 @@ func (d dispatcher) dispatch(box boxes.Box, cells *[]BlockEntry) boxes.Box {
 		(box.Base().IsGridItem && !zAuto) ||
 		style.Opacity() < 1 ||
 		len(style.Transform()) > 0 ||
-		(style.OverflowX() != "visible" || style.OverflowY() != "visible") {
+		style.OverflowX() != "visible" || style.OverflowY() != "visible" ||
+		hasEffects(style) {
 		*d.contexts = append(*d.contexts, FromBox(box, d.page))
 		return nil
 	}

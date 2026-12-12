@@ -309,4 +309,15 @@ var Table = []PropInfo{
 
 	// CSS Text Decoration 3 §4.
 	{Name: "text-shadow", Initial: TextShadows{}, Inherited: true},
+
+	// Filter Effects 1 §5 and CSS Masking 1 §6.
+	{Name: "filter", Initial: Filters{}, TableWrapper: true},
+	{Name: "mask-image", Initial: Images{{Type: "none"}}, TableWrapper: true},
+	{Name: "mask-mode", Initial: Keywords{"match-source"}, TableWrapper: true},
+	{Name: "mask-repeat", Initial: Repeats{{"repeat", "repeat"}}, TableWrapper: true},
+	{Name: "mask-position", Initial: Positions{{OriginX: "left", X: Length{Dimension: Dimension{Value: 0, Unit: "%"}}, OriginY: "top", Y: Length{Dimension: Dimension{Value: 0, Unit: "%"}}}}, TableWrapper: true},
+	{Name: "mask-clip", Initial: Keywords{"border-box"}, TableWrapper: true},
+	{Name: "mask-origin", Initial: Keywords{"border-box"}, TableWrapper: true},
+	{Name: "mask-size", Initial: BackgroundSizes{{Width: LengthKeyword("auto"), Height: LengthKeyword("auto")}}, TableWrapper: true},
+	{Name: "mask-composite", Initial: Keywords{"add"}, TableWrapper: true},
 }

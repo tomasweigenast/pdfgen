@@ -12,6 +12,10 @@ import (
 type Mark struct {
 	Tag  string
 	MCID int
+	// Form is the group whose content holds the sequence, nil when it is
+	// in the content of the page: a structure element refers to it with a
+	// marked-content reference (ISO 32000-1 §14.7.4.3).
+	Form *Stream
 }
 
 // Tags records the marked-content sequences that drawing a page opens, by
@@ -56,11 +60,11 @@ func (t *Tags) Take(element any) []Mark {
 	return m
 }
 
-func (t *Tags) record(element any, tag string) Mark {
+func (t *Tags) record(element any, tag string, form *Stream) Mark {
 	if t.marks == nil {
 		t.marks = make(map[any][]Mark)
 	}
-	m := Mark{Tag: tag, MCID: t.next}
+	m := Mark{Tag: tag, MCID: t.next, Form: form}
 	t.next++
 	t.len++
 	t.marks[element] = append(t.marks[element], m)
@@ -95,7 +99,11 @@ func (s *Stream) Marked(element any, tag string, fn func()) {
 		s.Artifact(fn)
 		return
 	}
-	m := t.record(element, tag)
+	var form *Stream
+	if s.depth > 0 {
+		form = s
+	}
+	m := t.record(element, tag, form)
 	props := writer.NewDict()
 	props.Set("MCID", writer.Int(m.MCID))
 	s.BeginMarkedContent(tag, props)

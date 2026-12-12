@@ -173,6 +173,7 @@ func (e *embedder) stream(s *Stream, fonts writer.Object) writer.Ref {
 	}
 	ref := e.pdf.Reserve()
 	e.refs[s] = ref
+	s.ref = ref
 
 	dict := s.extra.Clone()
 	if s.res != nil {

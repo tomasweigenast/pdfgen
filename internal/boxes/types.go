@@ -281,6 +281,9 @@ type PageBox struct {
 	// CanvasBackground is the background of the canvas, taken from the root
 	// element, set by layout.
 	CanvasBackground *Background
+	// Masks are the masks of the boxes of the page that have one, set by
+	// layout.
+	Masks map[Box]*Mask
 }
 
 // Bleed returns the widths of the bleed area on each side.

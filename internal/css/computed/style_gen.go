@@ -895,3 +895,36 @@ func (s *Style) Lang() props.String { return get[props.String](s, props.PropLang
 func (s *Style) TextShadow() props.TextShadows {
 	return get[props.TextShadows](s, props.PropTextShadow)
 }
+
+// Filter returns the value of the filter property.
+func (s *Style) Filter() props.Filters { return get[props.Filters](s, props.PropFilter) }
+
+// MaskImage returns the value of the mask-image property.
+func (s *Style) MaskImage() props.Images { return get[props.Images](s, props.PropMaskImage) }
+
+// MaskMode returns the value of the mask-mode property.
+func (s *Style) MaskMode() props.Keywords { return get[props.Keywords](s, props.PropMaskMode) }
+
+// MaskRepeat returns the value of the mask-repeat property.
+func (s *Style) MaskRepeat() props.Repeats { return get[props.Repeats](s, props.PropMaskRepeat) }
+
+// MaskPosition returns the value of the mask-position property.
+func (s *Style) MaskPosition() props.Positions {
+	return get[props.Positions](s, props.PropMaskPosition)
+}
+
+// MaskClip returns the value of the mask-clip property.
+func (s *Style) MaskClip() props.Keywords { return get[props.Keywords](s, props.PropMaskClip) }
+
+// MaskOrigin returns the value of the mask-origin property.
+func (s *Style) MaskOrigin() props.Keywords { return get[props.Keywords](s, props.PropMaskOrigin) }
+
+// MaskSize returns the value of the mask-size property.
+func (s *Style) MaskSize() props.BackgroundSizes {
+	return get[props.BackgroundSizes](s, props.PropMaskSize)
+}
+
+// MaskComposite returns the value of the mask-composite property.
+func (s *Style) MaskComposite() props.Keywords {
+	return get[props.Keywords](s, props.PropMaskComposite)
+}

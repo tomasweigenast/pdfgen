@@ -49,6 +49,8 @@ var knownProperties = []string{
 	"overflow-x", "overflow-y", "overflow-wrap", "text-overflow", "counter-increment", "counter-reset", "counter-set",
 	"list-style-image", "list-style-position", "list-style-type", "text-emphasis-style", "text-emphasis-color", "text-emphasis-position", "anchor", "lang",
 	"text-shadow",
+	"filter", "mask-image", "mask-mode", "mask-repeat", "mask-position", "mask-clip",
+	"mask-origin", "mask-size", "mask-composite",
 }
 
 var inheritedProperties = []string{
@@ -139,6 +141,7 @@ var tableWrapperProperties = []string{
 	"counter-increment",
 	"counter-reset",
 	"counter-set",
+	"filter",
 	"float",
 	"left",
 	"margin-block-end",
@@ -149,6 +152,14 @@ var tableWrapperProperties = []string{
 	"margin-left",
 	"margin-right",
 	"margin-top",
+	"mask-clip",
+	"mask-composite",
+	"mask-image",
+	"mask-mode",
+	"mask-origin",
+	"mask-position",
+	"mask-repeat",
+	"mask-size",
 	"opacity",
 	"overflow-x",
 	"overflow-y",

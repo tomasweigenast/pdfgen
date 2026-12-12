@@ -43,7 +43,7 @@ func TestMarkedContentIdentifiersAreConsecutive(t *testing.T) {
 	for _, want := range []struct {
 		el   *element
 		mark Mark
-	}{{a, Mark{"Span", 0}}, {b, Mark{"Figure", 1}}, {c, Mark{"Span", 2}}} {
+	}{{a, Mark{"Span", 0, nil}}, {b, Mark{"Figure", 1, nil}}, {c, Mark{"Span", 2, nil}}} {
 		if got := tags.Lookup(want.el); len(got) != 1 || got[0] != want.mark {
 			t.Errorf("Lookup(%s) = %v, want [%v]", want.el.name, got, want.mark)
 		}
@@ -110,7 +110,7 @@ func TestTakeForgetsMarks(t *testing.T) {
 	a, b := &element{"a"}, &element{"b"}
 	s.Marked(a, "Span", func() {})
 	s.Marked(b, "Span", func() {})
-	if m := tags.Take(a); len(m) != 1 || m[0] != (Mark{"Span", 0}) {
+	if m := tags.Take(a); len(m) != 1 || m[0] != (Mark{"Span", 0, nil}) {
 		t.Fatalf("Take(a) = %v", m)
 	}
 	if m := tags.Take(a); m != nil {
@@ -130,7 +130,7 @@ func TestElementMarkedTwiceKeepsBothSequences(t *testing.T) {
 	s.Marked(a, "Span", func() {})
 	s.Marked(b, "Figure", func() {})
 	s.Marked(a, "Span", func() {})
-	if got, want := tags.Lookup(a), []Mark{{"Span", 0}, {"Span", 2}}; !slices.Equal(got, want) {
+	if got, want := tags.Lookup(a), []Mark{{"Span", 0, nil}, {"Span", 2, nil}}; !slices.Equal(got, want) {
 		t.Fatalf("Lookup(a) = %v, want %v", got, want)
 	}
 	if tags.Len() != 3 {

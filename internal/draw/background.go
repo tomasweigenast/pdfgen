@@ -70,6 +70,14 @@ func drawBackground(s *stream.Stream, bg *boxes.Background, clipBox bool) {
 }
 
 func drawBackgroundImage(s *stream.Stream, layer *boxes.BackgroundLayer, img images.Image, rendering string) {
+	drawImageLayer(s, layer, img, rendering, false)
+}
+
+// drawImageLayer paints the image of a laid-out layer. The group of a layer
+// without repetition covers the page rectangle, or the page as seen from the
+// current space when pageBounds is set, as for a layer drawn in a
+// transformed group.
+func drawImageLayer(s *stream.Stream, layer *boxes.BackgroundLayer, img images.Image, rendering string, pageBounds bool) {
 	if img == nil || layer.Size[0] == 0 || layer.Size[1] == 0 {
 		return
 	}
@@ -90,6 +98,9 @@ func drawBackgroundImage(s *stream.Stream, layer *boxes.BackgroundLayer, img ima
 				s.EndPath()
 			}
 			r := s.PageRectangle
+			if pageBounds {
+				r[0], r[1], r[2], r[3] = s.PageBounds()
+			}
 			group := s.AddGroup(r[0], r[1], r[2], r[3])
 			group.Transform(1, 0, 0, 1, posX+pos.X, posY+pos.Y)
 			group.PushState()
@@ -129,6 +140,9 @@ func drawBackgroundImage(s *stream.Stream, layer *boxes.BackgroundLayer, img ima
 		s.SetColorSpecial(pattern.ID(), false)
 		if layer.Unbounded {
 			r := s.PageRectangle
+			if pageBounds {
+				r[0], r[1], r[2], r[3] = s.PageBounds()
+			}
 			s.Rectangle(r[0], r[1], r[2], r[3])
 		} else {
 			s.Rectangle(paint.X, paint.Y, paint.Width, paint.Height)

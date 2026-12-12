@@ -19,6 +19,8 @@ var noEllipsis = props.KeywordOrString{Keyword: "none"}
 // of the page and whose unit is the CSS pixel.
 func DrawPage(s *stream.Stream, page *boxes.PageBox) {
 	ctx := FromPage(page)
+	// Groups find the page from the space it is drawn in.
+	s.SetPageSpace()
 
 	drawBackground(s, ctx.Box.Base().Background, false)
 	setMaskBorder(s, page)
@@ -59,7 +61,14 @@ func drawStackingContext(s *stream.Stream, ctx *StackingContext) {
 
 	out := s
 	opacity := float64(style.Opacity())
-	if opacity < 1 {
+	filterOpacity, mask := effects(s, ctx)
+	opacity *= filterOpacity
+	effect := filterOpacity < 1 || mask != nil
+	var x, y, width, height float64
+	if effect {
+		x, y, width, height = s.PageBounds()
+		out = s.AddGroup(x, y, width, height)
+	} else if opacity < 1 {
 		r := s.PageRectangle
 		out = s.AddGroup(r[0], r[1], r[2], r[3])
 	}
@@ -116,10 +125,17 @@ func drawStackingContext(s *stream.Stream, ctx *StackingContext) {
 
 	drawOutline(out, box) // Step 10.
 
-	if opacity < 1 {
+	if out != s {
 		s.PushState()
-		both := true
-		s.SetAlpha(opacity, true, &both)
+		if mask != nil {
+			applyMask(s, mask, base.TransformationMatrix, x, y, width, height)
+			if opacity < 1 {
+				setGroupAlpha(s, opacity)
+			}
+		} else {
+			both := true
+			s.SetAlpha(opacity, true, &both)
+		}
 		s.DrawXObject(out.ID())
 		s.PopState()
 	}

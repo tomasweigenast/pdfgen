@@ -1,6 +1,7 @@
 package cascade_test
 
 import (
+	"reflect"
 	"slices"
 	"testing"
 
@@ -71,6 +72,40 @@ func TestUnsetResetsDisplay(t *testing.T) {
 	p := style("p", 0, "")
 	if got := p.Display(); !slices.Equal(got, props.Display{"inline", "flow"}) {
 		t.Errorf("display: unset gives %v, want the initial inline flow", got)
+	}
+}
+
+// mask expands by hand: unset must reset every longhand it expands to, the
+// mask-border ones included, and the reset must reach the computed style.
+func TestUnsetResetsMask(t *testing.T) {
+	style, _ := styled(t, `<style>
+		i { mask: linear-gradient(black, transparent) luminance center / 10px no-repeat content-box subtract;
+		    mask-border-source: linear-gradient(black, transparent); mask-border-width: 5px; mask-border-mode: luminance;
+		    mask: unset }
+	</style><i></i><b></b>`)
+	got, want := style("i", 0, ""), style("b", 0, "")
+	if images := got.MaskImage(); len(images) != 1 || images[0].Type != "none" {
+		t.Errorf("mask-image: unset gives %+v, want none", images)
+	}
+	for name, values := range map[string][2]props.Value{
+		"mask-image":         {got.MaskImage(), want.MaskImage()},
+		"mask-mode":          {got.MaskMode(), want.MaskMode()},
+		"mask-position":      {got.MaskPosition(), want.MaskPosition()},
+		"mask-size":          {got.MaskSize(), want.MaskSize()},
+		"mask-repeat":        {got.MaskRepeat(), want.MaskRepeat()},
+		"mask-origin":        {got.MaskOrigin(), want.MaskOrigin()},
+		"mask-clip":          {got.MaskClip(), want.MaskClip()},
+		"mask-composite":     {got.MaskComposite(), want.MaskComposite()},
+		"mask-border-source": {got.MaskBorderSource(), want.MaskBorderSource()},
+		"mask-border-slice":  {got.MaskBorderSlice(), want.MaskBorderSlice()},
+		"mask-border-width":  {got.MaskBorderWidth(), want.MaskBorderWidth()},
+		"mask-border-outset": {got.MaskBorderOutset(), want.MaskBorderOutset()},
+		"mask-border-repeat": {got.MaskBorderRepeat(), want.MaskBorderRepeat()},
+		"mask-border-mode":   {got.MaskBorderMode(), want.MaskBorderMode()},
+	} {
+		if !reflect.DeepEqual(values[0], values[1]) {
+			t.Errorf("%s: unset gives %#v, want the initial %#v", name, values[0], values[1])
+		}
 	}
 }
 
