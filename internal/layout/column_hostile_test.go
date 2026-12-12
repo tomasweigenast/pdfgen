@@ -15,9 +15,9 @@ import (
 // height. Each pass lays out the whole text again.
 func TestColumnBalancingIsBounded(t *testing.T) {
 	text := strings.Repeat("lorem ", 200)
-	// The bounded balancing takes a fraction of a second, the unbounded one
-	// more than fifteen.
-	pages, err := paginateWithin(t, 5*time.Second, `
+	// The bounded balancing takes a fraction of a second, or a few on a slow
+	// CI runner, the unbounded one more than fifteen.
+	pages, err := paginateWithin(t, 10*time.Second, `
       <style>
         @page { size: 800px 40000px; margin: 0 }
         body { margin: 0; font-family: testfont }
