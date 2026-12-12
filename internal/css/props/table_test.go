@@ -48,6 +48,7 @@ var knownProperties = []string{
 	"text-decoration-style", "text-decoration-thickness", "text-underline-offset", "block-ellipsis", "continue", "max-lines",
 	"overflow-x", "overflow-y", "overflow-wrap", "text-overflow", "counter-increment", "counter-reset", "counter-set",
 	"list-style-image", "list-style-position", "list-style-type", "anchor", "lang",
+	"text-shadow",
 }
 
 var inheritedProperties = []string{
@@ -94,6 +95,7 @@ var inheritedProperties = []string{
 	"text-align-all",
 	"text-align-last",
 	"text-indent",
+	"text-shadow",
 	"text-transform",
 	"text-underline-offset",
 	"visibility",

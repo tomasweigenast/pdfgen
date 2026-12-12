@@ -869,3 +869,8 @@ func (s *Style) Anchor() props.String { return get[props.String](s, props.PropAn
 
 // Lang returns the value of the lang property.
 func (s *Style) Lang() props.String { return get[props.String](s, props.PropLang) }
+
+// TextShadow returns the value of the text-shadow property.
+func (s *Style) TextShadow() props.TextShadows {
+	return get[props.TextShadows](s, props.PropTextShadow)
+}

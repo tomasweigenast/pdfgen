@@ -62,6 +62,9 @@ type Resources struct {
 	// NoInterpolation drops the interpolation of every image added to the
 	// streams of the resources, for the standards that forbid it.
 	NoInterpolation bool
+	// NoTransparency tells the drawing on the streams of the resources that
+	// the standard of the document forbids transparency.
+	NoTransparency bool
 	// Logger receives the warnings about the fonts and images of the
 	// resources; nil means logging.Logger. It is shared with child
 	// resources.
@@ -76,7 +79,7 @@ func NewResources(colorSpace writer.Object) *Resources {
 // child returns the resources of a form XObject or pattern: empty
 // categories, with the color spaces of r.
 func (r *Resources) child() *Resources {
-	return &Resources{ColorSpace: r.ColorSpace, Fonts: r.registry(), images: r.imageRegistry(), budget: r.drawBudget(), glyphDocs: r.glyphDocuments(), NoInterpolation: r.NoInterpolation, Logger: r.Logger}
+	return &Resources{ColorSpace: r.ColorSpace, Fonts: r.registry(), images: r.imageRegistry(), budget: r.drawBudget(), glyphDocs: r.glyphDocuments(), NoInterpolation: r.NoInterpolation, NoTransparency: r.NoTransparency, Logger: r.Logger}
 }
 
 func (r *Resources) glyphDocuments() map[string]glyphDocument {

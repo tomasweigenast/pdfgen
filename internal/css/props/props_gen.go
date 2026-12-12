@@ -233,6 +233,7 @@ const (
 	PropListStyleType
 	PropAnchor
 	PropLang
+	PropTextShadow
 )
 
 // ID returns the identifier of the property with the given name. Names are
@@ -488,6 +489,7 @@ var propNames = [...]string{
 	"list-style-type",
 	"anchor",
 	"lang",
+	"text-shadow",
 }
 
 var idByName = map[string]PropID{
@@ -713,6 +715,7 @@ var idByName = map[string]PropID{
 	"list-style-type":            PropListStyleType,
 	"anchor":                     PropAnchor,
 	"lang":                       PropLang,
+	"text-shadow":                PropTextShadow,
 }
 
 var inheritedBits = bitset{0x8100020004b2, 0xffe0068183fffc02, 0x3, 0x2e10c000}
@@ -944,4 +947,5 @@ var initialValues = [...]Value{
 	PropListStyleType:           ListStyleType{Name: "disc"},
 	PropAnchor:                  String(""),
 	PropLang:                    String(""),
+	PropTextShadow:              TextShadows{},
 }

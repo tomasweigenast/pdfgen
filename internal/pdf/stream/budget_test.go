@@ -99,3 +99,53 @@ func TestGlyphDocumentsBuiltOncePerDocument(t *testing.T) {
 		t.Fatal("document built before the budget ran out lost")
 	}
 }
+
+// WarnOnce logs a degraded feature once per document: the streams of its
+// pages, forms and patterns share the warnings, and other documents have
+// their own.
+func TestWarnOnceLogsOncePerDocument(t *testing.T) {
+	var logs bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logs, nil))
+	res := NewResources(nil)
+	page := New(res, Options{Logger: logger})
+	group := page.AddGroup(0, 0, 1, 1)
+
+	page.WarnOnce("key", "first %s", "one")
+	page.WarnOnce("key", "second")
+	group.WarnOnce("key", "third")
+	page.WarnOnce("other", "another key")
+	New(NewResources(nil), Options{Logger: logger}).WarnOnce("key", "another document")
+
+	out := logs.String()
+	for _, want := range []string{"first one", "another key", "another document"} {
+		if n := strings.Count(out, want); n != 1 {
+			t.Errorf("%q logged %d times, want 1:\n%s", want, n, out)
+		}
+	}
+	for _, unwanted := range []string{"second", "third"} {
+		if strings.Contains(out, unwanted) {
+			t.Errorf("%q logged after its key was given:\n%s", unwanted, out)
+		}
+	}
+}
+
+// The streams of the pages, forms and patterns of a document share whether
+// the standard of the document forbids transparency.
+func TestNoTransparencyReachesChildResources(t *testing.T) {
+	res := NewResources(nil)
+	res.NoTransparency = true
+	page := New(res, Options{})
+	group := page.AddGroup(0, 0, 1, 1)
+	pattern := group.AddPattern(0, 0, 1, 1, 1, 1, matrix.Identity)
+	for name, s := range map[string]*Stream{"page": page, "group": group, "pattern": pattern} {
+		if !s.NoTransparency() {
+			t.Errorf("%s does not inherit NoTransparency", name)
+		}
+	}
+	if New(NewResources(nil), Options{}).NoTransparency() {
+		t.Error("another document forbids transparency")
+	}
+	if New(nil, Options{}).NoTransparency() {
+		t.Error("a stream without resources forbids transparency")
+	}
+}

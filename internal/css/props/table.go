@@ -301,4 +301,7 @@ var Table = []PropInfo{
 	{Name: "list-style-type", Initial: ListStyleType{Name: "disc"}, Inherited: true},
 	{Name: "anchor", Initial: String("")},
 	{Name: "lang", Initial: String(""), Inherited: true},
+
+	// CSS Text Decoration 3 §4.
+	{Name: "text-shadow", Initial: TextShadows{}, Inherited: true},
 }
