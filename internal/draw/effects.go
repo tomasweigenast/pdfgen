@@ -29,40 +29,42 @@ func hasEffects(style *computed.Style) bool {
 	return false
 }
 
-// effects returns the opacity of the filter of a stacking context and its
-// mask, nil when it has none. They apply to the context as a whole, once it
-// is painted (Filter Effects 1 §5, CSS Masking 1 §6). Where the standard of
-// the document forbids transparency, and below MaxEffectDepth, they are
-// left out with a warning.
-func effects(s *stream.Stream, ctx *StackingContext) (opacity float64, mask *boxes.Mask) {
-	opacity = 1
+// effects returns the opacity of the filter of a stacking context, the
+// functions of its filter drawn as groups and the number of times they
+// paint the context (see filterChain and boundFilters), and its mask,
+// nil when it has none. They apply to the context as a whole, once it is
+// painted (Filter Effects 1 §5, CSS Masking 1 §6). Where the standard of the
+// document forbids transparency, and below MaxEffectDepth, they are left
+// out with a warning.
+func effects(s *stream.Stream, ctx *StackingContext) (opacity float64, chain props.Filters, repeats float64, mask *boxes.Mask) {
+	opacity, repeats = 1, 1
 	style := ctx.Box.Base().Style
 	if !hasEffects(style) {
-		return opacity, nil
+		return opacity, nil, repeats, nil
 	}
-	for _, f := range style.Filter() {
-		if f.Name == "opacity" {
-			opacity *= f.Amount
-		}
+	chain, opacity, hueRotate := filterChain(style.Filter())
+	if hueRotate {
+		s.WarnOnce("filter-hue-rotate", "filter: hue-rotate() is not supported, it is skipped")
 	}
 	mask = ctx.Page.Masks[ctx.source]
-	if opacity == 1 && mask == nil {
-		return opacity, nil
+	if opacity == 1 && len(chain) == 0 && mask == nil {
+		return opacity, nil, 1, nil
 	}
 	if s.NoTransparency() {
 		s.WarnOnce("effects-transparency",
 			"Filters and masks need transparency, which the PDF variant forbids: they are left out")
-		return 1, nil
+		return 1, nil, 1, nil
 	}
 	if s.Depth() >= MaxEffectDepth {
 		s.WarnOnce("effects-depth",
 			"Filters and masks nested more than %d levels deep: the deeper ones are left out", MaxEffectDepth)
-		return 1, nil
+		return 1, nil, 1, nil
 	}
+	chain, repeats = boundFilters(s, chain)
 	if mask != nil && mask.OtherLayer {
 		s.WarnOnce("mask-layers", "Only one layer of mask-image is drawn: the others are ignored")
 	}
-	return opacity, mask
+	return opacity, chain, repeats, mask
 }
 
 // applyMask sets the mask of a stacking context in the graphics state of s,

@@ -51,6 +51,8 @@ func BlurOffsets(sigma float64) []float64 {
 // [Stream.AddBlurMask] and applied with [Stream.UseMask].
 type BlurMask struct {
 	state string
+	// form is the opaque form whose luminosity is the mask.
+	form *Stream
 	// X, Y, Width and Height are the box out of which the mask hides
 	// everything: the box of the drawing grown by the reach of the blur.
 	X, Y, Width, Height float64
@@ -68,8 +70,10 @@ type BlurMask struct {
 // into a form, and copies of that form moved along y into the mask. Copies
 // are opaque and averaged as averageCopies does, so the mask is their
 // average, whatever their coverage. The coverage form is drawn once and
-// painted 2n times, n being the length of BlurOffsets, by reference, with
-// n/blurChunk-1 groups along each axis when n is over blurChunk.
+// referenced 2n times, n being the length of BlurOffsets, with
+// n/blurChunk-1 groups along each axis when n is over blurChunk. Readers
+// paint it n*n times, though: each copy along y paints the n copies along x
+// again (see [BlurRepeats]).
 //
 // The mask is registered once and can be applied any number of times, moved
 // by the CTM in effect where UseMask is called.
@@ -108,6 +112,7 @@ func (s *Stream) AddBlurMask(x, y, width, height, sigma float64, paint func(*Str
 
 	return &BlurMask{
 		state: s.addMaskState(mask, "Luminosity"),
+		form:  mask,
 		X:     mx, Y: my, Width: mw, Height: mh,
 	}
 }
@@ -152,7 +157,7 @@ func averageCopies(s, form *Stream, offsets []float64, horizontal bool, x, y, wi
 			} else {
 				s.Transform(1, 0, 0, 1, 0, d)
 			}
-			s.DrawXObject(s.refer(form))
+			s.DrawXObject(s.Refer(form))
 			s.PopState()
 		}
 		return
@@ -165,6 +170,15 @@ func averageCopies(s, form *Stream, offsets []float64, horizontal bool, x, y, wi
 	s.DrawXObject(group.ID())
 }
 
+// BlurRepeats is the number of times a blur mask of standard deviation
+// sigma paints the drawing it blurs (see [Stream.Repeats]): a copy along y
+// of a copy along x, for each pair of offsets. [Stream.AddBlur] paints its
+// form twice as many times.
+func BlurRepeats(sigma float64) float64 {
+	n := float64(len(BlurOffsets(sigma)))
+	return n * n
+}
+
 // BlurMaskNodes is the cost of a blur mask of standard deviation sigma in
 // nodes of the budget of drawn nodes of the document (see
 // [Stream.ChargeNodes]), beyond the drawing it blurs. A node stands for
@@ -174,10 +188,10 @@ func BlurMaskNodes(sigma float64) int {
 	return 48 + 9*len(BlurOffsets(sigma))/2
 }
 
-// refer returns the name of form in the resources of s, registering it under
+// Refer returns the name of form in the resources of s, registering it under
 // a new name when s does not have it yet: a form may be painted from forms
 // other than the one that made it.
-func (s *Stream) refer(form *Stream) string {
+func (s *Stream) Refer(form *Stream) string {
 	for _, name := range s.res.xObject.keys {
 		if s.res.xObject.vals[name] == form {
 			return name

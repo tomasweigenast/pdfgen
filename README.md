@@ -55,13 +55,22 @@ and values. Declarations it cannot honor are ignored with a warning.
     sesame or a string character, over or under horizontal text. Marks take no
     line space, so add `line-height` or padding where they would overlap, and
     they are not extracted as text.
-- **Effects:** `filter: opacity()` and `mask-image` with one drawn layer
-  (images, SVG, gradients) together with `mask-mode`, `mask-repeat`,
-  `mask-position`, `mask-size`, `mask-origin`, `mask-clip` and the `mask`
-  shorthand. A page holds at most 1024 masks and effects nest at most 64
-  deep. Other filter functions, `url()` references, `mask-composite` and
-  further mask layers are ignored with a warning. Filters and masks are left
-  out in PDF/A-1, PDF/X-1a and PDF/X-3.
+- **Effects:** `filter` lists of `blur()`, `drop-shadow()`, `brightness()`,
+  `contrast()`, `grayscale()`, `invert()`, `opacity()`, `saturate()` and
+  `sepia()`, applied in order to the composited element as vector groups,
+  blend modes and soft masks, with nothing rasterized. `grayscale()`,
+  `sepia()` and `saturate()` weigh the channels with the luminance of PDF
+  blend modes, so their grays differ from browsers by a few levels.
+  `hue-rotate()` is skipped with a warning, the rest of the list still
+  applying. At most 16 functions of a list are drawn, and blurs nested in
+  other blurs are left out (shadows drawn sharp) with a warning, as each blur
+  makes readers paint its content up to 2048 times. `mask-image` with one
+  drawn layer (images, SVG, gradients) together with `mask-mode`,
+  `mask-repeat`, `mask-position`, `mask-size`, `mask-origin`, `mask-clip`
+  and the `mask` shorthand. A page holds at most 1024 masks and effects nest
+  at most 64 deep. `url()` filter references, `mask-composite` and further
+  mask layers are ignored with a warning. Filters and masks are left out in
+  PDF/A-1, PDF/X-1a and PDF/X-3.
 - **Vertical writing:** `writing-mode: vertical-rl | vertical-lr` and
   `text-orientation: mixed | upright`, on the root element only (a different
   `writing-mode` on a descendant is ignored). Tables, flex, grid, floats and
@@ -74,7 +83,7 @@ and values. Declarations it cannot honor are ignored with a warning.
   .grid { display: grid; grid-template-columns: repeat(auto-fill, 120px); gap: 8px }
   .badge { width: fit-content; color: color-mix(in oklab, red 30%, white) }
   h1 { text-wrap: balance; text-shadow: 1px 1px #0006; text-emphasis: filled dot }
-  .stamp { filter: opacity(.6); mask-image: linear-gradient(black, transparent) }
+  .stamp { filter: sepia(.8) drop-shadow(2px 2px 3px #0006); mask-image: linear-gradient(black, transparent) }
 </style>
 ```
 

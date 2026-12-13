@@ -81,6 +81,10 @@ func (p textPainter) drawShadows() {
 			s.WarnOnce("text-shadow-blur", "text-shadow: blur radii are drawn sharp, the PDF standard forbids transparency")
 			blur = 0
 		}
+		if blur > 0 && s.Repeats()*stream.BlurRepeats(blur/2) > stream.MaxRepeats {
+			s.WarnOnce("text-shadow-repeats", "text-shadow: blur radii within blurred filters are drawn sharp, they would make the document too slow to show")
+			blur = 0
+		}
 		mask, made := masks[blur], false
 		if blur > 0 && mask == nil {
 			if !s.ChargeNodes(cost + stream.BlurMaskNodes(blur/2)) {

@@ -1,9 +1,11 @@
 package computed
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/tomasweigenast/pdfgen/internal/css/props"
+	"github.com/tomasweigenast/pdfgen/internal/testutil"
 )
 
 func TestMaskComputesLengthsAndIsNotInherited(t *testing.T) {
@@ -50,5 +52,39 @@ func TestMaskAndFilterInitialValues(t *testing.T) {
 	}
 	if c := s.MaskComposite(); len(c) != 1 || c[0] != "add" {
 		t.Errorf("mask-composite = %v", c)
+	}
+}
+
+// The lengths of blur() and drop-shadow() are computed to px, and the color
+// of drop-shadow() is kept for currentColor to be resolved when drawn.
+func TestFilterComputesLengths(t *testing.T) {
+	s := family(t, "font-size: 10px; filter: blur(1em) drop-shadow(1em calc(2em + 1px) 0.5em) grayscale(0.5)")[0]
+	f := s.Filter()
+	if len(f) != 3 {
+		t.Fatalf("filter = %+v, want three functions", f)
+	}
+	if f[0].Length != props.Px(10) {
+		t.Errorf("blur length = %+v, want 10px", f[0].Length)
+	}
+	sh := f[1].Shadow
+	if sh.X != props.Px(10) || sh.Y != props.Px(21) || sh.Blur != props.Px(5) || !sh.Color.IsCurrentColor() {
+		t.Errorf("drop-shadow = %+v, want 10px 21px 5px currentColor", sh)
+	}
+	if f[2].Name != "grayscale" || f[2].Amount != 0.5 {
+		t.Errorf("grayscale = %+v", f[2])
+	}
+}
+
+// A drop-shadow() whose blur radius resolves to a negative length makes the
+// declaration invalid at computed-value time: filter, which is not
+// inherited, then takes its initial value, with a warning.
+func TestFilterNegativeComputedBlurIsInvalid(t *testing.T) {
+	capture := testutil.CaptureLogs(t)
+	s := family(t, "font-size: 10px; filter: drop-shadow(1px 1px calc(1px - 1em))")[0]
+	if f := s.Filter(); len(f) != 0 {
+		t.Errorf("filter = %+v, want none", f)
+	}
+	if logs := capture.Warnings(); len(logs) != 1 || !strings.Contains(logs[0], "filter") {
+		t.Errorf("logs = %q, want one warning about filter", logs)
 	}
 }

@@ -1,6 +1,8 @@
 package validation
 
 import (
+	"math"
+	"strings"
 	"testing"
 
 	"github.com/tomasweigenast/pdfgen/internal/css/props"
@@ -47,18 +49,109 @@ func TestFilterInvalidDeclarationsAreIgnored(t *testing.T) {
 	}
 }
 
-// The filters other than opacity() are valid but not drawn: a list that
-// has one is ignored as a whole, with a warning that names it.
-func TestFilterUnsupportedFunctionsIgnoreTheDeclaration(t *testing.T) {
-	for _, tt := range []struct{ rule, message string }{
-		{"blur(2px)", "blur() filter is not supported"},
-		{"opacity(0.5) grayscale(1)", "grayscale() filter is not supported"},
-		{"drop-shadow(1px 1px red)", "drop-shadow() filter is not supported"},
-		{"hue-rotate(90deg)", "hue-rotate() filter is not supported"},
-		{"url(#filter)", "filter references are not supported"},
-		{"url(filters.svg#f) opacity(1)", "filter references are not supported"},
+func amountFilter(name string, amount float64) props.FilterFunction {
+	return props.FilterFunction{Name: props.Keyword(name), Amount: amount}
+}
+
+// The functions that take an amount default to 1 (100%). grayscale(),
+// invert(), opacity() and sepia() clamp it to 1, the others do not.
+func TestFilterAmountFunctions(t *testing.T) {
+	for _, tt := range []struct {
+		rule string
+		want props.Filters
+	}{
+		{"grayscale(0.5)", props.Filters{amountFilter("grayscale", 0.5)}},
+		{"grayscale()", props.Filters{amountFilter("grayscale", 1)}},
+		{"grayscale(200%)", props.Filters{amountFilter("grayscale", 1)}},
+		{"sepia(30%)", props.Filters{amountFilter("sepia", 0.3)}},
+		{"sepia(7)", props.Filters{amountFilter("sepia", 1)}},
+		{"invert(0.25)", props.Filters{amountFilter("invert", 0.25)}},
+		{"invert(2)", props.Filters{amountFilter("invert", 1)}},
+		{"brightness(2)", props.Filters{amountFilter("brightness", 2)}},
+		{"brightness()", props.Filters{amountFilter("brightness", 1)}},
+		{"brightness(0)", props.Filters{amountFilter("brightness", 0)}},
+		{"contrast(150%)", props.Filters{amountFilter("contrast", 1.5)}},
+		{"saturate(3)", props.Filters{amountFilter("saturate", 3)}},
+		{"SATURATE(.5)", props.Filters{amountFilter("saturate", 0.5)}},
 	} {
-		assertInvalid(t, "filter: "+tt.rule, tt.message)
+		assertValue(t, "filter: "+tt.rule, tt.want)
+	}
+}
+
+func TestFilterHueRotateTakesAnAngle(t *testing.T) {
+	for _, tt := range []struct {
+		rule string
+		want float64
+	}{
+		{"hue-rotate(90deg)", math.Pi / 2},
+		{"hue-rotate(0.5turn)", math.Pi},
+		{"hue-rotate(-1rad)", -1},
+		{"hue-rotate(0)", 0},
+		{"hue-rotate()", 0},
+	} {
+		got, ok := getValue(t, "filter: "+tt.rule, "").(props.Filters)
+		if !ok || len(got) != 1 || got[0].Name != "hue-rotate" || math.Abs(got[0].Amount-tt.want) > 1e-12 {
+			t.Errorf("filter: %s = %#v, want hue-rotate(%g rad)", tt.rule, got, tt.want)
+		}
+	}
+}
+
+func TestFilterBlurTakesALength(t *testing.T) {
+	blur := func(l props.Length) props.Filters {
+		return props.Filters{{Name: "blur", Length: l}}
+	}
+	assertValue(t, "filter: blur(2px)", blur(px(2)))
+	assertValue(t, "filter: blur(1em)", blur(dim(1, "em")))
+	assertValue(t, "filter: blur()", blur(px(0)))
+	assertValue(t, "filter: blur(0)", blur(num(0)))
+}
+
+func TestFilterDropShadow(t *testing.T) {
+	named := func(name string) props.Color {
+		c, _ := syntax.ParseColorString(name)
+		return props.Color{Color: c}
+	}
+	shadow := func(x, y, blur props.Length, color props.Color) props.Filters {
+		return props.Filters{{Name: "drop-shadow", Shadow: props.TextShadow{X: x, Y: y, Blur: blur, Color: color}}}
+	}
+	assertValue(t, "filter: drop-shadow(1px 2px)", shadow(px(1), px(2), px(0), currentColor))
+	assertValue(t, "filter: drop-shadow(1px 2px 3px red)", shadow(px(1), px(2), px(3), named("red")))
+	assertValue(t, "filter: drop-shadow(blue -1px 2em)", shadow(px(-1), dim(2, "em"), px(0), named("blue")))
+}
+
+// Functions follow each other, in order, any number of times.
+func TestFilterChains(t *testing.T) {
+	got, ok := getValue(t, "filter: invert(1) blur(1px) opacity(0.5) drop-shadow(1px 1px red) invert(0)", "").(props.Filters)
+	if !ok {
+		t.Fatalf("filter chain ignored")
+	}
+	var names []string
+	for _, f := range got {
+		names = append(names, string(f.Name))
+	}
+	if want := "invert blur opacity drop-shadow invert"; strings.Join(names, " ") != want {
+		t.Errorf("filter chain = %v, want %s", names, want)
+	}
+}
+
+func TestFilterInvalidFunctionsAreIgnored(t *testing.T) {
+	for _, rule := range []string{
+		"grayscale(-1)", "sepia(red)", "invert(1px)", "brightness(-50%)", "contrast(1 2)",
+		"saturate(-0.1)", "hue-rotate(90)", "hue-rotate(10%)", "hue-rotate(1deg 2deg)",
+		"blur(-1px)", "blur(50%)", "blur(1)", "blur(1px 2px)",
+		"drop-shadow()", "drop-shadow(1px)", "drop-shadow(1px 2px -3px)", "drop-shadow(1px 2px 3px 4px)",
+		"drop-shadow(red 1px blue 2px)", "drop-shadow(1px red 2px)", "drop-shadow(1px 2px, 3px 4px)",
+		"grayscale(1), blur(1px)", "blur(1px) none",
+	} {
+		assertInvalid(t, "filter: "+rule)
+	}
+}
+
+// References to SVG filter elements are not supported: the declaration is
+// ignored with a warning.
+func TestFilterReferencesIgnoreTheDeclaration(t *testing.T) {
+	for _, rule := range []string{"url(#filter)", "url(filters.svg#f) opacity(1)", "blur(1px) url(#f)"} {
+		assertInvalid(t, "filter: "+rule, "filter references are not supported")
 	}
 }
 
