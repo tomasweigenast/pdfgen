@@ -248,6 +248,8 @@ const (
 	PropMaskOrigin
 	PropMaskSize
 	PropMaskComposite
+	PropWritingMode
+	PropTextOrientation
 )
 
 // ID returns the identifier of the property with the given name. Names are
@@ -518,6 +520,8 @@ var propNames = [...]string{
 	"mask-origin",
 	"mask-size",
 	"mask-composite",
+	"writing-mode",
+	"text-orientation",
 }
 
 var idByName = map[string]PropID{
@@ -758,9 +762,11 @@ var idByName = map[string]PropID{
 	"mask-origin":                PropMaskOrigin,
 	"mask-size":                  PropMaskSize,
 	"mask-composite":             PropMaskComposite,
+	"writing-mode":               PropWritingMode,
+	"text-orientation":           PropTextOrientation,
 }
 
-var inheritedBits = bitset{0x8100020004b2, 0xffe0068183fffc02, 0xf, 0xdf8430000}
+var inheritedBits = bitset{0x8100020004b2, 0xffe0068183fffc02, 0xf, 0x600df8430000}
 
 var initialNotComputedBits = bitset{0x10488000000040, 0xf000000000080, 0xf000000200, 0x300400}
 
@@ -1004,4 +1010,6 @@ var initialValues = [...]Value{
 	PropMaskOrigin:              Keywords{"border-box"},
 	PropMaskSize:                BackgroundSizes{{Width: Length{Keyword: Keyword("auto")}, Height: Length{Keyword: Keyword("auto")}}},
 	PropMaskComposite:           Keywords{"add"},
+	PropWritingMode:             Keyword("horizontal-tb"),
+	PropTextOrientation:         Keyword("mixed"),
 }

@@ -39,6 +39,10 @@ func init() {
 	register(validateImageOrientation, flagUnstable, "image-orientation")
 	register(validateTextEmphasisStyle, 0, "text-emphasis-style")
 	register(validateTextEmphasisPosition, 0, "text-emphasis-position")
+	// sideways-rl, sideways-lr and text-orientation: sideways are not
+	// supported: their declarations are ignored.
+	register(keywordOf("horizontal-tb", "vertical-rl", "vertical-lr"), 0, "writing-mode")
+	register(keywordOf("mixed", "upright"), 0, "text-orientation")
 	register(singleToken(plain(validateAnchor)), flagProprietary, "anchor")
 	register(singleToken(plain(validateLang)), flagProprietary, "lang")
 }

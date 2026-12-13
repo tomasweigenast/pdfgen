@@ -59,6 +59,12 @@ and values. Declarations it cannot honor are ignored with a warning.
   deep. Other filter functions, `url()` references, `mask-composite` and
   further mask layers are ignored with a warning. Filters and masks are left
   out in PDF/A-1, PDF/X-1a and PDF/X-3.
+- **Vertical writing:** `writing-mode: vertical-rl | vertical-lr` and
+  `text-orientation: mixed | upright`, on the root element only (a different
+  `writing-mode` on a descendant is ignored). Tables, flex, grid, floats and
+  multi-column containers inside a vertical document are laid out
+  horizontally and placed as an image, so they do not split across pages.
+  Color glyphs are not drawn in vertical text.
 
 ```html
 <style>

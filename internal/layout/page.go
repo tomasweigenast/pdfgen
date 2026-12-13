@@ -195,6 +195,10 @@ func makePage(ctx *Context, root boxes.Box, pageType cascade.PageType, resume Re
 		pageContext.PageArea = &computed.Size{Width: page.Width.V, Height: page.Height.V}
 	}
 
+	if ctx.frame.Vertical() {
+		framizePage(page, ctx.frame)
+		ctx.islandWidth = page.Height.V
+	}
 	ctx.PageBottom = page.ContentBoxY() + page.Height.V
 	initialContainingBlock := boxes.Box(page)
 

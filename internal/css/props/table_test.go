@@ -51,6 +51,7 @@ var knownProperties = []string{
 	"text-shadow",
 	"filter", "mask-image", "mask-mode", "mask-repeat", "mask-position", "mask-clip",
 	"mask-origin", "mask-size", "mask-composite",
+	"writing-mode", "text-orientation",
 }
 
 var inheritedProperties = []string{
@@ -100,6 +101,7 @@ var inheritedProperties = []string{
 	"text-emphasis-position",
 	"text-emphasis-style",
 	"text-indent",
+	"text-orientation",
 	"text-shadow",
 	"text-transform",
 	"text-underline-offset",
@@ -110,6 +112,7 @@ var inheritedProperties = []string{
 	"widows",
 	"word-break",
 	"word-spacing",
+	"writing-mode",
 }
 
 var initialNotComputedProperties = []string{

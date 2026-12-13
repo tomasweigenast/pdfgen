@@ -171,6 +171,11 @@ func atomicBox(
 		replaced := b.Copy().(*boxes.InlineReplacedBox)
 		inlineReplacedBoxLayout(&replaced.ReplacedFields, containingBlockOf(containing), containing.Base().Style.Direction())
 		baseline := replaced.MarginHeight()
+		if replaced.Style.InFrame() {
+			// Vertical lines align the middle of replaced boxes on their
+			// central baseline (CSS Writing Modes 4 §4.3).
+			baseline /= 2
+		}
 		replaced.Baseline = &baseline
 		return replaced
 	case *boxes.InlineBlockBox:

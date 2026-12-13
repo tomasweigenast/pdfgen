@@ -88,6 +88,10 @@ type Style struct {
 	anonymous    *Style
 	// lineBreak caches LineBreakStyle until a value is set.
 	lineBreak *linebreak.Style
+	// pageContext marks the style of a page, see MarkPageContext.
+	pageContext bool
+	// flow caches VerticalFlow plus one; zero is not computed.
+	flow uint8
 }
 
 // chunkSize is the number of properties of a valueChunk.
@@ -205,6 +209,8 @@ func (s *Style) Copy() *Style {
 		ctx:        s.ctx,
 		custom:     maps.Clone(s.custom),
 		specified:  maps.Clone(s.specified),
+
+		pageContext: s.pageContext,
 	}
 	if s.chunks != nil {
 		c.chunks = make([]*valueChunk, numChunks)
@@ -310,6 +316,9 @@ func (s *Style) value(id props.PropID) props.Value { return s.Get(id) }
 // get returns the value of a property as the type its getter declares. It
 // returns the zero value of T if the computed value has another type.
 func get[T props.Value](s *Style, id props.PropID) T {
+	if s.ctx != nil && s.ctx.frame.Vertical() {
+		id = s.frameID(id)
+	}
 	v, _ := s.value(id).(T)
 	return v
 }
@@ -393,7 +402,7 @@ func (s *Style) compute(id props.PropID) props.Value {
 	}
 
 	wanted := name
-	if logical := logicalName(id, string(s.Direction())); logical != "" {
+	if logical := logicalName(id, string(s.Direction()), s.logicalMode(id)); logical != "" {
 		if d, ok := s.cascaded[logical]; ok && d.Weight.Compare(weight) >= 0 {
 			wanted, value = logical, d.Value
 		}
@@ -461,6 +470,12 @@ func (s *Style) compute(id props.PropID) props.Value {
 			s.specified = map[props.PropID]props.Value{}
 		}
 		s.specified[id] = value
+	}
+
+	if id == props.PropWritingMode && parent != nil {
+		value = s.ownWritingMode(value, isCascaded)
+		s.store(id, value)
+		return value
 	}
 
 	if v, ok := s.resolveMath(id, value); ok {

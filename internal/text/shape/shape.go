@@ -12,6 +12,15 @@ import (
 
 // Glyph is a positioned glyph. Advances and offsets are in 1/1024 px, the
 // unit of the fonts package, with y growing upwards as in the font.
+//
+// The glyphs of a vertical line are given in the frame of the line: the line
+// turned 90° counterclockwise, so that it runs to the right like horizontal
+// text. X is then along the line, downwards on the page, and Y across it,
+// to the right on the page. Sideways glyphs are shaped as horizontal text and
+// need nothing more. For upright glyphs, XAdvance is the vertical advance,
+// and the offsets are those the shaper adds to the vertical origin of the
+// glyph (see [fonts.Face.VerticalOrigin]): XOffset moves it down and YOffset
+// to the right.
 type Glyph struct {
 	// ID is the glyph index in the face. Zero is .notdef.
 	ID uint32
@@ -61,6 +70,10 @@ type Run struct {
 	Lang   language.Language
 	Script language.Script
 	RTL    bool
+	// Orientation tells how the run sits in its line. Upright runs are
+	// shaped top to bottom, with the vertical features of the font, and
+	// RTL is ignored; the others are shaped as horizontal text.
+	Orientation Orientation
 
 	// Hyphen appends a hyphen to the run, in the cluster of its last
 	// character, as when a line is broken inside a word: U+2010, or
@@ -109,7 +122,10 @@ func (GoText) Shape(r Run) []Glyph {
 	buf.Flags = harfbuzz.Bot | harfbuzz.Eot
 	buf.ClusterLevel = harfbuzz.MonotoneCharacters
 	buf.Props.Direction = harfbuzz.LeftToRight
-	if r.RTL {
+	switch {
+	case r.Orientation == Upright:
+		buf.Props.Direction = harfbuzz.TopToBottom
+	case r.RTL:
 		buf.Props.Direction = harfbuzz.RightToLeft
 	}
 	buf.Props.Script = r.Script
@@ -120,7 +136,8 @@ func (GoText) Shape(r Run) []Glyph {
 
 	features := make([]fonts.Feature, 0, len(face.Features)+len(r.Features))
 	features = append(append(features, face.Features...), r.Features...)
-	buf.Shape(face.HB(fonts.ToUnits(r.Size)), fonts.HBFeatures(features))
+	units := fonts.ToUnits(r.Size)
+	buf.Shape(face.HB(units), fonts.HBFeatures(features))
 
 	// Clusters index the paragraph in characters; callers work in bytes of
 	// the shaped text.
@@ -140,6 +157,9 @@ func (GoText) Shape(r Run) []Glyph {
 			XOffset:  pos.XOffset,
 			YOffset:  pos.YOffset,
 		}
+	}
+	if r.Orientation == Upright {
+		toLineFrame(glyphs, face, units)
 	}
 	return glyphs
 }

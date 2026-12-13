@@ -216,6 +216,8 @@ func (l *Layout) insertRun(line *Line, st *breakState, it *item, glyphs []Glyph,
 		item:    it,
 		tab:     l.runes[it.start] == '\t',
 		spacing: it.spacing,
+
+		Orientation: it.orientation,
 	}
 	line.Runs = append(line.Runs, run)
 	line.Length += run.End - run.Start

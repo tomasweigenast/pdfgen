@@ -237,6 +237,23 @@ func (b *builder) build(box boxes.Box, parent *element) []*element {
 	}
 	f := box.Base()
 	tag := StructureType(f.ElementTag, f.Element != nil)
+	if alt, ok := drawnAsImage(box); ok {
+		// Boxes laid out apart and drawn as images, as tables in vertical
+		// documents, are figures whose description is their text.
+		e := b.newElement("Figure", parent)
+		x1, y1 := box.ContentBoxX(), box.ContentBoxY()
+		e.dict.Set("A", writer.NewDict(
+			"O", writer.Name("Layout"),
+			"BBox", writer.Array{writer.Real(x1), writer.Real(y1), writer.Real(x1 + f.Width.V), writer.Real(y1 + f.Height.V)},
+		))
+		e.dict.Set("Alt", writer.Text(alt))
+		for _, mark := range b.page.Marks.Take(box) {
+			if b.setParent(mark.MCID, e.ref) {
+				e.kids = append(e.kids, b.contentItem(mark))
+			}
+		}
+		return []*element{e}
+	}
 
 	switch {
 	case f.Element != nil && (f.ElementTag == "html" || f.ElementTag == "body") || box.Kind() == boxes.KindPage:
@@ -480,6 +497,20 @@ func spans(box boxes.Box) (colspan, rowspan int) {
 		return cell.ColSpan, cell.RowSpan
 	}
 	return 1, 1
+}
+
+// drawnAsImage returns the description of a box laid out apart and drawn as
+// an image, and whether box is one.
+func drawnAsImage(box boxes.Box) (string, bool) {
+	r, ok := box.(boxes.Replaced)
+	if !ok {
+		return "", false
+	}
+	image, ok := r.ReplacedBase().Replacement.(interface{ AlternateText() string })
+	if !ok {
+		return "", false
+	}
+	return image.AlternateText(), true
 }
 
 // alternateText returns the text of the first title child of an svg element.

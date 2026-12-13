@@ -139,7 +139,7 @@ func TestWidthsArrayGroupsConsecutiveCodes(t *testing.T) {
 }
 
 func TestCIDSetMarksUsedCodes(t *testing.T) {
-	got := cidSet(map[uint16]float64{0: 1, 1: 1, 9: 1})
+	got := cidSet(map[uint16]float64{0: 1, 1: 1, 9: 1}, nil)
 	if want := "\xc0\x40"; string(got) != want {
 		t.Errorf("CIDSet = %x, want %x", got, want)
 	}
@@ -185,7 +185,7 @@ func TestNotdefEncodingSendsStandInsToNotdef(t *testing.T) {
 	f.SetText(cid, "A")
 	stand := f.MissingCID('☃', 500)
 	f.SetText(stand, "☃")
-	got := string(f.notdefCMap())
+	got := string(f.notdefCMap(false))
 	for _, want := range []string{"2 begincidchar", "<0021> 33", "<" + hex4(stand) + "> 0"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("encoding lacks %q:\n%s", want, got)
@@ -258,7 +258,7 @@ func TestCIDSetHoldsTheLastCode(t *testing.T) {
 	if cid := f.MissingCID('☃', 500); cid != maxCID {
 		t.Fatalf("code = %d, want %d", cid, maxCID)
 	}
-	set := cidSet(f.widths)
+	set := cidSet(f.widths, f.vertical)
 	if len(set) != (maxCID+1)/8 || set[len(set)-1] != 0x01 || set[0] != 0x80 {
 		t.Errorf("CIDSet of %d bytes ending with %x", len(set), set[len(set)-1])
 	}

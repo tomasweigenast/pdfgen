@@ -99,7 +99,7 @@ func resolveCalc(c *props.Calc, style *computed.Style, referTo units.MaybeFloat)
 
 // lengthOf returns the computed value of a length property.
 func lengthOf(style *computed.Style, id props.PropID) props.Length {
-	switch v := style.Get(id).(type) {
+	switch v := style.FrameValue(id).(type) {
 	case props.Length:
 		return v
 	case props.Pixels:

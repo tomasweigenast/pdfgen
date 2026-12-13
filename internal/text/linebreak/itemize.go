@@ -7,6 +7,7 @@ import (
 	"github.com/tomasweigenast/pdfgen/internal/gotext/language"
 
 	"github.com/tomasweigenast/pdfgen/internal/text/fonts"
+	"github.com/tomasweigenast/pdfgen/internal/text/shape"
 )
 
 // maxBidiScratchRunes bounds the input size allowed to grow context scratch.
@@ -27,6 +28,10 @@ type item struct {
 	// needHyphen appends a hyphen when shaping, for a line broken after
 	// the item.
 	needHyphen bool
+	// orientation is how the item sits in a vertical line, and
+	// orientFeatures the features it adds for it.
+	orientation    shape.Orientation
+	orientFeatures []fonts.Feature
 }
 
 func (it *item) numChars() int { return it.end - it.start }
@@ -233,7 +238,41 @@ func (l *Layout) itemize(start, end int) []*item {
 	if cur != nil && cur.face == nil {
 		fillFace(items, spaceFace, 0)
 	}
+	if l.Style.vertical() {
+		items = l.orient(items)
+	}
 	return items
+}
+
+// orient splits items into items of one orientation in a vertical line.
+// With text-orientation: upright, the text is set left to right, as if
+// every character were strongly left-to-right (CSS Writing Modes 3 §5.1).
+func (l *Layout) orient(items []*item) []*item {
+	upright := l.Style.upright()
+	size := fonts.FromUnits(fonts.ToUnits(l.Style.Font.Size))
+	var lang language.Language
+	if s := l.Style.shapingLanguage(); s != "" {
+		lang = language.NewLanguage(s)
+	}
+	features := l.Style.features()
+	out := make([]*item, 0, len(items))
+	for _, it := range items {
+		if upright {
+			it.level = 0
+		}
+		segments := shape.Orient(l.ctx.Shaper, shape.Run{
+			Text: l.runes, Start: it.start, End: it.end,
+			Face: it.face, Size: size, Features: features,
+			Lang: lang, Script: it.script, RTL: it.rtl(),
+		}, upright)
+		for _, s := range segments {
+			part := *it
+			part.start, part.end = s.Start, s.End
+			part.orientation, part.orientFeatures = s.Orientation, s.Features
+			out = append(out, &part)
+		}
+	}
+	return out
 }
 
 // fillFace gives a face to the items at the end of items that have none:

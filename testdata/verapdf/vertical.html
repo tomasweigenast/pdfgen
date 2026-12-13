@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>Vertical text</title>
+<meta name="author" content="pdfgen">
+<meta name="description" content="A vertical-rl document over two pages, with a table laid out horizontally">
+<style>
+  @font-face { font-family: vert; src: url(../resources/vertical/verttt.ttf) }
+  @page { size: 200px 150px; margin: 20px }
+  html { writing-mode: vertical-rl }
+  body { margin: 0; font: 20px/1.5 vert }
+  p { margin: 0 0 0 10px }
+  .decorated { text-decoration: underline; text-emphasis: "あ" red; border-right: 2px solid blue }
+  td { border: 1px solid black }
+</style>
+</head>
+<body>
+<p>あ漢あ漢、あ漢あ漢。「あ漢」ーAB</p>
+<p class="decorated">漢あ、漢あ。</p>
+<table><tr><td>AB</td><td>BA</td></tr></table>
+<p>あああ漢漢漢あああ漢漢漢あああ。</p>
+</body>
+</html>

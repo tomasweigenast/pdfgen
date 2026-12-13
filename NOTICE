@@ -60,6 +60,9 @@ of the fontscan package (fontscan/langset_gen.go) is derived from fontconfig and
 carries the notice of Keith Packard; and the character property tables
 (internal/unicodedata and the other tables generated from the Unicode
 Character Database, version 17.0.0) are covered by the Unicode License v3.
+So is internal/text/shape/orientation_table_gen.go, generated from the
+Vertical_Orientation data of the same version of the Unicode Character
+Database.
 
 This product also links the Go modules listed below. Their licenses are
 reproduced in the last section of this file.

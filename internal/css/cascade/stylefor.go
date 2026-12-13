@@ -630,6 +630,7 @@ func (sf *StyleFor) SetPageTypeComputedStyles(page PageType) {
 		}
 		root := sf.styles[styleKey{sf.doc.Root, ""}]
 		pageStyle := computed.NewStyle(sf.ctx, root, root, cascaded[""], "", sf.doc.BaseURL)
+		pageStyle.MarkPageContext()
 		styles = map[string]*computed.Style{"": pageStyle}
 		for _, pseudo := range order {
 			if pseudo != "" {

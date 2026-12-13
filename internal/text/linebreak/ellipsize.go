@@ -152,11 +152,19 @@ func (l *Layout) ellipsisRun(like *Run, line *Line) *Run {
 		lang = language.NewLanguage(s)
 	}
 	runes := []rune(text)
-	glyphs := l.ctx.Shaper.Shape(shape.Run{
+	sr := shape.Run{
 		Text: runes, End: len(runes), Face: face, Size: size,
 		Features: l.Style.features(), Lang: lang,
-	})
-	run := &Run{Face: face, Size: size, Ellipsis: text}
+	}
+	if l.Style.vertical() {
+		// The ellipsis is all of one orientation.
+		if s := shape.Orient(l.ctx.Shaper, sr, l.Style.upright()); len(s) > 0 {
+			sr.Orientation = s[0].Orientation
+			sr.Features = append(sr.Features, s[0].Features...)
+		}
+	}
+	glyphs := l.ctx.Shaper.Shape(sr)
+	run := &Run{Face: face, Size: size, Ellipsis: text, Orientation: sr.Orientation}
 	if line.RTL {
 		run.Level = 1
 	}

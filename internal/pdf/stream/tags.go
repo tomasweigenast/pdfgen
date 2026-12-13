@@ -123,3 +123,13 @@ func (s *Stream) Artifact(fn func()) {
 	fn()
 	s.EndMarkedContent()
 }
+
+// Untagged draws fn without tagging its content, which belongs to the
+// marked-content sequence around it: marked-content sequences and artifacts
+// opened by fn are not written.
+func (s *Stream) Untagged(fn func()) {
+	tags := s.opts.Tags
+	s.opts.Tags = nil
+	defer func() { s.opts.Tags = tags }()
+	fn()
+}

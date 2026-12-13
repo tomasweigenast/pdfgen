@@ -2,6 +2,7 @@ package layout
 
 import (
 	"errors"
+	"github.com/tomasweigenast/pdfgen/internal/css/computed"
 	"log/slog"
 	"math"
 	"slices"
@@ -82,6 +83,14 @@ type Context struct {
 	// inside the outermost one being laid out rendered their columns, see
 	// maxNestedColumnPasses.
 	nestedColumnPasses int
+
+	// frame is the writing mode of the frame the document is laid out in
+	// (see vertical.go), islandWidth the width of the content of the
+	// current page that the boxes laid out horizontally in a vertical
+	// document get, and islandWarned is set once they are reported.
+	frame        computed.WritingMode
+	islandWidth  float64
+	islandWarned bool
 }
 
 type bfcFrame struct {
