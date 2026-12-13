@@ -36,10 +36,7 @@ func TestShowVerticalLineEmptyDrawsNothing(t *testing.T) {
 // Rotated glyphs selected by vrt2 are shown upright, and still extract as
 // their text.
 func TestShowVerticalLineRotatedText(t *testing.T) {
-	path, err := exec.LookPath("pdftotext")
-	if err != nil {
-		t.Skip("pdftotext not found in PATH")
-	}
+	path := testutil.PopplerPdftotext(t)
 	for _, c := range []struct{ font, text, orientation string }{
 		{"vertical/vertcff.otf", "AB", "mixed"},
 		{"vertical/vertcff.otf", "A B", "mixed"},

@@ -191,10 +191,7 @@ func TestShowVerticalLineBitmapFont(t *testing.T) {
 
 // Text shown in vertical writing is extracted in reading order.
 func TestShowVerticalLineText(t *testing.T) {
-	path, err := exec.LookPath("pdftotext")
-	if err != nil {
-		t.Skip("pdftotext not found in PATH")
-	}
+	path := testutil.PopplerPdftotext(t)
 	for _, orientation := range []string{"mixed", "upright"} {
 		line, text := verticalLine(t, "vertical/verttt.ttf", "あ、。「漢」ーAB", orientation)
 		file := filepath.Join(t.TempDir(), "vertical.pdf")

@@ -29,10 +29,7 @@ const verticalSource = `<html lang="ja"><style>
 // skipping the test without it.
 func extractPages(t *testing.T, out []byte, pages int) []string {
 	t.Helper()
-	path, err := exec.LookPath("pdftotext")
-	if err != nil {
-		t.Skip("pdftotext not found in PATH")
-	}
+	path := testutil.PopplerPdftotext(t)
 	file := filepath.Join(t.TempDir(), "vertical.pdf")
 	if err := os.WriteFile(file, out, 0o600); err != nil {
 		t.Fatal(err)
