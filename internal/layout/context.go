@@ -11,6 +11,7 @@ import (
 	"github.com/tomasweigenast/pdfgen/internal/css/cascade"
 	"github.com/tomasweigenast/pdfgen/internal/css/counters"
 	"github.com/tomasweigenast/pdfgen/internal/css/targets"
+	"github.com/tomasweigenast/pdfgen/internal/html"
 	"github.com/tomasweigenast/pdfgen/internal/images"
 	"github.com/tomasweigenast/pdfgen/internal/text/fonts"
 	"github.com/tomasweigenast/pdfgen/internal/text/linebreak"
@@ -91,6 +92,13 @@ type Context struct {
 	frame        computed.WritingMode
 	islandWidth  float64
 	islandWarned bool
+
+	// document is the laid out document, elementIDs its elements by id, and
+	// maskSVGs the images of its svg elements that hold the mask elements
+	// referenced by mask-image (see maskElement).
+	document   *html.Document
+	elementIDs map[string]*html.Element
+	maskSVGs   map[*html.Element]maskSource
 }
 
 type bfcFrame struct {

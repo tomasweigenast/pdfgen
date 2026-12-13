@@ -109,9 +109,9 @@ func TestMaskOnAnInlineBox(t *testing.T) {
 	`, `<p><span></span></p>`))
 }
 
-// mask-composite other than add is not drawn: the first layer is used as for
-// the initial value, without changing the result.
-func TestMaskCompositeIsIgnored(t *testing.T) {
+// The mask-composite of a single layer has nothing to composite it with: it
+// does not change the result.
+func TestMaskCompositeOfASingleLayer(t *testing.T) {
 	testutil.AssertNoLogs(t)
 	const pixels = `
 		__________

@@ -28,9 +28,13 @@ Inspired by [WeasyPrint](https://github.com/Kozea/WeasyPrint).
 Besides CSS 2.1 and the print modules above, pdfgen supports these properties
 and values. Declarations it cannot honor are ignored with a warning.
 
-- **Grid:** `repeat(auto-fill, <fixed track list>)` in `grid-template-columns`
-  and `grid-template-rows`. `auto-fit` behaves like `auto-fill`: empty tracks
-  are not collapsed. An axis keeps at most 10000 tracks.
+- **Grid:** `repeat(auto-fill, <fixed track list>)` and
+  `repeat(auto-fit, <fixed track list>)` in `grid-template-columns` and
+  `grid-template-rows`; `auto-fit` collapses the repeated tracks that hold no
+  item, with their gaps. Line placement with named lines and occurrence counts
+  (`name 2`, `name -1`, `span name 2`) and negative line numbers. `inline-grid`
+  shrinks to the sum of its columns and aligns on the baseline of its first
+  row. An axis keeps at most 10000 tracks.
 - **Overflow:** `overflow-x`, `overflow-y` and the two-value `overflow`,
   including `clip`. In paged media `auto` and `scroll` clip like `hidden`.
 - **Keywords and colors:** the `unset` keyword on every property, and
@@ -45,20 +49,38 @@ and values. Declarations it cannot honor are ignored with a warning.
   `auto`. `white-space` also sets `text-wrap-mode`.
 - **Text decoration:**
   - `text-shadow` lists of `<color>? && <length>{2,3}`, drawn under the text
-    and its decorations. Blur radii are drawn sharp, at most 32 shadows per
-    list are drawn, and shadows with transparency are left out in PDF/A-1,
-    PDF/X-1a and PDF/X-3. Shadows of color glyphs are not drawn.
+    and its decorations, and under the text of the sibling text runs of the
+    same box. Blur radii draw a Gaussian blur as vector soft masks, with no
+    rasterizing; in PDF/A-1, PDF/X-1a and PDF/X-3, which forbid
+    transparency, blurred shadows are drawn sharp and shadows with
+    transparency are left out, with a warning. At most 32 shadows per list
+    are drawn. Shadows of color glyphs are not drawn.
   - `text-emphasis` and its longhands: dot, circle, double-circle, triangle,
     sesame or a string character, over or under horizontal text. Marks take no
     line space, so add `line-height` or padding where they would overlap, and
     they are not extracted as text.
-- **Effects:** `filter: opacity()` and `mask-image` with one drawn layer
-  (images, SVG, gradients) together with `mask-mode`, `mask-repeat`,
-  `mask-position`, `mask-size`, `mask-origin`, `mask-clip` and the `mask`
-  shorthand. A page holds at most 1024 masks and effects nest at most 64
-  deep. Other filter functions, `url()` references, `mask-composite` and
-  further mask layers are ignored with a warning. Filters and masks are left
-  out in PDF/A-1, PDF/X-1a and PDF/X-3.
+- **Effects:** `filter` lists of `blur()`, `drop-shadow()`, `brightness()`,
+  `contrast()`, `grayscale()`, `invert()`, `opacity()`, `saturate()` and
+  `sepia()`, applied in order to the composited element as vector groups,
+  blend modes and soft masks, with nothing rasterized. `grayscale()`,
+  `sepia()` and `saturate()` weigh the channels with the luminance of PDF
+  blend modes, so their grays differ from browsers by a few levels.
+  `hue-rotate()` is skipped with a warning, the rest of the list still
+  applying. At most 16 functions of a list are drawn, and blurs nested in
+  other blurs are left out (shadows drawn sharp) with a warning, as each blur
+  makes readers paint its content up to 2048 times. `mask-image` layers
+  (images, SVG, gradients, and `url(#id)` references to SVG `<mask>`
+  elements of the document) composited by `mask-composite` (`add`,
+  `subtract`, `intersect`, `exclude`), together with `mask-mode`,
+  `mask-repeat`, `mask-position`, `mask-size`, `mask-origin`, `mask-clip`,
+  the `mask` shorthand, `mask-border` and its longhands, and `mask-type` on
+  `<mask>` elements. A `<mask>` reference draws its content over the border
+  box with `maskUnits` and `maskContentUnits`; a reference to a missing
+  element or to anything but a `<mask>` is a transparent layer, with a
+  warning. At most 32 layers of a mask are drawn, a page holds at most 1024
+  masks and effects nest at most 64 deep. `url()` filter references are
+  ignored with a warning. Filters and masks are left out in PDF/A-1,
+  PDF/X-1a and PDF/X-3.
 - **Vertical writing:** `writing-mode: vertical-rl | vertical-lr` and
   `text-orientation: mixed | upright`, on the root element only (a different
   `writing-mode` on a descendant is ignored). Tables, flex, grid, floats and
@@ -71,7 +93,7 @@ and values. Declarations it cannot honor are ignored with a warning.
   .grid { display: grid; grid-template-columns: repeat(auto-fill, 120px); gap: 8px }
   .badge { width: fit-content; color: color-mix(in oklab, red 30%, white) }
   h1 { text-wrap: balance; text-shadow: 1px 1px #0006; text-emphasis: filled dot }
-  .stamp { filter: opacity(.6); mask-image: linear-gradient(black, transparent) }
+  .stamp { filter: sepia(.8) drop-shadow(2px 2px 3px #0006); mask: linear-gradient(black, transparent), url(#holes) subtract }
 </style>
 ```
 

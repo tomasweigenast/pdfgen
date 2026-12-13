@@ -6,6 +6,7 @@ import (
 	"github.com/tomasweigenast/pdfgen/internal/css/props"
 	"github.com/tomasweigenast/pdfgen/internal/css/syntax"
 	tk "github.com/tomasweigenast/pdfgen/internal/css/tokens"
+	"github.com/tomasweigenast/pdfgen/internal/urls"
 )
 
 func init() {
@@ -21,17 +22,17 @@ func init() {
 	registerExpander(expandMask, "mask")
 }
 
-// filterFunctions are the filter functions of Filter Effects 1 §13. Only
-// opacity() is drawn; a list with any other one is ignored as a whole.
+// filterFunctions are the filter functions of Filter Effects 1 §13.
 var filterFunctions = []string{
 	"blur", "brightness", "contrast", "drop-shadow", "grayscale",
 	"hue-rotate", "invert", "opacity", "saturate", "sepia",
 }
 
+// clampedFilters are the filter functions whose amount is clamped to 100%.
+var clampedFilters = []string{"grayscale", "invert", "opacity", "sepia"}
+
 // validateFilter parses none | <filter-value-list> (Filter Effects 1 §5).
-// The amount of opacity() is a number or a percentage, 1 when omitted, not
-// negative and clamped to 1 (§13.8). The other functions and url()
-// references are refused as not supported.
+// References to SVG filter elements are refused as not supported.
 func validateFilter(tokens []syntax.Node, baseURL string) (props.Value, error) {
 	if tk.GetSingleKeyword(tokens) == "none" {
 		return props.Filters{}, nil
@@ -45,40 +46,95 @@ func validateFilter(tokens []syntax.Node, baseURL string) (props.Value, error) {
 		if !f.IsFunction() || !contains(filterFunctions, f.Name) {
 			return nil, nil
 		}
-		if f.Name != "opacity" {
-			return nil, tk.Invalid("the %s() filter is not supported", f.Name)
-		}
-		arguments := f.SplitSpace()
-		amount := 1.0
-		switch len(arguments) {
-		case 0:
-		case 1:
-			if n, ok := tk.GetNumber(arguments[0], false, false); ok {
-				amount = n.Value
-			} else if p, ok := tk.GetPercentage(arguments[0], false); ok {
-				amount = p.Value / 100
-			} else {
-				return nil, nil
-			}
-		default:
+		filter, ok := filterFunction(f.Name, f.SplitSpace())
+		if !ok {
 			return nil, nil
 		}
-		if math.IsNaN(amount) {
-			amount = 0
-		}
-		filters = append(filters, props.FilterFunction{Name: "opacity", Amount: math.Min(1, amount)})
+		filters = append(filters, filter)
+	}
+	if len(filters) == 0 {
+		return nil, nil
 	}
 	return filters, nil
 }
 
-// maskImageItem parses a <mask-reference>: none or an <image> (CSS Masking 1
-// §6.1). References to SVG mask elements are not supported.
+// filterFunction parses the arguments of the filter function name (Filter
+// Effects 1 §13).
+func filterFunction(name string, arguments []syntax.Node) (props.FilterFunction, bool) {
+	filter := props.FilterFunction{Name: props.Keyword(name)}
+	switch name {
+	case "blur":
+		// blur( <length>? ), not negative, 0 when omitted.
+		filter.Length = zeroPixels
+		switch len(arguments) {
+		case 0:
+		case 1:
+			l, ok := tk.GetLength(arguments[0], false, false)
+			if !ok {
+				return filter, false
+			}
+			filter.Length = l
+		default:
+			return filter, false
+		}
+	case "hue-rotate":
+		// hue-rotate( [ <angle> | <zero> ]? ), 0 when omitted.
+		switch len(arguments) {
+		case 0:
+		case 1:
+			angle, ok := tk.GetAngle(arguments[0])
+			if !ok {
+				return filter, false
+			}
+			filter.Amount = angle
+		default:
+			return filter, false
+		}
+	case "drop-shadow":
+		// drop-shadow( [ <color>? && <length>{2,3} ] ), with a blur radius
+		// that is not negative.
+		if len(arguments) == 0 {
+			return filter, false
+		}
+		shadows, err := validateTextShadow(arguments, "")
+		list, ok := shadows.(props.TextShadows)
+		if err != nil || !ok || len(list) != 1 {
+			return filter, false
+		}
+		filter.Shadow = list[0]
+	default:
+		// <number> | <percentage>, not negative, 1 when omitted.
+		filter.Amount = 1
+		switch len(arguments) {
+		case 0:
+		case 1:
+			if n, ok := tk.GetNumber(arguments[0], false, false); ok {
+				filter.Amount = n.Value
+			} else if p, ok := tk.GetPercentage(arguments[0], false); ok {
+				filter.Amount = p.Value / 100
+			} else {
+				return filter, false
+			}
+		default:
+			return filter, false
+		}
+		if math.IsNaN(filter.Amount) {
+			filter.Amount = 0
+		}
+		if contains(clampedFilters, name) {
+			filter.Amount = math.Min(1, filter.Amount)
+		}
+	}
+	return filter, true
+}
+
+// maskImageItem parses a <mask-reference>: none, an <image>, or a url() to
+// an element of the document, a reference to an SVG mask element (CSS
+// Masking 1 §6.1), kept as an image of type "element" whose URL is the id.
 func maskImageItem(tokens []syntax.Node, baseURL string) (props.Image, bool, error) {
 	if len(tokens) == 1 {
-		if url, ok, err := tk.GetURL(tokens[0], baseURL); err == nil && ok {
-			if _, external := url.External(); !external {
-				return props.Image{}, false, tk.Invalid("references to mask elements are not supported")
-			}
+		if url, ok, err := tk.GetURL(tokens[0], baseURL); err == nil && ok && url.Attr == nil && url.Link.Kind == urls.LinkInternal {
+			return props.Image{Type: "element", URL: url.Link.Target}, true, nil
 		}
 	}
 	return backgroundImageItem(tokens, baseURL)

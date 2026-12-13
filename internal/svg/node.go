@@ -34,8 +34,8 @@ const (
 // notInheritedAttributes are the attributes that children do not receive
 // from their parent.
 var notInheritedAttributes = map[string]bool{
-	"clip": true, "clip-path": true, "filter": true, "height": true,
-	"id": true, "mask": true, "opacity": true, "overflow": true,
+	"clip": true, "clip-path": true, "display": true, "filter": true, "height": true,
+	"id": true, "mask": true, "mask-type": true, "opacity": true, "overflow": true,
 	"rotate": true, "stop-color": true, "stop-opacity": true, "style": true,
 	"transform": true, "transform-origin": true, "viewBox": true,
 	"width": true, "x": true, "y": true, "dx": true, "dy": true,

@@ -126,9 +126,12 @@ type IntOrKeyword struct {
 	N       int
 }
 
-// Image is the value of an <image>: none, an external URL or a gradient.
+// Image is the value of an <image>: none, an external URL or a gradient,
+// or a reference to an element.
 type Image struct {
-	// Type is "none", "url", "linear-gradient" or "radial-gradient".
+	// Type is "none", "url", "linear-gradient" or "radial-gradient", or
+	// "element" for a reference to an element of the document by its id,
+	// given as URL, such as mask-image: url(#id).
 	Type   Keyword
 	URL    string
 	Linear *LinearGradient

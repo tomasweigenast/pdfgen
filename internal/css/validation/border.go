@@ -47,7 +47,7 @@ func init() {
 	register(validateBorderImageWidth, 0, "border-image-width", "mask-border-width")
 	register(validateBorderImageOutset, 0, "border-image-outset", "mask-border-outset")
 	register(validateBorderImageRepeat, 0, "border-image-repeat", "mask-border-repeat")
-	register(keywordOf("luminance", "alpha"), 0, "mask-border-mode")
+	register(keywordOf("luminance", "alpha"), 0, "mask-border-mode", "mask-type")
 }
 
 // lightDark reports whether token uses light-dark(), which gives a different

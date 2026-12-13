@@ -22,7 +22,12 @@ func TestGridImplicitTracksBeforeTheExplicitGrid(t *testing.T) {
         <div style="grid-row: -4; grid-column: -3">a</div>
       </article>
     `)
-	// Five rows come before the explicit one, with the sizes of grid-auto-rows
-	// counted backwards from it: 30 + 20 + 10 + 30 + 20, then 5.
-	wantFloat(t, "article height", boxHeight(article), 115)
+	// Line -4 is the second implicit line before the 2 explicit ones, so two
+	// rows come before the explicit one, with the sizes of grid-auto-rows
+	// counted backwards from it: 30 + 20, then 5.
+	wantFloat(t, "article height", boxHeight(article), 55)
+	// Column -3 is the implicit column just before the explicit one.
+	item := expectChildren(t, article, 1)[0]
+	wantFloat(t, "item width", boxWidth(item), 3)
+	wantFloat(t, "item y", posY(item), 0)
 }

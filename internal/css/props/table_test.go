@@ -50,7 +50,7 @@ var knownProperties = []string{
 	"list-style-image", "list-style-position", "list-style-type", "text-emphasis-style", "text-emphasis-color", "text-emphasis-position", "anchor", "lang",
 	"text-shadow",
 	"filter", "mask-image", "mask-mode", "mask-repeat", "mask-position", "mask-clip",
-	"mask-origin", "mask-size", "mask-composite",
+	"mask-origin", "mask-size", "mask-composite", "mask-type",
 	"writing-mode", "text-orientation",
 }
 

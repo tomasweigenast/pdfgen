@@ -164,6 +164,7 @@ func LayoutDocument(doc *html.Document, root boxes.Box, ctx *Context, maxLoops i
 	if err := ctx.Err(); err != nil {
 		return nil, fmt.Errorf("layout: %w", err)
 	}
+	ctx.document = doc
 	initializePageMaker(ctx, root)
 	var styles *computed.Context
 	if ctx.frame = documentFrame(root); ctx.frame.Vertical() {
@@ -256,7 +257,7 @@ func LayoutDocument(doc *html.Document, root boxes.Box, ctx *Context, maxLoops i
 			children = append(children, marginBoxes...)
 		}
 		page.Children = children
-		if err := layoutBackgrounds(page, ctx.GetImage); err != nil {
+		if err := layoutBackgrounds(page, ctx.GetImage, ctx.maskElement); err != nil {
 			return nil, fmt.Errorf("layout: %w", err)
 		}
 		if ctx.frame.Vertical() {

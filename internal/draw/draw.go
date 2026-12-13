@@ -61,19 +61,41 @@ func drawStackingContext(s *stream.Stream, ctx *StackingContext) {
 
 	out := s
 	opacity := float64(style.Opacity())
-	filterOpacity, mask := effects(s, ctx)
+	filterOpacity, filters, repeats, mask := effects(s, ctx)
 	opacity *= filterOpacity
-	effect := filterOpacity < 1 || mask != nil
+	effect := filterOpacity < 1 || len(filters) > 0 || mask != nil
 	var x, y, width, height float64
+	// local holds the filtered element in its own space, where the filter
+	// applies before the transform (CSS Transforms 1 §6); nil when the
+	// filter applies in the space of s.
+	var local *stream.Stream
+	var lx, ly, lwidth, lheight float64
+	m := base.TransformationMatrix
 	if effect {
 		x, y, width, height = s.PageBounds()
-		out = s.AddGroup(x, y, width, height)
+		if len(filters) > 0 && m != nil {
+			local = s.AddGroup(x, y, width, height)
+			local.Transform(m.Values())
+			lx, ly, lwidth, lheight = local.PageBounds()
+			if !(max(math.Abs(lx), math.Abs(ly), math.Abs(lx+lwidth), math.Abs(ly+lheight)) <= maxLocalBounds) {
+				// The page is too large in the space of the element, for
+				// a transform that shrinks it a lot: the filter applies in
+				// the space of s.
+				local = nil
+			}
+		}
+		if local != nil {
+			out = local.AddGroup(lx, ly, lwidth, lheight)
+		} else {
+			out = s.AddGroup(x, y, width, height)
+		}
+		out.Repeat(repeats)
 	} else if opacity < 1 {
 		r := s.PageRectangle
 		out = s.AddGroup(r[0], r[1], r[2], r[3])
 	}
 
-	if m := base.TransformationMatrix; m != nil {
+	if m != nil && local == nil {
 		out.Transform(m.Values())
 	}
 
@@ -126,6 +148,14 @@ func drawStackingContext(s *stream.Stream, ctx *StackingContext) {
 	drawOutline(out, box) // Step 10.
 
 	if out != s {
+		painted := out
+		if local != nil {
+			painted = drawFilters(local, out, filters, style, lx, ly, lwidth, lheight)
+			local.DrawXObject(painted.ID())
+			painted = local
+		} else if len(filters) > 0 {
+			painted = drawFilters(s, out, filters, style, x, y, width, height)
+		}
 		s.PushState()
 		if mask != nil {
 			applyMask(s, mask, base.TransformationMatrix, x, y, width, height)
@@ -136,10 +166,15 @@ func drawStackingContext(s *stream.Stream, ctx *StackingContext) {
 			both := true
 			s.SetAlpha(opacity, true, &both)
 		}
-		s.DrawXObject(out.ID())
+		s.DrawXObject(painted.ID())
 		s.PopState()
 	}
 }
+
+// maxLocalBounds bounds the coordinates of the page in the space of a
+// transformed element where its filter applies; readers reject larger
+// bounding boxes.
+const maxLocalBounds = 1 << 24
 
 // usableTransform reports whether m can be concatenated to ctm: it has an
 // inverse, and neither it nor the result has a coefficient that is not a
@@ -211,6 +246,23 @@ func drawInlineLevel(s *stream.Stream, box boxes.Box, offsetX float64,
 			}
 		}
 		children := boxes.ChildrenOf(box)
+		// The shadows of the text of the box are all painted under its
+		// text (CSS Text Decoration 3 §4): the shadow of a text box does
+		// not cover the text of the one before it.
+		painters := make([]*textPainter, len(children))
+		for i, child := range children {
+			if text, ok := child.(*boxes.TextBox); ok {
+				ellipsis := noEllipsis
+				if i == len(children)-1 {
+					ellipsis = blockEllipsis
+				}
+				childOffset := offsetX + child.Base().PositionX - base.PositionX
+				painters[i] = newTextPainter(s, text, childOffset, textOverflow, ellipsis)
+				if painters[i] != nil {
+					painters[i].drawShadows()
+				}
+			}
+		}
 		for i, child := range children {
 			ellipsis := noEllipsis
 			if i == len(children)-1 {
@@ -221,7 +273,7 @@ func drawInlineLevel(s *stream.Stream, box boxes.Box, offsetX float64,
 				childOffset += child.Base().PositionX - base.PositionX
 			}
 			if text, ok := child.(*boxes.TextBox); ok {
-				emphasis := drawText(s, text, childOffset, textOverflow, ellipsis, func(fn func()) {
+				emphasis := painters[i].drawText(func(fn func()) {
 					s.Marked(text, "Span", fn)
 				})
 				if emphasis != nil {

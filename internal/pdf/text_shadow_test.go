@@ -17,9 +17,11 @@ const textShadowSource = `<html lang="en"><style>
 	p { font-size: 20px }
 	.shadow { text-shadow: 2px 2px red, -1px -1px rgba(0, 0, 255, 0.5) }
 	.decorated { text-decoration: underline; text-shadow: 1px 1px green }
+	.blurred { text-shadow: 1px 1px 4px red, 0 0 2px blue }
 </style>
 <p class="shadow">Shadowed words</p>
 <p class="decorated">Underlined words</p>
+<p class="blurred">Blurred words</p>
 <p>Plain words</p>`
 
 // The text of a shadow is not extracted with the text it repeats.
@@ -38,7 +40,7 @@ func TestTextShadowIsNotExtracted(t *testing.T) {
 				t.Fatalf("pdftotext: %v\n%s", err, text)
 			}
 			got := strings.Fields(string(text))
-			want := []string{"Shadowed", "words", "Underlined", "words", "Plain", "words"}
+			want := []string{"Shadowed", "words", "Underlined", "words", "Blurred", "words", "Plain", "words"}
 			if strings.Join(got, " ") != strings.Join(want, " ") {
 				t.Errorf("extracted text = %q, want %q", got, want)
 			}
@@ -149,5 +151,30 @@ func TestTextShadowDoesNotChangeExtractedText(t *testing.T) {
 				t.Errorf("extracted text differs with shadows:\ngot  %q\nwant %q", got, plain)
 			}
 		})
+	}
+}
+
+// Blurred shadows need transparency: where the standard forbids it, they are
+// drawn sharp with one warning; later parts draw them through a soft mask.
+func TestTextShadowBlurByStandard(t *testing.T) {
+	const source = `<html lang="en"><p style="text-shadow: 1px 1px 3px red">a</p><p style="text-shadow: 1px 1px 3px red">b`
+	for _, variant := range []string{"pdf/a-1b", "pdf/a-1a", "pdf/x-1a", "pdf/x-3"} {
+		logs := testutil.CaptureLogs(t)
+		out := writePDF(t, source, pdf.Options{Variant: variant, Uncompressed: true})
+		if w := logs.Warnings(); len(w) != 1 || !strings.Contains(w[0], "blur") {
+			t.Errorf("%s warnings = %q, want one about the blur", variant, w)
+		}
+		assertLacks(t, out, "/SMask <<", "/Luminosity")
+		if n := bytes.Count(out, []byte(" TJ")); n != 4 {
+			t.Errorf("%s has %d text showing operators, want 2 sharp shadows and 2 texts", variant, n)
+		}
+	}
+	for _, variant := range []string{"pdf/a-2b", "pdf/a-3b", "pdf/a-4u", "pdf/x-4", "pdf/ua-1"} {
+		logs := testutil.CaptureLogs(t)
+		out := writePDF(t, source, pdf.Options{Variant: variant, Uncompressed: true})
+		if w := logs.Warnings(); len(w) != 0 {
+			t.Errorf("%s warnings = %q, want none", variant, w)
+		}
+		assertContains(t, out, []byte("/Luminosity"))
 	}
 }

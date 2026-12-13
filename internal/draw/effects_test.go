@@ -165,22 +165,17 @@ func TestMaskImagePixels(t *testing.T) {
 			_RRRRRRRR_
 			__________
 		`, `div { mask: linear-gradient(black, black) no-clip }`},
-		{"several layers draw the first one", `
+		{"several layers are added", `
 			__________
-			_RRRR_____
-			_RRRR_____
+			_RRRRRRRR_
+			_RRRRRRRR_
 			__________
-		`, `div { mask-image: none, linear-gradient(to right, black 50%, transparent 50%), linear-gradient(black, black) }`},
+		`, `div { mask-image: none, linear-gradient(to right, black 50%, transparent 50%), linear-gradient(to right, transparent 50%, black 50%) }`},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			logs := testutil.CaptureLogs(t)
 			testutil.AssertPixels(t, tt.pixels, effectsDocument("10px 4px", box+tt.css, `<div></div>`))
-			warnings := logs.Warnings()
-			if strings.HasPrefix(tt.name, "several layers") {
-				if len(warnings) != 1 || !strings.Contains(warnings[0], "Only one layer") {
-					t.Errorf("warnings = %q, want one about the other layers", warnings)
-				}
-			} else if len(warnings) != 0 {
+			if warnings := logs.Warnings(); len(warnings) != 0 {
 				t.Errorf("unexpected warnings %q", warnings)
 			}
 		})

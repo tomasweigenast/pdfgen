@@ -38,7 +38,7 @@ func boxRectangle(box boxes.Box, rectangle props.Keyword) boxes.Rect {
 	return boxes.Rect{X: b.ContentBoxX(), Y: b.ContentBoxY(), Width: b.Width.V, Height: b.Height.V}
 }
 
-func layoutBoxBackgrounds(page *boxes.PageBox, box boxes.Box, getImage images.Getter, options backgroundOptions) error {
+func layoutBoxBackgrounds(page *boxes.PageBox, box boxes.Box, getImage images.Getter, maskElement maskElementGetter, options backgroundOptions) error {
 	resolveRadiiPercentages(box)
 	if options.Children {
 		inner := box
@@ -46,7 +46,7 @@ func layoutBoxBackgrounds(page *boxes.PageBox, box boxes.Box, getImage images.Ge
 			inner = p.Box
 		}
 		for _, child := range boxes.AllChildren(inner) {
-			if err := layoutBoxBackgrounds(page, child, getImage, backgroundOptions{Children: true}); err != nil {
+			if err := layoutBoxBackgrounds(page, child, getImage, maskElement, backgroundOptions{Children: true}); err != nil {
 				return err
 			}
 		}
@@ -76,7 +76,7 @@ func layoutBoxBackgrounds(page *boxes.PageBox, box boxes.Box, getImage images.Ge
 		if p, ok := box.(*boxes.AbsolutePlaceholder); ok {
 			masked = p.Box
 		}
-		if err := layoutMask(page, masked, style, getImage); err != nil {
+		if err := layoutMask(page, masked, style, getImage, maskElement); err != nil {
 			return err
 		}
 	}
@@ -291,8 +291,8 @@ func backgroundPaintingArea(box boxes.Box, page *boxes.PageBox, clip props.Keywo
 	return area, clipped
 }
 
-func layoutBackgrounds(page *boxes.PageBox, getImage images.Getter) error {
-	if err := layoutBoxBackgrounds(page, page, getImage, backgroundOptions{Children: true}); err != nil {
+func layoutBackgrounds(page *boxes.PageBox, getImage images.Getter, maskElement maskElementGetter) error {
+	if err := layoutBoxBackgrounds(page, page, getImage, maskElement, backgroundOptions{Children: true}); err != nil {
 		return err
 	}
 	if len(page.Children) == 0 {
@@ -314,7 +314,7 @@ func layoutBackgrounds(page *boxes.PageBox, getImage images.Getter) error {
 		return nil
 	}
 	original := page.Background
-	if err := layoutBoxBackgrounds(page, page, getImage, backgroundOptions{Style: chosen.Base().Style}); err != nil {
+	if err := layoutBoxBackgrounds(page, page, getImage, maskElement, backgroundOptions{Style: chosen.Base().Style}); err != nil {
 		return err
 	}
 	canvas := *page.Background

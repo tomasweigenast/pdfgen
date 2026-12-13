@@ -4,6 +4,7 @@ import (
 	"github.com/tomasweigenast/pdfgen/internal/boxes"
 	"github.com/tomasweigenast/pdfgen/internal/css/computed"
 	"github.com/tomasweigenast/pdfgen/internal/css/props"
+	"github.com/tomasweigenast/pdfgen/internal/html"
 	"github.com/tomasweigenast/pdfgen/internal/images"
 	"github.com/tomasweigenast/pdfgen/internal/logging"
 )
@@ -13,20 +14,30 @@ import (
 // after the limit are drawn without their mask.
 const MaxPageMasks = 1024
 
+// MaxMaskLayers bounds the layers of a mask that are drawn. Each one adds
+// two groups that readers composite; the layers after the limit are
+// ignored.
+const MaxMaskLayers = 32
+
+// maskElementGetter returns the image of the SVG mask element of the
+// document with an id, for mask-image: url(#id), and whether its mask-type
+// is alpha. ok is false when the document has no mask element with this id.
+type maskElementGetter func(id string) (img images.Image, alpha, ok bool)
+
 // layoutMask lays out the mask of box (CSS Masking 1 §6), if it has one, and
-// records it in the masks of the page. Only one mask layer is drawn: the
-// first one whose image is not none, as layers of none add nothing to the
-// mask. The other layers are ignored, with a warning when drawing.
-func layoutMask(page *boxes.PageBox, box boxes.Box, style *computed.Style, getImage images.Getter) error {
+// records it in the masks of the page. Each layer is laid out like a
+// background layer, or, when it references a mask element, drawn over the
+// border box.
+func layoutMask(page *boxes.PageBox, box boxes.Box, style *computed.Style, getImage images.Getter, maskElement maskElementGetter) error {
 	sources := style.MaskImage()
-	index := -1
-	for i, source := range sources {
+	drawn := false
+	for _, source := range sources {
 		if source.Type != "none" {
-			index = i
+			drawn = true
 			break
 		}
 	}
-	if index < 0 {
+	if !drawn {
 		return nil
 	}
 	if len(page.Masks) >= MaxPageMasks {
@@ -38,35 +49,57 @@ func layoutMask(page *boxes.PageBox, box boxes.Box, style *computed.Style, getIm
 		return nil
 	}
 
-	img, err := loadBackgroundImage(sources[index], getImage, backgroundOrientation(style))
-	if err != nil {
-		return err
+	mask := &boxes.Mask{Style: style}
+	if len(sources) > MaxMaskLayers {
+		sources, mask.Cut = sources[:MaxMaskLayers], true
 	}
-	at := func(n int) int { return index % n }
 	sizes, clips := style.MaskSize(), style.MaskClip()
 	repeats, origins := style.MaskRepeat(), style.MaskOrigin()
 	positions, modes := style.MaskPosition(), style.MaskMode()
-	clip := clips[at(len(clips))]
-	layer := layoutBackgroundLayer(box, page, boxes.BackgroundLayer{Source: sources[index], Image: img}, backgroundLayerStyle{
-		Resolution: float64(style.ImageResolution()),
-		Size:       sizes[at(len(sizes))],
-		Clip:       maskBox(clip),
-		Repeat:     repeats[at(len(repeats))],
-		Origin:     maskBox(origins[at(len(origins))]),
-		Position:   positions[at(len(positions))],
-		Attachment: "scroll",
-	})
-	layer.Unbounded = clip == "no-clip"
-
-	mask := &boxes.Mask{
-		Layer:     layer,
-		Luminance: modes[at(len(modes))] == "luminance",
-		Style:     style,
-	}
-	for i, source := range sources {
-		if i != index && source.Type != "none" {
-			mask.OtherLayer = true
+	composites := style.MaskComposite()
+	mask.Layers = make([]boxes.MaskLayer, len(sources))
+	for index, source := range sources {
+		at := func(n int) int { return index % n }
+		mode := modes[at(len(modes))]
+		layer := &mask.Layers[index]
+		layer.Composite = composites[at(len(composites))]
+		layer.Luminance = mode == "luminance"
+		switch source.Type {
+		case "none":
+			layer.None = true
+			continue
+		case "element":
+			var img images.Image
+			var alpha, ok bool
+			if maskElement != nil {
+				img, alpha, ok = maskElement(source.URL)
+			}
+			if !ok {
+				logging.Warnf(style.Logger(), "Mask reference #%s is not a mask element: the layer is transparent", source.URL)
+				layer.None = true
+				continue
+			}
+			layer.Element = img
+			layer.Box = boxRectangle(box, "border-box")
+			// A mask element gives its own mode (CSS Masking 1 §6.2).
+			layer.Luminance = mode == "luminance" || mode == "match-source" && !alpha
+			continue
 		}
+		img, err := loadBackgroundImage(source, getImage, backgroundOrientation(style))
+		if err != nil {
+			return err
+		}
+		clip := clips[at(len(clips))]
+		layer.Layer = layoutBackgroundLayer(box, page, boxes.BackgroundLayer{Source: source, Image: img}, backgroundLayerStyle{
+			Resolution: float64(style.ImageResolution()),
+			Size:       sizes[at(len(sizes))],
+			Clip:       maskBox(clip),
+			Repeat:     repeats[at(len(repeats))],
+			Origin:     maskBox(origins[at(len(origins))]),
+			Position:   positions[at(len(positions))],
+			Attachment: "scroll",
+		})
+		layer.Layer.Unbounded = clip == "no-clip"
 	}
 	if page.Masks == nil {
 		page.Masks = make(map[boxes.Box]*boxes.Mask)
@@ -86,4 +119,64 @@ func maskBox(keyword props.Keyword) props.Keyword {
 		return "content-box"
 	}
 	return "border-box"
+}
+
+// maskSource is an SVG image that holds mask elements.
+type maskSource interface {
+	MaskElement(id string) (img images.Image, alpha, ok bool)
+}
+
+// maskElement finds the SVG mask element of the document with an id, see
+// [maskElementGetter]. The mask element is drawn from the image of the
+// inline svg element that holds it, made once per svg element.
+func (ctx *Context) maskElement(id string) (img images.Image, alpha, ok bool) {
+	if ctx.document == nil || ctx.Builder == nil || ctx.Builder.InlineSVG == nil {
+		return nil, false, false
+	}
+	if ctx.elementIDs == nil {
+		ctx.elementIDs = map[string]*html.Element{}
+		for _, el := range ctx.document.Elements() {
+			if id := el.ID(); id != "" {
+				if _, seen := ctx.elementIDs[id]; !seen {
+					ctx.elementIDs[id] = el
+				}
+			}
+		}
+	}
+	el := ctx.elementIDs[id]
+	if el == nil || el.Namespace() != html.SVGNamespace || el.LocalName() != "mask" {
+		return nil, false, false
+	}
+	// The outermost svg element is the image that the document draws.
+	root := el
+	for p := root.ParentElement(); p != nil && p.Namespace() == html.SVGNamespace; p = p.ParentElement() {
+		root = p
+	}
+	if root.LocalName() != "svg" {
+		return nil, false, false
+	}
+	if ctx.maskSVGs == nil {
+		ctx.maskSVGs = map[*html.Element]maskSource{}
+	}
+	source, made := ctx.maskSVGs[root]
+	if !made {
+		if image, err := ctx.Builder.InlineSVG(root); err == nil {
+			source, _ = image.(maskSource)
+		}
+		ctx.maskSVGs[root] = source
+	}
+	if source == nil {
+		return nil, false, false
+	}
+	img, alpha, ok = source.MaskElement(id)
+	if ok && ctx.StyleFor != nil {
+		// A mask-type declared by the style sheets of the document wins
+		// over the presentation attribute.
+		if style := ctx.StyleFor.Get(el, ""); style != nil {
+			if _, declared := style.Cascaded()["mask-type"]; declared {
+				alpha = style.MaskType() == "alpha"
+			}
+		}
+	}
+	return img, alpha, ok
 }

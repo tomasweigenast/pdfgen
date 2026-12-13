@@ -105,3 +105,29 @@ func TestEffectsTransparencyByStandard(t *testing.T) {
 		}
 	}
 }
+
+// The filter functions drawn with blend modes, blurs and shadows need
+// transparency too: they are left out where the standard forbids it, and
+// drawn with standard blend modes elsewhere.
+func TestFilterFunctionsByStandard(t *testing.T) {
+	const source = `<html lang="en"><style>p { font-size: 20px }</style>
+<p style="filter: grayscale(1) blur(1px) contrast(2)">Filtered words</p>
+<p style="filter: drop-shadow(1px 1px 2px red)">Shadowed words</p>`
+	for _, variant := range []string{"pdf/a-1b", "pdf/x-1a", "pdf/x-3"} {
+		logs := testutil.CaptureLogs(t)
+		out := writePDF(t, source, pdf.Options{Variant: variant, Uncompressed: true})
+		if w := logs.Warnings(); len(w) != 1 || !strings.Contains(w[0], "transparency") {
+			t.Errorf("%s warnings = %q, want one about transparency", variant, w)
+		}
+		assertLacks(t, out, "/SMask <<", "/BM")
+	}
+	for _, variant := range []string{"pdf/a-2b", "pdf/a-4u", "pdf/x-4"} {
+		testutil.AssertNoLogs(t)
+		out := writePDF(t, source, pdf.Options{Variant: variant, Uncompressed: true})
+		for _, want := range []string{"/BM /Saturation", "/BM /ColorDodge", "/BM /ColorBurn", "/Luminosity", "/Alpha"} {
+			if !bytes.Contains(out, []byte(want)) {
+				t.Errorf("%s has no %q", variant, want)
+			}
+		}
+	}
+}

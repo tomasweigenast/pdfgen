@@ -88,6 +88,9 @@ type Stream struct {
 
 	// depth is the number of groups and patterns the stream is nested in.
 	depth int
+	// repeats is how many times readers paint the stream, at most, each
+	// time they paint its page, 0 standing for 1. See [Stream.Repeats].
+	repeats float64
 	// ref is the object of a group or pattern once it is embedded.
 	ref writer.Ref
 
@@ -312,7 +315,13 @@ func (s *Stream) SetAlpha(alpha float64, stroke bool, fill *bool) {
 
 func (s *Stream) useAlphaState(key, param string, alpha float64) {
 	if !s.res.extGState.has(key) {
-		s.res.extGState.set(key, &extGState{dict: writer.NewDict(param, alpha)})
+		shared := s.res.sharedAlphaStates()
+		g := shared[key]
+		if g == nil {
+			g = &extGState{dict: writer.NewDict(param, alpha)}
+			shared[key] = g
+		}
+		s.res.extGState.set(key, g)
 	}
 	s.SetGraphicsState(key)
 }
@@ -322,7 +331,16 @@ func (s *Stream) useAlphaState(key, param string, alpha float64) {
 // mask into it. mode is "luminosity" or "alpha".
 func (s *Stream) SetAlphaState(x, y, width, height float64, mode string) *Stream {
 	group := s.AddGroup(x, y, width, height)
-	s.setState(&extGState{
+	s.applyMaskState(group, capitalize(mode))
+	return group
+}
+
+// addMaskState registers a graphics state whose soft mask is group, in mode
+// "Luminosity" or "Alpha", and returns its name. The state also resets the
+// fill alpha to 1.
+func (s *Stream) addMaskState(group *Stream, mode string) string {
+	name := "s" + strconv.Itoa(s.res.extGState.len())
+	s.res.extGState.set(name, &extGState{
 		dict: writer.NewDict(
 			"Type", writer.Name("ExtGState"),
 			"SMask", writer.Null{},
@@ -330,9 +348,15 @@ func (s *Stream) SetAlphaState(x, y, width, height float64, mode string) *Stream
 			"AIS", false,
 		),
 		maskGroup: group,
-		maskMode:  capitalize(mode),
+		maskMode:  mode,
 	})
-	return group
+	return name
+}
+
+// applyMaskState sets group as the soft mask of the graphics state, in mode
+// "Luminosity" or "Alpha".
+func (s *Stream) applyMaskState(group *Stream, mode string) {
+	s.SetGraphicsState(s.addMaskState(group, mode))
 }
 
 // SetBlendMode sets the blend mode of subsequent painting.
@@ -359,6 +383,7 @@ func (s *Stream) AddGroup(x, y, width, height float64) *Stream {
 	group := s.cloneWith(res, extra)
 	group.toPage = s.PageMatrix()
 	group.depth = s.depth + 1
+	group.repeats = s.repeats
 	group.pageSpace = s.pageSpace
 	group.id = "x" + strconv.Itoa(s.res.xObject.len())
 	s.res.xObject.set(group.id, group)
@@ -404,6 +429,22 @@ func (s *Stream) PageBounds() (x, y, width, height float64) {
 // [Resources.Embed], or the zero reference before.
 func (s *Stream) Ref() writer.Ref { return s.ref }
 
+// Repeats returns how many times readers paint s, at most, each time they
+// paint its page: the product of the factors given to [Stream.Repeat] by
+// the streams s is made in. Readers do not keep the result of a form: an
+// effect that paints its input n times, such as a blur, makes everything
+// drawn in that input n times slower to show.
+func (s *Stream) Repeats() float64 { return max(1, s.repeats) }
+
+// Repeat records that s is painted n times for each time the stream it was
+// made in is, for the groups made in it afterwards too.
+func (s *Stream) Repeat(n float64) { s.repeats = s.Repeats() * max(1, n) }
+
+// MaxRepeats bounds [Stream.Repeats] for what effects draw: an effect that
+// would make its input painted more times is drawn in a cheaper way, or
+// left out.
+const MaxRepeats = 1 << 14
+
 // Depth returns the number of groups and patterns s is nested in: 0 for a
 // page.
 func (s *Stream) Depth() int { return s.depth }
@@ -436,6 +477,7 @@ func (s *Stream) AddPattern(x, y, width, height, repeatWidth, repeatHeight float
 	// that paints with it (ISO 32000-1 §8.7.2).
 	pattern.toPage = m.Mul(s.toPage)
 	pattern.depth = s.depth + 1
+	pattern.repeats = s.repeats
 	pattern.pageSpace = s.pageSpace
 	pattern.id = "p" + strconv.Itoa(s.res.pattern.len())
 	s.res.pattern.set(pattern.id, pattern)

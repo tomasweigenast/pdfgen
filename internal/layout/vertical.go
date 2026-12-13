@@ -326,7 +326,7 @@ func (i *islandImage) layout() {
 	i.page = boxes.NewPageBox(cascade.PageType{}, style)
 	i.page.Width, i.page.Height = units.F(i.width), units.F(i.height)
 	i.page.Masks = map[boxes.Box]*boxes.Mask{}
-	if err := layoutBoxBackgrounds(i.page, laid, ctx.GetImage, backgroundOptions{Children: true}); err != nil {
+	if err := layoutBoxBackgrounds(i.page, laid, ctx.GetImage, ctx.maskElement, backgroundOptions{Children: true}); err != nil {
 		ctx.fail(err)
 	}
 }
