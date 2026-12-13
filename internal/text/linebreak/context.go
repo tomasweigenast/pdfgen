@@ -33,7 +33,7 @@ type faceSize struct {
 func NewContext(fc *fonts.FontConfiguration) *Context {
 	return &Context{
 		Fonts:       fc,
-		Shaper:      shape.NewCache(shape.GoText{}),
+		Shaper:      shape.NewCache(shape.Guard(shape.GoText{})),
 		hyphenators: map[hyphenatorKey]*hyphen.Hyphenator{},
 		charWidths:  map[faceSize]int{},
 	}
