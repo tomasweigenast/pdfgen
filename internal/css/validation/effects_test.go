@@ -2,6 +2,7 @@ package validation
 
 import (
 	"math"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -188,11 +189,15 @@ func TestMaskLonghandsInvalidDeclarationsAreIgnored(t *testing.T) {
 	}
 }
 
-// References to SVG mask elements are valid mask references, but are not
-// supported: the declaration is ignored, which leaves the box unmasked.
-func TestMaskElementReferencesAreNotSupported(t *testing.T) {
-	assertInvalid(t, "mask-image: url(#mask)", "references to mask elements are not supported")
-	assertInvalid(t, "mask: url(#mask) luminance", "references to mask elements are not supported")
+// A url() to an element of the document references an SVG mask element
+// (CSS Masking 1 §6.1).
+func TestMaskElementReferences(t *testing.T) {
+	element := props.Image{Type: "element", URL: "mask"}
+	assertValue(t, "mask-image: url(#mask)", props.Images{element})
+	assertValue(t, "mask-image: url(#mask), none", props.Images{element, {Type: "none"}})
+	if m := expandToMap(t, "mask: url(#mask) luminance"); !reflect.DeepEqual(m["mask-image"], props.Images{element}) {
+		t.Errorf("mask-image = %#v, want %#v", m["mask-image"], props.Images{element})
+	}
 }
 
 func TestMaskShorthand(t *testing.T) {

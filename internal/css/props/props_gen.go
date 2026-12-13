@@ -248,6 +248,7 @@ const (
 	PropMaskOrigin
 	PropMaskSize
 	PropMaskComposite
+	PropMaskType
 	PropWritingMode
 	PropTextOrientation
 )
@@ -520,6 +521,7 @@ var propNames = [...]string{
 	"mask-origin",
 	"mask-size",
 	"mask-composite",
+	"mask-type",
 	"writing-mode",
 	"text-orientation",
 }
@@ -762,11 +764,12 @@ var idByName = map[string]PropID{
 	"mask-origin":                PropMaskOrigin,
 	"mask-size":                  PropMaskSize,
 	"mask-composite":             PropMaskComposite,
+	"mask-type":                  PropMaskType,
 	"writing-mode":               PropWritingMode,
 	"text-orientation":           PropTextOrientation,
 }
 
-var inheritedBits = bitset{0x8100020004b2, 0xffe0068183fffc02, 0xf, 0x600df8430000}
+var inheritedBits = bitset{0x8100020004b2, 0xffe0068183fffc02, 0xf, 0xc00df8430000}
 
 var initialNotComputedBits = bitset{0x10488000000040, 0xf000000000080, 0xf000000200, 0x300400}
 
@@ -1010,6 +1013,7 @@ var initialValues = [...]Value{
 	PropMaskOrigin:              Keywords{"border-box"},
 	PropMaskSize:                BackgroundSizes{{Width: Length{Keyword: Keyword("auto")}, Height: Length{Keyword: Keyword("auto")}}},
 	PropMaskComposite:           Keywords{"add"},
+	PropMaskType:                Keyword("luminance"),
 	PropWritingMode:             Keyword("horizontal-tb"),
 	PropTextOrientation:         Keyword("mixed"),
 }

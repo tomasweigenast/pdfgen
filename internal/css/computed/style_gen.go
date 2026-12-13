@@ -929,6 +929,9 @@ func (s *Style) MaskComposite() props.Keywords {
 	return get[props.Keywords](s, props.PropMaskComposite)
 }
 
+// MaskType returns the value of the mask-type property.
+func (s *Style) MaskType() props.Keyword { return get[props.Keyword](s, props.PropMaskType) }
+
 // WritingMode returns the value of the writing-mode property.
 func (s *Style) WritingMode() props.Keyword { return get[props.Keyword](s, props.PropWritingMode) }
 

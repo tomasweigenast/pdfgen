@@ -411,16 +411,16 @@ func TestMaskBorder(t *testing.T) {
 		name, pixels, slice string
 	}{
 		{
-			"ring",
+			"opaque middle",
 			`
 			__________
 			__RR__RRR_
-			_R______R_
-			_R______R_
-			_s______R_
-			_s______R_
-			_R______R_
-			_R______R_
+			_RRRRRRRR_
+			_RRRRRRRR_
+			_sRRRRRRR_
+			_sRRRRRRR_
+			_RRRRRRRR_
+			_RRRRRRRR_
 			__RRRRRRR_
 			__________
 			`,

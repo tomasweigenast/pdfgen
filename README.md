@@ -68,13 +68,19 @@ and values. Declarations it cannot honor are ignored with a warning.
   `hue-rotate()` is skipped with a warning, the rest of the list still
   applying. At most 16 functions of a list are drawn, and blurs nested in
   other blurs are left out (shadows drawn sharp) with a warning, as each blur
-  makes readers paint its content up to 2048 times. `mask-image` with one
-  drawn layer (images, SVG, gradients) together with `mask-mode`,
-  `mask-repeat`, `mask-position`, `mask-size`, `mask-origin`, `mask-clip`
-  and the `mask` shorthand. A page holds at most 1024 masks and effects nest
-  at most 64 deep. `url()` filter references, `mask-composite` and further
-  mask layers are ignored with a warning. Filters and masks are left out in
-  PDF/A-1, PDF/X-1a and PDF/X-3.
+  makes readers paint its content up to 2048 times. `mask-image` layers
+  (images, SVG, gradients, and `url(#id)` references to SVG `<mask>`
+  elements of the document) composited by `mask-composite` (`add`,
+  `subtract`, `intersect`, `exclude`), together with `mask-mode`,
+  `mask-repeat`, `mask-position`, `mask-size`, `mask-origin`, `mask-clip`,
+  the `mask` shorthand, `mask-border` and its longhands, and `mask-type` on
+  `<mask>` elements. A `<mask>` reference draws its content over the border
+  box with `maskUnits` and `maskContentUnits`; a reference to a missing
+  element or to anything but a `<mask>` is a transparent layer, with a
+  warning. At most 32 layers of a mask are drawn, a page holds at most 1024
+  masks and effects nest at most 64 deep. `url()` filter references are
+  ignored with a warning. Filters and masks are left out in PDF/A-1,
+  PDF/X-1a and PDF/X-3.
 - **Vertical writing:** `writing-mode: vertical-rl | vertical-lr` and
   `text-orientation: mixed | upright`, on the root element only (a different
   `writing-mode` on a descendant is ignored). Tables, flex, grid, floats and
@@ -87,7 +93,7 @@ and values. Declarations it cannot honor are ignored with a warning.
   .grid { display: grid; grid-template-columns: repeat(auto-fill, 120px); gap: 8px }
   .badge { width: fit-content; color: color-mix(in oklab, red 30%, white) }
   h1 { text-wrap: balance; text-shadow: 1px 1px #0006; text-emphasis: filled dot }
-  .stamp { filter: sepia(.8) drop-shadow(2px 2px 3px #0006); mask-image: linear-gradient(black, transparent) }
+  .stamp { filter: sepia(.8) drop-shadow(2px 2px 3px #0006); mask: linear-gradient(black, transparent), url(#holes) subtract }
 </style>
 ```
 

@@ -58,7 +58,7 @@ func backgroundGetter(img images.Image) images.Getter {
 
 func layoutTestBackground(t testing.TB, page *boxes.PageBox, box boxes.Box, getImage images.Getter) {
 	t.Helper()
-	if err := layoutBoxBackgrounds(page, box, getImage, backgroundOptions{Children: true}); err != nil {
+	if err := layoutBoxBackgrounds(page, box, getImage, nil, backgroundOptions{Children: true}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -284,7 +284,7 @@ func TestBackgroundImageErrorsStopLayout(t *testing.T) {
 		t.Run(property, func(t *testing.T) {
 			box := backgroundBox(t, property+": url(pattern.png)")
 			getImage := func(string, string, images.Orientation) (images.Image, error) { return nil, failure }
-			err := layoutBoxBackgrounds(backgroundPage(), box, getImage, backgroundOptions{Children: true})
+			err := layoutBoxBackgrounds(backgroundPage(), box, getImage, nil, backgroundOptions{Children: true})
 			if !errors.Is(err, failure) {
 				t.Errorf("error = %v, want wrapped fetch failure", err)
 			}
@@ -313,7 +313,7 @@ func TestCanvasBackgroundComesFromTheRootOrBody(t *testing.T) {
 			root.ElementTag = tt.rootTag
 			root.Children = []boxes.Box{body}
 			page.Children = []boxes.Box{root}
-			if err := layoutBackgrounds(page, backgroundGetter(nil)); err != nil {
+			if err := layoutBackgrounds(page, backgroundGetter(nil), nil); err != nil {
 				t.Fatal(err)
 			}
 			if page.Background == nil || !reflect.DeepEqual(page.Background.Color.Coordinates, []float64{0, 1, 0}) {
@@ -378,7 +378,7 @@ func TestBackgroundErrorsReachThePage(t *testing.T) {
 	root := backgroundBox(t, "background-image: url(pattern.png)")
 	page.Children = []boxes.Box{root}
 	getImage := func(string, string, images.Orientation) (images.Image, error) { return nil, failure }
-	if err := layoutBackgrounds(page, getImage); !errors.Is(err, failure) {
+	if err := layoutBackgrounds(page, getImage, nil); !errors.Is(err, failure) {
 		t.Errorf("page background error = %v, want wrapped image error", err)
 	}
 }

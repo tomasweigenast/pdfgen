@@ -18,6 +18,9 @@ type borderImage struct {
 	repeat props.KeywordPair
 	outset props.LengthQuad
 	width  props.LengthQuad
+	// opaqueMiddle paints the middle in opaque white when the slice has no
+	// fill keyword, as mask-border does (CSS Masking 1 §7.2).
+	opaqueMiddle bool
 }
 
 // sourceImage returns the image of a border-image-source or mask-border-source
@@ -56,6 +59,8 @@ func setMaskBorder(s *stream.Stream, box boxes.Box) {
 		repeat: style.MaskBorderRepeat(),
 		outset: style.MaskBorderOutset(),
 		width:  style.MaskBorderWidth(),
+
+		opaqueMiddle: true,
 	})
 }
 
@@ -172,6 +177,13 @@ func drawBorderImageParts(s *stream.Stream, box boxes.Box, bi borderImage) {
 			sliceY: sliceTop, sliceW: sliceLeft, sliceH: intrinsicH - sliceTop - sliceBottom,
 			repeatX: stretch, repeatY: repeatY,
 		})
+	}
+	if !bi.slice.Fill && bi.opaqueMiddle {
+		if w, h := bw-borderLeft-borderRight, bh-borderTop-borderBottom; w > 0 && h > 0 {
+			s.PushState()
+			fillGray(s, x+borderLeft, y+borderTop, w, h, 1)
+			s.PopState()
+		}
 	}
 	if bi.slice.Fill && xMiddle && yMiddle {
 		region(imageRegion{

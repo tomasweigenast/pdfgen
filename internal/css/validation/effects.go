@@ -6,6 +6,7 @@ import (
 	"github.com/tomasweigenast/pdfgen/internal/css/props"
 	"github.com/tomasweigenast/pdfgen/internal/css/syntax"
 	tk "github.com/tomasweigenast/pdfgen/internal/css/tokens"
+	"github.com/tomasweigenast/pdfgen/internal/urls"
 )
 
 func init() {
@@ -127,14 +128,13 @@ func filterFunction(name string, arguments []syntax.Node) (props.FilterFunction,
 	return filter, true
 }
 
-// maskImageItem parses a <mask-reference>: none or an <image> (CSS Masking 1
-// §6.1). References to SVG mask elements are not supported.
+// maskImageItem parses a <mask-reference>: none, an <image>, or a url() to
+// an element of the document, a reference to an SVG mask element (CSS
+// Masking 1 §6.1), kept as an image of type "element" whose URL is the id.
 func maskImageItem(tokens []syntax.Node, baseURL string) (props.Image, bool, error) {
 	if len(tokens) == 1 {
-		if url, ok, err := tk.GetURL(tokens[0], baseURL); err == nil && ok {
-			if _, external := url.External(); !external {
-				return props.Image{}, false, tk.Invalid("references to mask elements are not supported")
-			}
+		if url, ok, err := tk.GetURL(tokens[0], baseURL); err == nil && ok && url.Attr == nil && url.Link.Kind == urls.LinkInternal {
+			return props.Image{Type: "element", URL: url.Link.Target}, true, nil
 		}
 	}
 	return backgroundImageItem(tokens, baseURL)

@@ -39,12 +39,21 @@ func TestMaskLayerAreas(t *testing.T) {
 				t.Fatalf("%d pages, want 1 with 1 mask", len(pages))
 			}
 			for _, mask := range pages[0].Masks {
-				l := mask.Layer
+				var drawn []boxes.MaskLayer
+				for _, layer := range mask.Layers {
+					if !layer.None {
+						drawn = append(drawn, layer)
+					}
+				}
+				if len(drawn) != 1 {
+					t.Fatalf("%d drawn layers, want 1", len(drawn))
+				}
+				l := drawn[0].Layer
 				if l.PaintingArea != tt.painting || l.PositioningArea != tt.origin {
 					t.Errorf("painting area %+v, positioning area %+v, want %+v and %+v", l.PaintingArea, l.PositioningArea, tt.painting, tt.origin)
 				}
-				if l.Unbounded != tt.unbounded || mask.Luminance != tt.luminance {
-					t.Errorf("unbounded %v, luminance %v, want %v and %v", l.Unbounded, mask.Luminance, tt.unbounded, tt.luminance)
+				if l.Unbounded != tt.unbounded || drawn[0].Luminance != tt.luminance {
+					t.Errorf("unbounded %v, luminance %v, want %v and %v", l.Unbounded, drawn[0].Luminance, tt.unbounded, tt.luminance)
 				}
 				if l.Position != tt.position || l.Size != tt.size {
 					t.Errorf("position %v, size %v, want %v and %v", l.Position, l.Size, tt.position, tt.size)
