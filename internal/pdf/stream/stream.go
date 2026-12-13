@@ -312,7 +312,13 @@ func (s *Stream) SetAlpha(alpha float64, stroke bool, fill *bool) {
 
 func (s *Stream) useAlphaState(key, param string, alpha float64) {
 	if !s.res.extGState.has(key) {
-		s.res.extGState.set(key, &extGState{dict: writer.NewDict(param, alpha)})
+		shared := s.res.sharedAlphaStates()
+		g := shared[key]
+		if g == nil {
+			g = &extGState{dict: writer.NewDict(param, alpha)}
+			shared[key] = g
+		}
+		s.res.extGState.set(key, g)
 	}
 	s.SetGraphicsState(key)
 }
@@ -322,7 +328,16 @@ func (s *Stream) useAlphaState(key, param string, alpha float64) {
 // mask into it. mode is "luminosity" or "alpha".
 func (s *Stream) SetAlphaState(x, y, width, height float64, mode string) *Stream {
 	group := s.AddGroup(x, y, width, height)
-	s.setState(&extGState{
+	s.applyMaskState(group, capitalize(mode))
+	return group
+}
+
+// addMaskState registers a graphics state whose soft mask is group, in mode
+// "Luminosity" or "Alpha", and returns its name. The state also resets the
+// fill alpha to 1.
+func (s *Stream) addMaskState(group *Stream, mode string) string {
+	name := "s" + strconv.Itoa(s.res.extGState.len())
+	s.res.extGState.set(name, &extGState{
 		dict: writer.NewDict(
 			"Type", writer.Name("ExtGState"),
 			"SMask", writer.Null{},
@@ -330,9 +345,15 @@ func (s *Stream) SetAlphaState(x, y, width, height float64, mode string) *Stream
 			"AIS", false,
 		),
 		maskGroup: group,
-		maskMode:  capitalize(mode),
+		maskMode:  mode,
 	})
-	return group
+	return name
+}
+
+// applyMaskState sets group as the soft mask of the graphics state, in mode
+// "Luminosity" or "Alpha".
+func (s *Stream) applyMaskState(group *Stream, mode string) {
+	s.SetGraphicsState(s.addMaskState(group, mode))
 }
 
 // SetBlendMode sets the blend mode of subsequent painting.

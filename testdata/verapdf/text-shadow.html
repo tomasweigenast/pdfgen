@@ -4,11 +4,12 @@
 <meta charset="utf-8">
 <title>Text shadow conformance test</title>
 <meta name="author" content="pdfgen">
-<meta name="description" content="Opaque and transparent text shadows">
+<meta name="description" content="Opaque, transparent and blurred text shadows">
 <style>
   .opaque { text-shadow: 2px 2px red, -1px -1px blue }
   .transparent { text-shadow: 2px 2px rgba(0, 0, 255, 0.5) }
   .decorated { text-decoration: underline line-through; text-shadow: 1px 3px green }
+  .blurred { text-shadow: 2px 2px 4px red, 0 0 12px rgba(0, 0, 255, 0.5) }
 </style>
 </head>
 <body>
@@ -16,5 +17,6 @@
 <p class="opaque">Opaque shadows under the text.</p>
 <p class="transparent">A transparent shadow, left out where transparency is forbidden.</p>
 <p class="decorated">Decorations cast shadows too.</p>
+<p class="blurred">Blurred shadows, drawn sharp where transparency is forbidden.</p>
 </body>
 </html>

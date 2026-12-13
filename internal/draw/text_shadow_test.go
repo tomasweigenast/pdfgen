@@ -211,25 +211,6 @@ func TestTextShadowCastsDecorations(t *testing.T) {
 	)
 }
 
-func TestTextShadowBlurIsDrawnSharpWithAWarning(t *testing.T) {
-	logs := testutil.CaptureLogs(t)
-	page := fmt.Sprintf(textShadowPage, "6px 5px")
-	testutil.AssertSameRenderings(t, 0,
-		page+`<p style="text-shadow: 1px 1px 3px red">a</p><p style="text-shadow: 1px 1px 3px red">a`,
-		page+`<p style="text-shadow: 1px 1px red">a</p><p style="text-shadow: 1px 1px red">a`,
-	)
-	var blur int
-	for _, w := range logs.Warnings() {
-		if strings.Contains(w, "blur") {
-			blur++
-		}
-	}
-	// One warning for the first rendering, not one per text box.
-	if blur != 1 {
-		t.Errorf("got %d blur warnings, want 1: %q", blur, logs.Warnings())
-	}
-}
-
 func TestTextShadowIsAnArtifactWithEmptyText(t *testing.T) {
 	testutil.AssertNoLogs(t)
 	page := fmt.Sprintf(textShadowPage, "6px 5px")
@@ -268,7 +249,7 @@ func TestTextShadowListIsCapped(t *testing.T) {
 func TestTextShadowHugeOffsetsStayFinite(t *testing.T) {
 	testutil.AssertNoLogs(t)
 	page := fmt.Sprintf(textShadowPage, "6px 5px")
-	far := page + `<p style="text-shadow: 1e35px 0 red, 0 -1e300px lime, 1px 1px red">a`
+	far := page + `<p style="text-shadow: 1e35px 0 red, 0 -1e300px lime, 0 0 1e300px blue, 1e20px 0 1e20px blue, 1px 1px red">a`
 	out := rendertest.PDF(t, far)
 	bad := regexp.MustCompile(`(?m)^[-+]?(\d*\.?\d+[eE][-+]?\d+|Inf|NaN)$`)
 	for _, m := range regexp.MustCompile(`(?s)stream\r?\n(.*?)endstream`).FindAllSubmatch(out, -1) {
@@ -295,18 +276,19 @@ func TestTextShadowHostileListOnManyRuns(t *testing.T) {
 	html := `<style>@page { size: 200px } body { font-family: testfont; font-size: 2px; text-shadow: ` +
 		strings.Join(list, ", ") + ` }</style><p>` + strings.Repeat("<span>ab</span> ", 3000)
 	out := rendertest.PDF(t, html)
-	// Each box draws its text and 32 shadows; the spaces between them, which
-	// show nothing, draw no shadow.
+	// Each box draws its text and 32 shadows, which share the mask of their
+	// blur, holding the text once more; the spaces between them, which show
+	// nothing, draw no shadow.
 	n, boxes := bytes.Count(out, []byte(" TJ")), 3000
-	if n != boxes*33 {
-		t.Errorf("got %d text showing operators for %d boxes, want %d", n, boxes, boxes*33)
+	if n != boxes*2 {
+		t.Errorf("got %d text showing operators for %d boxes, want %d", n, boxes, boxes*2)
 	}
 	if len(out) > 32<<20 {
 		t.Errorf("document is %d bytes", len(out))
 	}
-	// The cap and the blur are each reported once.
-	if w := logs.Warnings(); len(w) != 2 {
-		t.Errorf("warnings = %q, want 2", w)
+	// The cap is reported once.
+	if w := logs.Warnings(); len(w) != 1 {
+		t.Errorf("warnings = %q, want 1", w)
 	}
 }
 

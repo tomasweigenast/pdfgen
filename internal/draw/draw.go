@@ -211,6 +211,23 @@ func drawInlineLevel(s *stream.Stream, box boxes.Box, offsetX float64,
 			}
 		}
 		children := boxes.ChildrenOf(box)
+		// The shadows of the text of the box are all painted under its
+		// text (CSS Text Decoration 3 §4): the shadow of a text box does
+		// not cover the text of the one before it.
+		painters := make([]*textPainter, len(children))
+		for i, child := range children {
+			if text, ok := child.(*boxes.TextBox); ok {
+				ellipsis := noEllipsis
+				if i == len(children)-1 {
+					ellipsis = blockEllipsis
+				}
+				childOffset := offsetX + child.Base().PositionX - base.PositionX
+				painters[i] = newTextPainter(s, text, childOffset, textOverflow, ellipsis)
+				if painters[i] != nil {
+					painters[i].drawShadows()
+				}
+			}
+		}
 		for i, child := range children {
 			ellipsis := noEllipsis
 			if i == len(children)-1 {
@@ -221,7 +238,7 @@ func drawInlineLevel(s *stream.Stream, box boxes.Box, offsetX float64,
 				childOffset += child.Base().PositionX - base.PositionX
 			}
 			if text, ok := child.(*boxes.TextBox); ok {
-				emphasis := drawText(s, text, childOffset, textOverflow, ellipsis, func(fn func()) {
+				emphasis := painters[i].drawText(func(fn func()) {
 					s.Marked(text, "Span", fn)
 				})
 				if emphasis != nil {

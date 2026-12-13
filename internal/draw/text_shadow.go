@@ -4,6 +4,7 @@ import (
 	"math"
 
 	"github.com/tomasweigenast/pdfgen/internal/css/props"
+	"github.com/tomasweigenast/pdfgen/internal/css/syntax"
 	"github.com/tomasweigenast/pdfgen/internal/pdf/stream"
 	"github.com/tomasweigenast/pdfgen/internal/pdf/writer"
 )
@@ -25,11 +26,16 @@ const textShadowGlyphsPerNode = 32
 // and its decorations, moved by the shadow offset and painted in the shadow
 // color.
 //
+// A shadow with a blur radius is its color painted through a soft mask
+// holding the text and decorations blurred by a Gaussian whose standard
+// deviation is half the radius (CSS Backgrounds 3 §7.2). The shadows of the
+// box with the same radius share one mask, moved by their offsets. Where the
+// standard of the document forbids transparency, blurred shadows are drawn
+// sharp and shadows with transparency are left out.
+//
 // The shadows are artifacts with an empty replacement text, so that neither
 // the structure nor the text extracted from the page repeats the text (see
-// beginShadows). A blur
-// radius is not drawn: the shadow is drawn sharp. A shadow with transparency
-// is left out when the standard of the document forbids transparency.
+// beginShadows).
 func (p textPainter) drawShadows() {
 	s, style := p.s, p.tb.Style
 	shadows := style.TextShadow()
@@ -52,6 +58,7 @@ func (p textPainter) drawShadows() {
 	}
 
 	begun := false
+	var masks map[float64]*stream.BlurMask
 	for i := len(shadows) - 1; i >= 0; i-- {
 		sh := shadows[i]
 		x, y, blur := sh.X.Dimension.Value, sh.Y.Dimension.Value, sh.Blur.Dimension.Value
@@ -70,21 +77,64 @@ func (p textPainter) drawShadows() {
 			s.WarnOnce("text-shadow-alpha", "text-shadow: shadows with transparency are left out, the PDF standard forbids transparency")
 			continue
 		}
-		if blur != 0 {
-			s.WarnOnce("text-shadow-blur", "text-shadow: blur radius is not supported, shadows are drawn sharp")
+		if blur > 0 && s.NoTransparency() {
+			s.WarnOnce("text-shadow-blur", "text-shadow: blur radii are drawn sharp, the PDF standard forbids transparency")
+			blur = 0
 		}
-		if !s.ChargeNodes(cost) {
+		mask, made := masks[blur], false
+		if blur > 0 && mask == nil {
+			if !s.ChargeNodes(cost + stream.BlurMaskNodes(blur/2)) {
+				break
+			}
+			mask, made = p.blurMask(blur/2), true
+			if masks == nil {
+				masks = map[float64]*stream.BlurMask{}
+			}
+			masks[blur] = mask
+		}
+		if !made && !s.ChargeNodes(cost) {
 			break
 		}
 		if !begun {
 			begun = true
 			beginShadows(s)
 		}
-		p.paint(x, y, &c)
+		if mask == nil {
+			p.paint(x, y, &c)
+			continue
+		}
+		s.PushState()
+		s.Transform(1, 0, 0, 1, x, y)
+		s.UseMask(mask)
+		s.SetColor(c, false)
+		s.Rectangle(mask.X, mask.Y, mask.Width, mask.Height)
+		s.Fill(false)
+		s.PopState()
 	}
 	if begun {
 		endShadows(s)
 	}
+}
+
+// blurMask returns the soft mask of the shadows of the box blurred by a
+// Gaussian of standard deviation sigma: its text and decorations in white,
+// blurred, where they are drawn without offset.
+func (p textPainter) blurMask(sigma float64) *stream.BlurMask {
+	tb := p.tb
+	// Glyphs and decorations may overflow the box: an em of margin holds
+	// them.
+	margin := float64(tb.Style.FontSize())
+	x, y := tb.PositionX-margin, tb.PositionY-margin
+	width, height := tb.Width.V+2*margin, tb.Height.V+2*margin
+	white := syntax.Color{Space: syntax.SRGB, Coordinates: []float64{1, 1, 1}, Alpha: 1}
+	return p.s.AddBlurMask(x, y, width, height, sigma, func(form *stream.Stream) {
+		// The mask is not text: readers extract nothing from it.
+		form.BeginMarkedContent("Span", writer.NewDict("ActualText", writer.Text("")))
+		q := p
+		q.s = form
+		q.paint(0, 0, &white)
+		form.EndMarkedContent()
+	})
 }
 
 // beginShadows opens the marked content of the shadows of a text box: an

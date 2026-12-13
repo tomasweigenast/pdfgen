@@ -48,6 +48,9 @@ type Resources struct {
 	images                               *imageRegistry
 	budget                               *drawBudget
 	glyphDocs                            map[string]glyphDocument
+	// alphaStates holds the graphics states that only set an alpha, by
+	// key, shared by the resources of a page and of its forms.
+	alphaStates map[string]*extGState
 
 	// ColorSpace is the object stored under /ColorSpace, normally a
 	// reference to a dictionary of the named color spaces. Nil omits it.
@@ -79,7 +82,14 @@ func NewResources(colorSpace writer.Object) *Resources {
 // child returns the resources of a form XObject or pattern: empty
 // categories, with the color spaces of r.
 func (r *Resources) child() *Resources {
-	return &Resources{ColorSpace: r.ColorSpace, Fonts: r.registry(), images: r.imageRegistry(), budget: r.drawBudget(), glyphDocs: r.glyphDocuments(), NoInterpolation: r.NoInterpolation, NoTransparency: r.NoTransparency, Logger: r.Logger}
+	return &Resources{ColorSpace: r.ColorSpace, Fonts: r.registry(), images: r.imageRegistry(), budget: r.drawBudget(), glyphDocs: r.glyphDocuments(), alphaStates: r.sharedAlphaStates(), NoInterpolation: r.NoInterpolation, NoTransparency: r.NoTransparency, Logger: r.Logger}
+}
+
+func (r *Resources) sharedAlphaStates() map[string]*extGState {
+	if r.alphaStates == nil {
+		r.alphaStates = make(map[string]*extGState)
+	}
+	return r.alphaStates
 }
 
 func (r *Resources) glyphDocuments() map[string]glyphDocument {

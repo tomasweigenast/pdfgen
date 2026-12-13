@@ -26,21 +26,38 @@ const minFontSize = stream.MinFontSize
 // It returns the function that draws the emphasis marks of the text, nil when
 // it has none. The caller runs it once the marked content of the text is over.
 func drawText(s *stream.Stream, tb *boxes.TextBox, offsetX float64, textOverflow props.Keyword, blockEllipsis props.KeywordOrString, mark func(func())) func() {
+	p := newTextPainter(s, tb, offsetX, textOverflow, blockEllipsis)
+	if p != nil {
+		p.drawShadows()
+	}
+	return p.drawText(mark)
+}
+
+// newTextPainter prepares the drawing of the text of tb, moved by offsetX,
+// with the line ellipsized as textOverflow and blockEllipsis ask. It returns
+// nil when the box draws nothing.
+func newTextPainter(s *stream.Stream, tb *boxes.TextBox, offsetX float64, textOverflow props.Keyword, blockEllipsis props.KeywordOrString) *textPainter {
+	style := tb.Style
+	lay := tb.Layout
+	if lay == nil || float64(style.FontSize()) < minFontSize || style.Visibility() != "visible" {
+		return nil
+	}
+	lay.Reactivate(style.LineBreakStyle())
+	shown, line := firstLine(s, tb, textOverflow, blockEllipsis)
+	return &textPainter{s: s, tb: tb, offsetX: offsetX, line: line, lay: shown}
+}
+
+// drawText paints the text itself, without its shadows, wrapped by mark as
+// drawText does, and returns the function that draws its emphasis marks. A
+// nil painter only calls mark.
+func (p *textPainter) drawText(mark func(func())) func() {
 	if mark == nil {
 		mark = func(fn func()) { fn() }
 	}
-	style := tb.Style
-	lay := tb.Layout
-	fontSize := float64(style.FontSize())
-	if lay == nil || fontSize < minFontSize || style.Visibility() != "visible" {
+	if p == nil {
 		mark(func() {})
 		return nil
 	}
-
-	lay.Reactivate(style.LineBreakStyle())
-	shown, line := firstLine(s, tb, textOverflow, blockEllipsis)
-	p := textPainter{s: s, tb: tb, offsetX: offsetX, line: line, lay: shown}
-	p.drawShadows()
 	var emphasis func()
 	mark(func() { emphasis = p.paint(0, 0, nil) })
 	return emphasis

@@ -45,9 +45,12 @@ and values. Declarations it cannot honor are ignored with a warning.
   `auto`. `white-space` also sets `text-wrap-mode`.
 - **Text decoration:**
   - `text-shadow` lists of `<color>? && <length>{2,3}`, drawn under the text
-    and its decorations. Blur radii are drawn sharp, at most 32 shadows per
-    list are drawn, and shadows with transparency are left out in PDF/A-1,
-    PDF/X-1a and PDF/X-3. Shadows of color glyphs are not drawn.
+    and its decorations, and under the text of the sibling text runs of the
+    same box. Blur radii draw a Gaussian blur as vector soft masks, with no
+    rasterizing; in PDF/A-1, PDF/X-1a and PDF/X-3, which forbid
+    transparency, blurred shadows are drawn sharp and shadows with
+    transparency are left out, with a warning. At most 32 shadows per list
+    are drawn. Shadows of color glyphs are not drawn.
   - `text-emphasis` and its longhands: dot, circle, double-circle, triangle,
     sesame or a string character, over or under horizontal text. Marks take no
     line space, so add `line-height` or padding where they would overlap, and
