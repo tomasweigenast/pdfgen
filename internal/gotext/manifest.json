@@ -31,7 +31,8 @@
     "0006-round-scaled-and-varied-metrics.patch",
     "0007-normalize-variation-coordinates.patch",
     "0008-retry-index-open-on-windows.patch",
-    "0009-resize-positions-before-glyph-deletion.patch"
+    "0009-resize-positions-before-glyph-deletion.patch",
+    "0010-keep-unreplaced-variation-features.patch"
   ],
   "local": [
     "generate.go",

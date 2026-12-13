@@ -9,9 +9,13 @@ License. The files concerned are:
   - internal/css/ua/html5_ua_form.css
   - internal/css/ua/html5_ph.css
   - internal/pdf/variants/sRGB2014.icc
-  - everything under testdata/resources/, some of it renamed or with its
+  - the imported files under testdata/resources/, some of them renamed or with
     text content adapted (the test fonts, test_ua.css and the sample
     documents)
+
+This product includes a subset of Roboto Flex (Copyright 2017 The Roboto
+Flex Project Authors), used as a test font. It is distributed under the
+SIL Open Font License 1.1 in testdata/resources/roboto-flex/OFL.txt.
 
 This product also includes the css-parsing-tests suite by Simon Sapin
 (https://github.com/SimonSapin/css-parsing-tests), dedicated to the public
