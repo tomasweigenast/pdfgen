@@ -6,10 +6,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/tomasweigenast/pdfgen/internal/gotext/fontscan"
+	"github.com/tomasweigenast/pdfgen/internal/text/fontfile"
 )
 
 // collectionID returns the identifier of a face of a collection whose bytes
@@ -34,10 +37,22 @@ func faceAt(fc *FontConfiguration, path string, index int) *Face {
 	return fc.systemAt(fontscan.Location{File: path, Index: uint16(index)})
 }
 
-// A face is identified by the digest of the bytes it was read from and its
-// index in the collection: the same bytes at another path, or with another
-// modification time, give the same identifier.
-func TestCollectionFacesAreIdentifiedByContent(t *testing.T) {
+// In-memory faces use a digest of the bytes and the collection index.
+func TestInMemoryCollectionFacesAreIdentifiedByContent(t *testing.T) {
+	data := collection(t, 2)
+	sum := sha256.Sum256(data)
+	for i := range 2 {
+		face, err := NewFace(data, i)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := collectionID(sum, i); face.ID != want {
+			t.Errorf("face %d ID = %q, want %q", i, face.ID, want)
+		}
+	}
+}
+
+func TestInstalledCollectionFacesShareMappingAndIdentity(t *testing.T) {
 	data := collection(t, 2)
 	sum := sha256.Sum256(data)
 
@@ -53,42 +68,53 @@ func TestCollectionFacesAreIdentifiedByContent(t *testing.T) {
 		}
 	}
 
+	file, err := fontfile.Open(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Release()
 	first, second := NewFontConfiguration(WithoutSystemFonts()), NewFontConfiguration(WithoutSystemFonts())
+	var previousID string
 	for i := range 2 {
-		fa, fb := faceAt(first, a, i), faceAt(second, b, i)
-		if fa == nil || fb == nil {
-			t.Fatalf("face %d: %v, %v", i, fa, fb)
+		fa, same, fb := faceAt(first, a, i), faceAt(second, a, i), faceAt(second, b, i)
+		if fa == nil || same == nil || fb == nil {
+			t.Fatalf("could not load face %d", i)
 		}
-		if want := collectionID(sum, i); fa.ID != want || fb.ID != want {
-			t.Errorf("face %d ID = %q and %q, want %q", i, fa.ID, fb.ID, want)
+		if fa.ID != same.ID || fa.ID == fb.ID || fa.ID == collectionID(sum, i) || fa.ID == previousID {
+			t.Errorf("unexpected identities for face %d: %q, %q, %q", i, fa.ID, same.ID, fb.ID)
 		}
-		if fa.ID != fb.ID {
-			t.Errorf("face %d of the same bytes has IDs %q and %q", i, fa.ID, fb.ID)
+		previousID = fa.ID
+		if &fa.Raw[0] != &file.Bytes()[0] || &same.Raw[0] != &file.Bytes()[0] {
+			t.Errorf("face %d did not share the open file bytes", i)
 		}
 		if !bytes.Equal(fa.Raw, data) || !bytes.Equal(fb.Raw, data) {
 			t.Errorf("face %d does not hold the file bytes", i)
 		}
+		runtime.KeepAlive(fb)
 	}
 }
 
-// All faces of a collection are hashed from one snapshot of the file: a
-// later face is not read again, so replacing the file between faces leaves
-// the identifiers and bytes of the faces asked for next unchanged.
+// All faces of a collection use the same file revision, even if the path
+// is replaced before subsequent faces are loaded.
 func TestCollectionFileIsReadOncePerConfiguration(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "fonts.ttc")
 	const faces = 3
 	data := writeCollectionFile(t, path, faces)
-	sum := sha256.Sum256(data)
 
 	fc := NewFontConfiguration(WithoutSystemFonts())
-	if face := faceAt(fc, path, 0); face == nil {
+	original := faceAt(fc, path, 0)
+	if original == nil {
 		t.Fatal("the first face was not loaded")
 	}
 
 	// A different file replaces the font on disk.
 	replacement := append(bytes.Clone(data), 0)
-	if err := os.WriteFile(path, replacement, 0o600); err != nil {
+	next := filepath.Join(dir, "replacement.ttc")
+	if err := os.WriteFile(next, replacement, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(next, path); err != nil {
 		t.Fatal(err)
 	}
 
@@ -100,8 +126,8 @@ func TestCollectionFileIsReadOncePerConfiguration(t *testing.T) {
 		if !bytes.Equal(face.Raw, data) {
 			t.Errorf("face %d was read from the replacement", i)
 		}
-		if want := collectionID(sum, i); face.ID != want {
-			t.Errorf("face %d ID = %q, want %q", i, face.ID, want)
+		if &face.Raw[0] != &original.Raw[0] {
+			t.Errorf("face %d did not share the original mapping", i)
 		}
 	}
 	if got := len(fc.files); got != 1 {
@@ -113,9 +139,52 @@ func TestCollectionFileIsReadOncePerConfiguration(t *testing.T) {
 	if !ok {
 		t.Fatal("the file snapshot was not kept")
 	}
-	if !bytes.Equal(kept.raw, data) || kept.digest != [8]byte(sum[:8]) {
+	if !bytes.Equal(kept.raw, data) {
 		t.Errorf("kept snapshot does not match the original file")
 	}
+	runtime.KeepAlive(fc)
+}
+
+func TestInstalledFaceKeepsFileAliveAfterConfiguration(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "fonts.ttc")
+	data := writeCollectionFile(t, path, 2)
+	face := faceAt(NewFontConfiguration(WithoutSystemFonts()), path, 1)
+	if face == nil {
+		t.Fatal("the installed face was not loaded")
+	}
+	file, err := fontfile.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file.Release()
+	runtime.GC()
+	opened, err := fontfile.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if opened != file || &face.Raw[0] != &opened.Bytes()[0] || !bytes.Equal(face.Raw, data) {
+		opened.Release()
+		t.Fatal("the face lost the original mapping")
+	}
+	opened.Release()
+	runtime.KeepAlive(face)
+
+	// Once the face and configuration are both unreachable, a new open
+	// can no longer find their file reference in the mapping cache.
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		runtime.GC()
+		opened, err := fontfile.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		opened.Release()
+		if opened != file {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatal("the mapping was retained after the face was collected")
 }
 
 // Many goroutines may ask for the faces of one collection at the same time,
@@ -126,8 +195,16 @@ func TestCollectionFacesUnderConcurrency(t *testing.T) {
 	path := filepath.Join(dir, "fonts.ttc")
 	const faces = 4
 	data := writeCollectionFile(t, path, faces)
-	sum := sha256.Sum256(data)
 
+	reference := NewFontConfiguration(WithoutSystemFonts())
+	var ids [faces]string
+	for i := range faces {
+		face := faceAt(reference, path, i)
+		if face == nil {
+			t.Fatalf("face %d was not loaded", i)
+		}
+		ids[i] = face.ID
+	}
 	fc := NewFontConfiguration(WithoutSystemFonts())
 	snapshots := []*FontConfiguration{fc, fc.Snapshot(), fc.Snapshot()}
 	var wg sync.WaitGroup
@@ -145,7 +222,7 @@ func TestCollectionFacesUnderConcurrency(t *testing.T) {
 			if !bytes.Equal(face.Raw, data) {
 				t.Errorf("face %d does not hold the file bytes", index)
 			}
-			if want := collectionID(sum, index); face.ID != want {
+			if want := ids[index]; face.ID != want {
 				t.Errorf("face %d ID = %q, want %q", index, face.ID, want)
 			}
 		})

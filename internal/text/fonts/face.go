@@ -4,6 +4,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -13,6 +15,7 @@ import (
 	"github.com/tomasweigenast/pdfgen/internal/gotext/font/opentype"
 	"github.com/tomasweigenast/pdfgen/internal/gotext/font/opentype/tables"
 	"github.com/tomasweigenast/pdfgen/internal/gotext/harfbuzz"
+	"github.com/tomasweigenast/pdfgen/internal/text/fontfile"
 )
 
 // Axis is a variation axis of a variable font.
@@ -30,7 +33,7 @@ type Face struct {
 
 	// Raw is the sfnt data, after WOFF and WOFF2 decompression. For a
 	// collection it is the whole collection, and Index selects the face.
-	// The face shares these bytes for its lifetime. Treat them as read-only.
+	// Treat these bytes as read-only. Keep the face alive while using them.
 	Raw   []byte
 	Index int
 
@@ -47,10 +50,11 @@ type Face struct {
 
 	Family string
 
-	loader *opentype.Loader
-	axes   []Axis
-	avar   []tables.SegmentMaps
-	hb     map[int32]*harfbuzz.Font
+	mapping *mappedFont
+	loader  *opentype.Loader
+	axes    []Axis
+	avar    []tables.SegmentMaps
+	hb      map[int32]*harfbuzz.Font
 	// buffers holds shaping buffers, which keep the shape plans made for
 	// the face: making a plan costs far more than shaping a short run.
 	buffers *sync.Pool
@@ -103,10 +107,34 @@ func parseFont(ld *opentype.Loader) (ft *font.Font, err error) {
 	return font.NewFont(ld)
 }
 
-// fontData pairs a font's bytes with the digest prefix used by all its faces.
+// fontData pairs a font's bytes with the identity prefix used by all its faces.
 type fontData struct {
-	raw    []byte
-	digest [8]byte
+	raw     []byte
+	digest  [8]byte
+	mapping *mappedFont
+}
+
+// mappedFont holds the fontfile reference shared by configurations, faces and
+// their variation instances. A face can outlive the cache that found it.
+type mappedFont struct {
+	file *fontfile.File
+}
+
+func openFontData(path string) (fontData, error) {
+	st, err := os.Stat(path)
+	if err != nil {
+		return fontData{}, err
+	}
+	file, err := fontfile.Open(path)
+	if err != nil {
+		return fontData{}, err
+	}
+	raw := file.Bytes()
+	key := fmt.Appendf(nil, "%q %d %d", file.Path(), len(raw), st.ModTime().UnixNano())
+	sum := sha256.Sum256(key)
+	mapping := &mappedFont{file: file}
+	runtime.AddCleanup(mapping, (*fontfile.File).Release, file)
+	return fontData{raw: raw, digest: [8]byte(sum[:8]), mapping: mapping}, nil
 }
 
 func newFontData(raw []byte) fontData {
@@ -116,21 +144,30 @@ func newFontData(raw []byte) fontData {
 
 func newFace(data fontData, index int, ld *opentype.Loader, gt *font.Font) *Face {
 	f := &Face{
-		ID:     hex.EncodeToString(data.digest[:]) + "-" + strconv.Itoa(index),
-		Raw:    data.raw,
-		Index:  index,
-		GoText: font.NewFace(gt),
-		IsCFF:  ld.HasTable(opentype.MustNewTag("CFF ")) || ld.HasTable(opentype.MustNewTag("CFF2")),
-		Family: gt.Describe().Family,
-		loader: ld,
-		hb:     map[int32]*harfbuzz.Font{},
+		ID:      hex.EncodeToString(data.digest[:]) + "-" + strconv.Itoa(index),
+		Raw:     data.raw,
+		Index:   index,
+		GoText:  font.NewFace(gt),
+		IsCFF:   ld.HasTable(opentype.MustNewTag("CFF ")) || ld.HasTable(opentype.MustNewTag("CFF2")),
+		Family:  gt.Describe().Family,
+		mapping: data.mapping,
+		loader:  ld,
+		hb:      map[int32]*harfbuzz.Font{},
 	}
 	f.buffers = newBufferPool()
 	f.axes = readAxes(ld)
 	f.avar = readAvar(ld)
 	f.color = colorTables(ld)
+	if f.mapping != nil && f.color.PNG {
+		// The shaper and scanner can hold the parsed font independently.
+		// Its color bitmap tables are views of the snapshot.
+		runtime.AddCleanup(gt, (*fontfile.File).Release, f.mapping.file.Retain())
+	}
 	return f
 }
+
+// RawIsMapped reports whether Raw is backed by a system font file snapshot.
+func (f *Face) RawIsMapped() bool { return f.mapping != nil }
 
 func readAxes(ld *opentype.Loader) []Axis {
 	table, err := ld.RawTable(opentype.MustNewTag("fvar"))

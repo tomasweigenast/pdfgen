@@ -8,6 +8,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"testing"
 
@@ -71,6 +72,30 @@ func sbixRecord(tag string, data []byte) []byte {
 	raw := make([]byte, 8, 8+len(data))
 	copy(raw[4:], tag)
 	return append(raw, data...)
+}
+
+func TestInstalledGlyphPNGOwnsItsBytes(t *testing.T) {
+	want := bitmapTestPNG(t, 4)
+	table := sbixFixture([][]byte{nil, nil, nil, sbixRecord("png ", want), nil})
+	raw := replaceBitmapTable(readResource(t, "testemoji-sbix.ttf"), "sbix", table)
+	path := filepath.Join(t.TempDir(), "emoji.ttf")
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	face := faceAt(NewFontConfiguration(WithoutSystemFonts()), path, 0)
+	if face == nil {
+		t.Fatal("the installed face was not loaded")
+	}
+	snapshot, err := face.loader.TableSnapshot(opentype.MustNewTag("sbix"), uint32(len(raw)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	offset := bytes.Index(snapshot, want)
+	data, _, _, ok := face.GlyphPNG(3)
+	if offset < 0 || !ok || !bytes.Equal(data, want) || &data[0] == &snapshot[offset] {
+		t.Fatal("the exported PNG did not get independent storage")
+	}
+	runtime.KeepAlive(face)
 }
 
 func TestSbixRangesAndDuplicates(t *testing.T) {
