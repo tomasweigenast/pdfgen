@@ -94,10 +94,8 @@ func NewFace(data []byte, index int) (*Face, error) {
 // WasCompressed reports whether the source was decoded from WOFF or WOFF2.
 func (f *Face) WasCompressed() bool { return f.compressed }
 
-// parseFont parses the tables of a font. The parser sizes and indexes its
-// slices with counts read from the font, and counts that contradict each
-// other (more long metrics in hhea than glyphs in maxp, for one) make it
-// panic: such a font is reported as malformed instead.
+// parseFont reports malformed tables when the parser panics while reading
+// font data.
 func parseFont(ld *opentype.Loader) (ft *font.Font, err error) {
 	defer func() {
 		if r := recover(); r != nil {

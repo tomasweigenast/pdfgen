@@ -61,10 +61,7 @@ func newMorxSubtable(table tables.MorxChainSubtable) (out MorxSubtable) {
 			Machine:        newAATStableTable(data.AATStateTableExt),
 			LigatureAction: data.LigActions,
 			Components:     data.Components,
-			Ligatures:      make([]GID, len(data.Ligatures)),
-		}
-		for i, g := range data.Ligatures {
-			s.Ligatures[i] = GID(g)
+			Ligatures:      data.LigatureList(),
 		}
 		out.Data = s
 	case tables.MorxSubtableNonContextual:
@@ -92,7 +89,7 @@ type MorxContextualSubtable struct {
 type MorxLigatureSubtable struct {
 	LigatureAction []uint32
 	Components     []uint16
-	Ligatures      []GID
+	Ligatures      tables.MorxLigatures
 	Machine        AATStateTable
 }
 

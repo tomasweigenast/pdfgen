@@ -20,6 +20,10 @@ func (item *AATFeature) mustParse(src []byte) {
 }
 
 func ParseMorx(src []byte, valuesCount int) (Morx, int, error) {
+	return parseMorx(src, valuesCount, false)
+}
+
+func parseMorx(src []byte, valuesCount int, lazyLigatures bool) (Morx, int, error) {
 	var item Morx
 	n := 0
 	if L := len(src); L < 8 {
@@ -36,7 +40,7 @@ func ParseMorx(src []byte, valuesCount int) (Morx, int, error) {
 
 		offset := 8
 		for i := 0; i < arrayLength; i++ {
-			elem, read, err := ParseMorxChain(src[offset:], valuesCount)
+			elem, read, err := parseMorxChain(src[offset:], valuesCount, lazyLigatures)
 			if err != nil {
 				return item, 0, fmt.Errorf("reading Morx: %s", err)
 			}
@@ -49,6 +53,10 @@ func ParseMorx(src []byte, valuesCount int) (Morx, int, error) {
 }
 
 func ParseMorxChain(src []byte, valuesCount int) (MorxChain, int, error) {
+	return parseMorxChain(src, valuesCount, false)
+}
+
+func parseMorxChain(src []byte, valuesCount int, lazyLigatures bool) (MorxChain, int, error) {
 	var item MorxChain
 	n := 0
 	if L := len(src); L < 16 {
@@ -79,7 +87,7 @@ func ParseMorxChain(src []byte, valuesCount int) (MorxChain, int, error) {
 
 		offset := n
 		for i := 0; i < arrayLength; i++ {
-			elem, read, err := ParseMorxChainSubtable(src[offset:], valuesCount)
+			elem, read, err := parseMorxChainSubtable(src[offset:], valuesCount, lazyLigatures)
 			if err != nil {
 				return item, 0, fmt.Errorf("reading MorxChain: %s", err)
 			}
@@ -92,6 +100,10 @@ func ParseMorxChain(src []byte, valuesCount int) (MorxChain, int, error) {
 }
 
 func ParseMorxChainSubtable(src []byte, valuesCount int) (MorxChainSubtable, int, error) {
+	return parseMorxChainSubtable(src, valuesCount, false)
+}
+
+func parseMorxChainSubtable(src []byte, valuesCount int, lazyLigatures bool) (MorxChainSubtable, int, error) {
 	var item MorxChainSubtable
 	n := 0
 	if L := len(src); L < 12 {
@@ -117,7 +129,7 @@ func ParseMorxChainSubtable(src []byte, valuesCount int) (MorxChainSubtable, int
 		case MorxSubtableVersionInsertion:
 			item.Data, read, err = ParseMorxSubtableInsertion(src[12:], valuesCount)
 		case MorxSubtableVersionLigature:
-			item.Data, read, err = ParseMorxSubtableLigature(src[12:], valuesCount)
+			item.Data, read, err = parseMorxSubtableLigature(src[12:], valuesCount, lazyLigatures)
 		case MorxSubtableVersionNonContextual:
 			item.Data, read, err = ParseMorxSubtableNonContextual(src[12:], valuesCount)
 		case MorxSubtableVersionRearrangement:
@@ -219,6 +231,10 @@ func ParseMorxSubtableInsertion(src []byte, valuesCount int) (MorxSubtableInsert
 }
 
 func ParseMorxSubtableLigature(src []byte, valuesCount int) (MorxSubtableLigature, int, error) {
+	return parseMorxSubtableLigature(src, valuesCount, false)
+}
+
+func parseMorxSubtableLigature(src []byte, valuesCount int, lazyLigatures bool) (MorxSubtableLigature, int, error) {
 	var item MorxSubtableLigature
 	n := 0
 	{
@@ -257,7 +273,7 @@ func ParseMorxSubtableLigature(src []byte, valuesCount int) (MorxSubtableLigatur
 	}
 	{
 
-		err := item.parseLigatures(src[:], valuesCount)
+		err := item.parseLigatures(src, lazyLigatures)
 		if err != nil {
 			return item, 0, fmt.Errorf("reading MorxSubtableLigature: %s", err)
 		}

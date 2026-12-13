@@ -1,0 +1,388 @@
+--- a/font/cff/cff2.go
++++ b/font/cff/cff2.go
+@@ -17,6 +17,7 @@
+ 	// It has a length of numGlyphs and is indexed by glyph ID.
+ 	// See `LoadGlyph` for a way to intepret the glyph data.
+ 	Charstrings [][]byte
++	charstrings indexView
+ 
+ 	globalSubrs [][]byte
+ 
+@@ -36,6 +37,18 @@
+ //
+ // See also https://learn.microsoft.com/en-us/typography/opentype/spec/cff2
+ func ParseCFF2(src []byte) (*CFF2, error) {
++	f, err := ParseCFF2Lazy(src)
++	if err != nil {
++		return nil, err
++	}
++	f.Charstrings = f.charstrings.entries()
++	f.charstrings = indexView{}
++	return f, nil
++}
++
++// ParseCFF2Lazy parses a CFF2 table and retains its charstring INDEX in encoded form.
++// Use LoadGlyph to access the individual glyphs. The input must remain immutable.
++func ParseCFF2Lazy(src []byte) (*CFF2, error) {
+ 	if L := len(src); L < 5 {
+ 		return nil, fmt.Errorf("reading header: EOF: expected length: 5, got %d", L)
+ 	}
+@@ -66,7 +79,7 @@
+ 	}
+ 
+ 	// parse charstrings
+-	out.Charstrings, err = parseIndex2(src, int(tp.charStrings))
++	out.charstrings, err = parseIndex2View(src, int(tp.charStrings))
+ 	if err != nil {
+ 		return nil, err
+ 	}
+@@ -122,7 +135,7 @@
+ 		if L := len(src); tp.fdSelect < 0 || L < int(tp.fdSelect) {
+ 			return nil, fmt.Errorf("reading fdSelect: EOF: expected length: %d, got %d", tp.fdSelect, L)
+ 		}
+-		out.fdSelect, _, err = parseFdSelect(src[tp.fdSelect:], len(out.Charstrings))
++		out.fdSelect, _, err = parseFdSelect(src[tp.fdSelect:], out.NumGlyphs())
+ 		if err != nil {
+ 			return nil, err
+ 		}
+@@ -156,23 +169,31 @@
+ }
+ 
+ func parseIndex2(src []byte, offset int) ([][]byte, error) {
++	index, err := parseIndex2View(src, offset)
++	if err != nil {
++		return nil, err
++	}
++	return index.entries(), nil
++}
++
++func parseIndex2View(src []byte, offset int) (indexView, error) {
+ 	if offset < 0 || offset > len(src) {
+-		return nil, fmt.Errorf("reading INDEX: invalid offset %d", offset)
++		return indexView{}, fmt.Errorf("reading INDEX: invalid offset %d", offset)
+ 	}
+ 	src = src[offset:]
+ 	if len(src) < 4 {
+-		return nil, errors.New("reading INDEX: missing count")
++		return indexView{}, errors.New("reading INDEX: missing count")
+ 	}
+ 	// An empty INDEX has only the four-byte count and no offSize.
+ 	if binary.BigEndian.Uint32(src) == 0 {
+-		return nil, nil
++		return indexView{}, nil
+ 	}
+ 	if len(src) < 5 {
+-		return nil, errors.New("reading INDEX: missing offSize")
++		return indexView{}, errors.New("reading INDEX: missing offSize")
+ 	}
+ 	var is indexStart
+ 	is.mustParse(src)
+-	out, _, err := parseIndexContent(src[5:], is)
++	out, _, err := parseIndexView(src[5:], is)
+ 	return out, err
+ }
+ 
+--- a/font/cff/charstring.go
++++ b/font/cff/charstring.go
+@@ -15,10 +15,40 @@
+ // a Machine is about 4KB, so LoadGlyph reuses one instead of allocating it per glyph
+ var machinePool = sync.Pool{New: func() any { return new(ps.Machine) }}
+ 
++// NumGlyphs returns the number of glyph charstrings.
++func (f *CFF) NumGlyphs() int {
++	if f.Charstrings != nil {
++		return len(f.Charstrings)
++	}
++	return f.charstrings.len()
++}
++
++// NumGlyphs returns the number of glyph charstrings.
++func (f *CFF2) NumGlyphs() int {
++	if f.Charstrings != nil {
++		return len(f.Charstrings)
++	}
++	return f.charstrings.len()
++}
++
++func glyphProgram(i int, decoded [][]byte, view indexView) ([]byte, bool) {
++	if decoded != nil {
++		if i >= len(decoded) {
++			return nil, false
++		}
++		return decoded[i], true
++	}
++	if i >= view.len() {
++		return nil, false
++	}
++	return view.entry(i), true
++}
++
+ // LoadGlyph parses the glyph charstring to compute segments and path bounds.
+ // It returns an error if the glyph is invalid or if decoding the charstring fails.
+ func (f *CFF) LoadGlyph(glyph tables.GlyphID) ([]ot.Segment, ps.PathBounds, error) {
+-	if int(glyph) >= len(f.Charstrings) {
++	program, ok := glyphProgram(int(glyph), f.Charstrings, f.charstrings)
++	if !ok {
+ 		return nil, ps.PathBounds{}, errGlyph
+ 	}
+ 
+@@ -42,7 +72,7 @@
+ 	}
+ 
+ 	subrs := f.localSubrs[index]
+-	err = psi.Run(f.Charstrings[glyph], subrs, f.globalSubrs, &loader)
++	err = psi.Run(program, subrs, f.globalSubrs, &loader)
+ 	return loader.cs.Segments, loader.cs.Bounds, err
+ }
+ 
+@@ -134,7 +164,8 @@
+ // [coords] must either have the same length as the variations axis, or be empty,
+ // and be normalized
+ func (f *CFF2) LoadGlyph(glyph tables.GlyphID, coords []tables.Coord) ([]ot.Segment, ps.PathBounds, error) {
+-	if int(glyph) >= len(f.Charstrings) {
++	program, ok := glyphProgram(int(glyph), f.Charstrings, f.charstrings)
++	if !ok {
+ 		return nil, ps.PathBounds{}, errGlyph
+ 	}
+ 
+@@ -165,7 +196,7 @@
+ 		return nil, ps.PathBounds{}, err
+ 	}
+ 
+-	err = psi.Run(f.Charstrings[glyph], font.localSubrs, f.globalSubrs, &loader)
++	err = psi.Run(program, font.localSubrs, f.globalSubrs, &loader)
+ 
+ 	return loader.cs.Segments, loader.cs.Bounds, err
+ }
+--- a/font/cff/parser.go
++++ b/font/cff/parser.go
+@@ -27,6 +27,7 @@
+ 	// It has a length of numGlyphs and is indexed by glyph ID.
+ 	// See `LoadGlyph` for a way to intepret the glyph data.
+ 	Charstrings [][]byte
++	charstrings indexView
+ 
+ 	fontName    []byte // name from the Name INDEX
+ 	globalSubrs [][]byte
+@@ -42,6 +43,18 @@
+ // shall consist of exactly one font or CIDFont. Thus, this function
+ // returns an error if the file contains more than one font.
+ func Parse(file []byte) (*CFF, error) {
++	f, err := ParseLazy(file)
++	if err != nil {
++		return nil, err
++	}
++	f.Charstrings = f.charstrings.entries()
++	f.charstrings = indexView{}
++	return f, nil
++}
++
++// ParseLazy parses a CFF font and retains its charstring INDEX in encoded form.
++// Use LoadGlyph to access the individual glyphs. The input must remain immutable.
++func ParseLazy(file []byte) (*CFF, error) {
+ 	// read 4 bytes to check if its a supported CFF file
+ 	if L := len(file); L < 4 {
+ 		return nil, fmt.Errorf("EOF: expected length: %d, got %d", 4, L)
+@@ -189,11 +202,11 @@
+ 		if err = p.seek(topDict.charStringsOffset); err != nil {
+ 			return nil, err
+ 		}
+-		out[i].Charstrings, err = p.parseIndex()
++		out[i].charstrings, err = p.parseIndexView()
+ 		if err != nil {
+ 			return nil, err
+ 		}
+-		numGlyphs := uint16(len(out[i].Charstrings))
++		numGlyphs := uint16(out[i].NumGlyphs())
+ 
+ 		out[i].charset, err = p.parseCharset(topDict.charsetOffset, numGlyphs)
+ 		if err != nil {
+@@ -274,73 +287,99 @@
+ 	return out, nil
+ }
+ 
+-// src does NOT includes header, but starts at the array offset
+-// also returns the length read from 'src'
+-func parseIndexContent(src []byte, header indexStart) ([][]byte, int, error) {
++// indexView keeps the validated one-based offsets in their wire format.
++type indexView struct {
++	offsets, data []byte
++	offSize       int
++}
++
++func (v indexView) len() int {
++	if v.offSize == 0 {
++		return 0
++	}
++	return len(v.offsets)/v.offSize - 1
++}
++
++func (v indexView) entry(i int) []byte {
++	// The first offset is implicitly 1, as in the materialized parser.
++	start := 0
++	if i != 0 {
++		start = int(bigEndian(v.offsets[i*v.offSize:(i+1)*v.offSize])) - 1
++	}
++	end := int(bigEndian(v.offsets[(i+1)*v.offSize:(i+2)*v.offSize])) - 1
++	return v.data[start:end]
++}
++
++func (v indexView) entries() [][]byte {
++	count := v.len()
++	if count == 0 {
++		return nil
++	}
++	out := make([][]byte, count)
++	for i := range out {
++		out[i] = v.entry(i)
++	}
++	return out
++}
++
++// parseIndexView validates an INDEX whose header has already been read.
++func parseIndexView(src []byte, header indexStart) (indexView, int, error) {
+ 	if header.count == 0 {
+-		return nil, 0, nil
++		return indexView{}, 0, nil
+ 	}
+ 	oSize := int(header.offSize)
+-	// offSize must be 1..4 (CFF spec, 5176 §5). The CFF2 INDEX header parser
+-	// (indexStart.mustParse) does not validate it the way the CFF1 path does,
+-	// so a malformed font can present offSize 0, which would zero the offset
+-	// array size below and let the length check pass while
+-	// make([][]byte, count) still allocates gigabytes.
+ 	if oSize < 1 || oSize > 4 {
+-		return nil, 0, fmt.Errorf("reading INDEX: invalid offSize %d", oSize)
+-	}
+-	// The offset array holds count+1 offsets of oSize bytes each. Compute in
+-	// uint64 so that a 32-bit count near 0xFFFFFFFF cannot wrap, on 64- or
+-	// 32-bit platforms alike. Passing this check implies the size fits in an
+-	// int (it is <= len(src)) and bounds count, so the make below is safe.
++		return indexView{}, 0, fmt.Errorf("reading INDEX: invalid offSize %d", oSize)
++	}
++	// Use uint64 so a 32-bit count near 0xFFFFFFFF cannot wrap.
+ 	size := (uint64(header.count) + 1) * uint64(oSize)
+ 	if uint64(len(src)) < size {
+-		return nil, 0, fmt.Errorf("reading INDEX offsets: EOF: expected length: %d, got %d", size, len(src))
+-	}
+-	offsetArraySize := int(size)
+-	out := make([][]byte, header.count)
+-	data := src[offsetArraySize:]
+-
+-	prev := 0
+-	for i := range out {
+-		// In the same paragraph, "Therefore the first element of the offset
+-		// array is always 1" before correcting for the off-by-1.
+-		loc := int(bigEndian(src[(i+1)*oSize : (i+2)*oSize]))
+-
+-		// Locations are off by 1 byte. 5176.CFF.pdf section 5 "INDEX Data"
+-		// says that "Offsets in the offset array are relative to the byte that
+-		// precedes the object data... This ensures that every object has a
+-		// corresponding offset which is always nonzero".
++		return indexView{}, 0, fmt.Errorf("reading INDEX offsets: EOF: expected length: %d, got %d", size, len(src))
++	}
++	offsets, data := src[:size], src[size:]
++	var prev uint32
++	for off := oSize; off < len(offsets); off += oSize {
++		loc := bigEndian(offsets[off : off+oSize])
+ 		if loc == 0 {
+-			return nil, 0, errors.New("invalid INDEX locations (0)")
++			return indexView{}, 0, errors.New("invalid INDEX locations (0)")
+ 		}
+ 		loc--
+-
+-		if loc < prev { // Check that locations are increasing
+-			return nil, 0, errors.New("invalid INDEX locations (not increasing)")
+-		}
+-
+-		// Check that locations are in bounds, that is offsetsLength + loc <= len(src)
+-		if int(loc) > len(data) {
+-			return nil, 0, errors.New("invalid INDEX locations (out of bounds)")
+-		}
+-
+-		out[i] = data[prev:loc]
++		if loc < prev {
++			return indexView{}, 0, errors.New("invalid INDEX locations (not increasing)")
++		}
++		if uint64(loc) > uint64(len(data)) {
++			return indexView{}, 0, errors.New("invalid INDEX locations (out of bounds)")
++		}
+ 		prev = loc
+ 	}
+-	return out, offsetArraySize + prev, nil
+-}
+-
+-// parse the general form of an index
++	return indexView{offsets: offsets, data: data, offSize: oSize}, int(size) + int(prev), nil
++}
++
++func parseIndexContent(src []byte, header indexStart) ([][]byte, int, error) {
++	index, read, err := parseIndexView(src, header)
++	if err != nil {
++		return nil, 0, err
++	}
++	return index.entries(), read, nil
++}
++
++func (p *cffParser) parseIndexView() (indexView, error) {
++	count, offSize, err := p.parseIndexHeader()
++	if err != nil {
++		return indexView{}, err
++	}
++	out, read, err := parseIndexView(p.src[p.offset:], indexStart{count: uint32(count), offSize: offSize})
++	p.offset += read
++	return out, err
++}
++
+ func (p *cffParser) parseIndex() ([][]byte, error) {
+ 	count, offSize, err := p.parseIndexHeader()
+ 	if err != nil {
+ 		return nil, err
+ 	}
+-
+ 	out, read, err := parseIndexContent(p.src[p.offset:], indexStart{count: uint32(count), offSize: offSize})
+ 	p.offset += read
+-
+ 	return out, err
+ }
+ 
+--- a/font/font.go
++++ b/font/font.go
+@@ -530,12 +530,12 @@
+ 	if err != nil {
+ 		return nil, err
+ 	}
+-	cff, err := cff.Parse(raw)
+-	if err != nil {
+-		return nil, err
+-	}
+-
+-	if N := len(cff.Charstrings); N != numGlyphs {
++	cff, err := cff.ParseLazy(raw)
++	if err != nil {
++		return nil, err
++	}
++
++	if N := cff.NumGlyphs(); N != numGlyphs {
+ 		return nil, fmt.Errorf("invalid number of glyphs in CFF table (%d != %d)", N, numGlyphs)
+ 	}
+ 	return cff, nil
+@@ -547,12 +547,12 @@
+ 	if err != nil {
+ 		return nil, err
+ 	}
+-	cff2, err := cff.ParseCFF2(raw)
+-	if err != nil {
+-		return nil, err
+-	}
+-
+-	if N := len(cff2.Charstrings); N != numGlyphs {
++	cff2, err := cff.ParseCFF2Lazy(raw)
++	if err != nil {
++		return nil, err
++	}
++
++	if N := cff2.NumGlyphs(); N != numGlyphs {
+ 		return nil, fmt.Errorf("invalid number of glyphs in CFF table (%d != %d)", N, numGlyphs)
+ 	}
+ 

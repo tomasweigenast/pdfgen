@@ -2,6 +2,7 @@ package fonts
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 
 	"github.com/tomasweigenast/pdfgen/internal/gotext/font"
@@ -76,6 +77,32 @@ func TestNewFaceRejectsBadData(t *testing.T) {
 	}
 	if _, err := NewFace(readResource(t, "testfont.otf"), 3); err == nil {
 		t.Error("expected an error for a face index out of range")
+	}
+}
+
+func TestNewFaceRejectsConflictingMetricCounts(t *testing.T) {
+	raw := readResource(t, "vertical/verttt.ttf")
+	if _, err := NewFace(raw, 0); err != nil {
+		t.Fatalf("valid font: %v", err)
+	}
+	for _, tc := range []struct{ tag, other string }{
+		{tag: "hhea", other: "vhea"},
+		{tag: "vhea", other: "hhea"},
+	} {
+		t.Run(tc.tag, func(t *testing.T) {
+			data := bytes.Clone(raw)
+			header, _ := sfntTableRange(t, data, tc.tag)
+			other, _ := sfntTableRange(t, data, tc.other)
+			maxp, _ := sfntTableRange(t, data, "maxp")
+			count := be.Uint16(data[header+34:]) - 1
+			be.PutUint16(data[maxp+4:], count)
+			// Keep the other direction's count consistent with maxp.
+			be.PutUint16(data[other+34:], min(be.Uint16(data[other+34:]), count))
+			_, err := NewFace(data, 0)
+			if err == nil || !strings.Contains(err.Error(), "malformed font tables: "+tc.tag) {
+				t.Fatalf("NewFace returned %v, want a malformed font error for %s", err, tc.tag)
+			}
+		})
 	}
 }
 

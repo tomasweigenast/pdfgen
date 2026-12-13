@@ -15,10 +15,40 @@ import (
 // a Machine is about 4KB, so LoadGlyph reuses one instead of allocating it per glyph
 var machinePool = sync.Pool{New: func() any { return new(ps.Machine) }}
 
+// NumGlyphs returns the number of glyph charstrings.
+func (f *CFF) NumGlyphs() int {
+	if f.Charstrings != nil {
+		return len(f.Charstrings)
+	}
+	return f.charstrings.len()
+}
+
+// NumGlyphs returns the number of glyph charstrings.
+func (f *CFF2) NumGlyphs() int {
+	if f.Charstrings != nil {
+		return len(f.Charstrings)
+	}
+	return f.charstrings.len()
+}
+
+func glyphProgram(i int, decoded [][]byte, view indexView) ([]byte, bool) {
+	if decoded != nil {
+		if i >= len(decoded) {
+			return nil, false
+		}
+		return decoded[i], true
+	}
+	if i >= view.len() {
+		return nil, false
+	}
+	return view.entry(i), true
+}
+
 // LoadGlyph parses the glyph charstring to compute segments and path bounds.
 // It returns an error if the glyph is invalid or if decoding the charstring fails.
 func (f *CFF) LoadGlyph(glyph tables.GlyphID) ([]ot.Segment, ps.PathBounds, error) {
-	if int(glyph) >= len(f.Charstrings) {
+	program, ok := glyphProgram(int(glyph), f.Charstrings, f.charstrings)
+	if !ok {
 		return nil, ps.PathBounds{}, errGlyph
 	}
 
@@ -42,7 +72,7 @@ func (f *CFF) LoadGlyph(glyph tables.GlyphID) ([]ot.Segment, ps.PathBounds, erro
 	}
 
 	subrs := f.localSubrs[index]
-	err = psi.Run(f.Charstrings[glyph], subrs, f.globalSubrs, &loader)
+	err = psi.Run(program, subrs, f.globalSubrs, &loader)
 	return loader.cs.Segments, loader.cs.Bounds, err
 }
 
@@ -134,7 +164,8 @@ func (met *type2CharstringHandler) Apply(state *ps.Machine, op ps.Operator) erro
 // [coords] must either have the same length as the variations axis, or be empty,
 // and be normalized
 func (f *CFF2) LoadGlyph(glyph tables.GlyphID, coords []tables.Coord) ([]ot.Segment, ps.PathBounds, error) {
-	if int(glyph) >= len(f.Charstrings) {
+	program, ok := glyphProgram(int(glyph), f.Charstrings, f.charstrings)
+	if !ok {
 		return nil, ps.PathBounds{}, errGlyph
 	}
 
@@ -165,7 +196,7 @@ func (f *CFF2) LoadGlyph(glyph tables.GlyphID, coords []tables.Coord) ([]ot.Segm
 		return nil, ps.PathBounds{}, err
 	}
 
-	err = psi.Run(f.Charstrings[glyph], font.localSubrs, f.globalSubrs, &loader)
+	err = psi.Run(program, font.localSubrs, f.globalSubrs, &loader)
 
 	return loader.cs.Segments, loader.cs.Bounds, err
 }

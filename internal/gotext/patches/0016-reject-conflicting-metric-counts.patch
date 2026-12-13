@@ -1,0 +1,77 @@
+--- a/font/font.go
++++ b/font/font.go
+@@ -238,7 +238,8 @@
+ }
+ 
+ // NewFont loads all the font tables, sanitizing them.
+-// An error is returned only when required tables 'cmap', 'head', 'maxp' are invalid (or missing).
++// An error is returned when a required table ('cmap', 'head', 'maxp') is
++// invalid or missing, or when a long metric count exceeds the glyph count.
+ // More control on errors is available by using package [tables].
+ func NewFont(ld *ot.Loader) (*Font, error) {
+ 	out := Font{Flavor: ld.Type}
+@@ -309,8 +310,14 @@
+ 		out.STAT = &stat
+ 	}
+ 
+-	out.hhea, out.hmtx, _ = loadMetrics(ld, ot.MustNewTag("hhea"), ot.MustNewTag("hmtx"), out.nGlyphs)
+-	out.vhea, out.vmtx, _ = loadMetrics(ld, ot.MustNewTag("vhea"), ot.MustNewTag("vmtx"), out.nGlyphs)
++	out.hhea, out.hmtx, err = loadMetrics(ld, ot.MustNewTag("hhea"), ot.MustNewTag("hmtx"), out.nGlyphs)
++	if err != nil {
++		return nil, err
++	}
++	out.vhea, out.vmtx, err = loadMetrics(ld, ot.MustNewTag("vhea"), ot.MustNewTag("vmtx"), out.nGlyphs)
++	if err != nil {
++		return nil, err
++	}
+ 
+ 	if axisCount := len(out.fvar); axisCount != 0 {
+ 		raw, _ = ld.RawTable(ot.MustNewTag("MVAR"))
+--- a/font/glyph_metrics.go
++++ b/font/glyph_metrics.go
+@@ -45,16 +45,16 @@
+ func loadHVtmx(hheaRaw, htmxRaw []byte, numGlyphs int) (*tables.Hhea, glyphMetrics, error) {
+ 	hhea, _, err := tables.ParseHhea(hheaRaw)
+ 	if err != nil {
+-		return nil, glyphMetrics{}, err
++		return nil, glyphMetrics{}, nil
+ 	}
+ 
+ 	longCount := int(hhea.NumOfLongMetrics)
+-	if longCount > numGlyphs || (longCount == 0 && numGlyphs != 0) {
+-		return nil, glyphMetrics{}, fmt.Errorf("invalid number of long metrics: %d for %d glyphs", longCount, numGlyphs)
++	if longCount > numGlyphs {
++		return nil, glyphMetrics{}, fmt.Errorf("%d long metrics exceed the %d glyphs in maxp", longCount, numGlyphs)
+ 	}
+ 	size := 4*longCount + 2*(numGlyphs-longCount)
+-	if len(htmxRaw) < size {
+-		return nil, glyphMetrics{}, fmt.Errorf("invalid metrics length: need %d bytes, got %d", size, len(htmxRaw))
++	if len(htmxRaw) < size || (longCount == 0 && numGlyphs != 0) {
++		return nil, glyphMetrics{}, nil
+ 	}
+ 	hmtx := glyphMetrics{
+ 		long:     htmxRaw[:4*longCount],
+@@ -63,14 +63,20 @@
+ 	return &hhea, hmtx, nil
+ }
+ 
++// loadMetrics drops unusable optional tables. A long metric count that
++// exceeds maxp makes the font malformed.
+ func loadMetrics(ld *ot.Loader, headerTag, metricsTag ot.Tag, numGlyphs int) (*tables.Hhea, glyphMetrics, error) {
+ 	rawHead, err := ld.RawTable(headerTag)
+ 	if err != nil {
+-		return nil, glyphMetrics{}, err
++		return nil, glyphMetrics{}, nil
+ 	}
+ 	rawMetrics, err := ld.RawTable(metricsTag)
+ 	if err != nil {
+-		return nil, glyphMetrics{}, err
++		return nil, glyphMetrics{}, nil
+ 	}
+-	return loadHVtmx(rawHead, rawMetrics, numGlyphs)
++	header, metrics, err := loadHVtmx(rawHead, rawMetrics, numGlyphs)
++	if err != nil {
++		return nil, glyphMetrics{}, fmt.Errorf("malformed font tables: %s: %w", headerTag, err)
++	}
++	return header, metrics, nil
+ }

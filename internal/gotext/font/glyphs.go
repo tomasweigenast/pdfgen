@@ -252,7 +252,7 @@ func transformPoints(c *tables.CompositeGlyphPart, points []contourPoint) {
 	}
 }
 
-func getGlyphExtents(g tables.Glyph, metrics tables.Hmtx, gid gID) GlyphExtents {
+func getGlyphExtents(g tables.Glyph, metrics glyphMetrics, gid gID) GlyphExtents {
 	var extents GlyphExtents
 	/* Undocumented rasterizer behavior: shift glyph to the left by (lsb - xMin), i.e., xMin = lsb */
 	/* extents.XBearing = hb_min (glyph_header.xMin, glyph_header.xMax); */
