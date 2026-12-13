@@ -204,7 +204,7 @@ func (f *Font) VariationGlyph(ch, varSelector rune) (GID, bool) {
 }
 
 // do not take into account variations
-func (f *Font) getBaseAdvance(gid gID, table tables.Hmtx, isVertical bool) uint16 {
+func (f *Font) getBaseAdvance(gid gID, table glyphMetrics, isVertical bool) uint16 {
 	/* If `table` is empty, it means we don't have the metrics table
 	 * for this direction: return default advance.  Otherwise, it means that the
 	 * glyph index is out of bound: return zero. */

@@ -379,16 +379,16 @@ func (dc *driverContextLigature) transition(buffer *Buffer, driver stateTableDri
 			}
 
 			if action&(tables.MLActionStore|tables.MLActionLast) != 0 {
-				if ligatureIdx >= len(dc.table.Ligatures) {
+				lig, ok := dc.table.Ligatures.Lookup(ligatureIdx)
+				if !ok {
 					break
 				}
-				lig := dc.table.Ligatures[ligatureIdx]
 
 				if debugMode {
 					fmt.Printf("\tLigature - Produced ligature %d\n", lig)
 				}
 
-				dc.c.replaceGlyph(lig)
+				dc.c.replaceGlyph(GID(lig))
 
 				ligEnd := dc.matchPositions[(dc.matchLength-1)%len(dc.matchPositions)] + 1
 				/* Now go and delete all subsequent components. */

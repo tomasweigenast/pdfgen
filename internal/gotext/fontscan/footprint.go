@@ -122,30 +122,46 @@ func (fp *Footprint) isMonoHint() bool {
 	return strings.Contains(fp.Family, "mono")
 }
 
-// loadFromDisk assume the footprint location refers to the file system
-func (fp *Footprint) loadFromDisk() (*font.Face, error) {
-	location := fp.Location
-
-	file, err := os.Open(location.File)
+// openFontLoader opens the selected font. The caller must close the file.
+func (fp *Footprint) openFontLoader() (*ot.Loader, *os.File, error) {
+	file, err := os.Open(fp.Location.File)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	defer file.Close()
-
 	loaders, err := ot.NewLoaders(file)
 	if err != nil {
+		_ = file.Close()
+		return nil, nil, err
+	}
+	index := int(fp.Location.Index)
+	if index >= len(loaders) {
+		_ = file.Close()
+		// The file may have changed since the last scan.
+		return nil, nil, fmt.Errorf("invalid font index in collection: %d >= %d", index, len(loaders))
+	}
+	return loaders[index], file, nil
+}
+
+func (fp *Footprint) validateOnDisk() error {
+	loader, file, err := fp.openFontLoader()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = file.Close() }()
+	return font.ValidateFont(loader)
+}
+
+// loadFromDisk assumes the footprint location refers to the file system.
+func (fp *Footprint) loadFromDisk() (*font.Face, error) {
+	loader, file, err := fp.openFontLoader()
+	if err != nil {
 		return nil, err
 	}
+	defer func() { _ = file.Close() }()
 
-	if index := int(location.Index); len(loaders) <= index {
-		// this should only happen if the font file as changed
-		// since the last scan (very unlikely)
-		return nil, fmt.Errorf("invalid font index in collection: %d >= %d", index, len(loaders))
-	}
-
-	ft, err := font.NewFont(loaders[location.Index])
+	ft, err := font.NewFont(loader)
 	if err != nil {
-		return nil, fmt.Errorf("reading font at %s: %s", location.File, err)
+		return nil, fmt.Errorf("reading font at %s: %s", fp.Location.File, err)
 	}
 
 	return font.NewFace(ft), nil

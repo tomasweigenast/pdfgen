@@ -153,8 +153,8 @@ type Font struct {
 	svg  svg          // optional
 
 	glyf   glyfTable
-	hmtx   tables.Hmtx
-	vmtx   tables.Vmtx
+	hmtx   glyphMetrics
+	vmtx   glyphMetrics
 	bitmap bitmap
 	sbix   sbix
 
@@ -193,49 +193,59 @@ type Font struct {
 	nGlyphs int
 }
 
-// NewFont loads all the font tables, sanitizing them.
-// An error is returned only when required tables 'cmap', 'head', 'maxp' are invalid (or missing).
-// More control on errors is available by using package [tables].
-func NewFont(ld *ot.Loader) (*Font, error) {
-	var (
-		out Font
-		err error
-	)
-	out.Flavor = ld.Type
+// ValidateFont checks the required OpenType tables without loading optional data.
+func ValidateFont(ld *ot.Loader) error {
+	var f Font
+	return f.loadRequiredTables(ld)
+}
 
+func (out *Font) loadRequiredTables(ld *ot.Loader) error {
 	// 'cmap' handling depend on os2
 	raw, _ := ld.RawTable(ot.MustNewTag("OS/2"))
 	os2, _, _ := tables.ParseOs2(raw)
 	fontPage := os2.FontPage()
 	out.os2, _ = newOs2(os2)
 
-	raw, err = ld.RawTable(ot.MustNewTag("cmap"))
+	raw, err := ld.RawTable(ot.MustNewTag("cmap"))
 	if err != nil {
-		return nil, err
+		return err
 	}
 	tb, _, err := tables.ParseCmap(raw)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	out.Cmap, out.cmapVar, err = ProcessCmap(tb, fontPage)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	out.head, _, err = LoadHeadTable(ld, nil)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	raw, err = ld.RawTable(ot.MustNewTag("maxp"))
 	if err != nil {
-		return nil, err
+		return err
 	}
 	maxp, _, err := tables.ParseMaxp(raw)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	out.nGlyphs = int(maxp.NumGlyphs)
+
+	return nil
+}
+
+// NewFont loads all the font tables, sanitizing them.
+// An error is returned when a required table ('cmap', 'head', 'maxp') is
+// invalid or missing, or when a long metric count exceeds the glyph count.
+// More control on errors is available by using package [tables].
+func NewFont(ld *ot.Loader) (*Font, error) {
+	out := Font{Flavor: ld.Type}
+	if err := out.loadRequiredTables(ld); err != nil {
+		return nil, err
+	}
 
 	// We considerer all the following tables as optional,
 	// since, in practice, users won't have much control on the
@@ -244,7 +254,7 @@ func NewFont(ld *ot.Loader) (*Font, error) {
 	// Ignoring the errors on `RawTable` is OK : it will trigger an error on the next tables.ParseXXX,
 	// which in turn will return a zero value
 
-	raw, _ = ld.RawTable(ot.MustNewTag("fvar"))
+	raw, _ := ld.RawTable(ot.MustNewTag("fvar"))
 	fvar, _, _ := tables.ParseFvar(raw)
 	out.fvar = newFvar(fvar)
 
@@ -300,8 +310,14 @@ func NewFont(ld *ot.Loader) (*Font, error) {
 		out.STAT = &stat
 	}
 
-	out.hhea, out.hmtx, _ = loadHmtx(ld, out.nGlyphs)
-	out.vhea, out.vmtx, _ = loadVmtx(ld, out.nGlyphs)
+	out.hhea, out.hmtx, err = loadMetrics(ld, ot.MustNewTag("hhea"), ot.MustNewTag("hmtx"), out.nGlyphs)
+	if err != nil {
+		return nil, err
+	}
+	out.vhea, out.vmtx, err = loadMetrics(ld, ot.MustNewTag("vhea"), ot.MustNewTag("vmtx"), out.nGlyphs)
+	if err != nil {
+		return nil, err
+	}
 
 	if axisCount := len(out.fvar); axisCount != 0 {
 		raw, _ = ld.RawTable(ot.MustNewTag("MVAR"))
@@ -353,7 +369,7 @@ func NewFont(ld *ot.Loader) (*Font, error) {
 	out.GDEF, _ = loadGDEF(ld, len(out.fvar), gsubRaw, gposRaw)
 
 	raw, _ = ld.RawTable(ot.MustNewTag("morx"))
-	morx, _, _ := tables.ParseMorx(raw, out.nGlyphs)
+	morx, _, _ := tables.ParseMorxLazy(raw, out.nGlyphs)
 	out.Morx = newMorx(morx)
 
 	raw, _ = ld.RawTable(ot.MustNewTag("kerx"))
@@ -521,12 +537,12 @@ func loadCff(ld *ot.Loader, numGlyphs int) (*cff.CFF, error) {
 	if err != nil {
 		return nil, err
 	}
-	cff, err := cff.Parse(raw)
+	cff, err := cff.ParseLazy(raw)
 	if err != nil {
 		return nil, err
 	}
 
-	if N := len(cff.Charstrings); N != numGlyphs {
+	if N := cff.NumGlyphs(); N != numGlyphs {
 		return nil, fmt.Errorf("invalid number of glyphs in CFF table (%d != %d)", N, numGlyphs)
 	}
 	return cff, nil
@@ -538,12 +554,12 @@ func loadCff2(ld *ot.Loader, numGlyphs, axisCount int) (*cff.CFF2, error) {
 	if err != nil {
 		return nil, err
 	}
-	cff2, err := cff.ParseCFF2(raw)
+	cff2, err := cff.ParseCFF2Lazy(raw)
 	if err != nil {
 		return nil, err
 	}
 
-	if N := len(cff2.Charstrings); N != numGlyphs {
+	if N := cff2.NumGlyphs(); N != numGlyphs {
 		return nil, fmt.Errorf("invalid number of glyphs in CFF table (%d != %d)", N, numGlyphs)
 	}
 
@@ -551,47 +567,6 @@ func loadCff2(ld *ot.Loader, numGlyphs, axisCount int) (*cff.CFF2, error) {
 		return nil, fmt.Errorf("invalid number of axis in CFF table (%d != %d)", got, axisCount)
 	}
 	return cff2, nil
-}
-
-func loadHVtmx(hheaRaw, htmxRaw []byte, numGlyphs int) (*tables.Hhea, tables.Hmtx, error) {
-	hhea, _, err := tables.ParseHhea(hheaRaw)
-	if err != nil {
-		return nil, tables.Hmtx{}, err
-	}
-
-	hmtx, _, err := tables.ParseHmtx(htmxRaw, int(hhea.NumOfLongMetrics), numGlyphs-int(hhea.NumOfLongMetrics))
-	if err != nil {
-		return nil, tables.Hmtx{}, err
-	}
-	return &hhea, hmtx, nil
-}
-
-func loadHmtx(ld *ot.Loader, numGlyphs int) (*tables.Hhea, tables.Hmtx, error) {
-	rawHead, err := ld.RawTable(ot.MustNewTag("hhea"))
-	if err != nil {
-		return nil, tables.Hmtx{}, err
-	}
-
-	rawMetrics, err := ld.RawTable(ot.MustNewTag("hmtx"))
-	if err != nil {
-		return nil, tables.Hmtx{}, err
-	}
-
-	return loadHVtmx(rawHead, rawMetrics, numGlyphs)
-}
-
-func loadVmtx(ld *ot.Loader, numGlyphs int) (*tables.Hhea, tables.Hmtx, error) {
-	rawHead, err := ld.RawTable(ot.MustNewTag("vhea"))
-	if err != nil {
-		return nil, tables.Hmtx{}, err
-	}
-
-	rawMetrics, err := ld.RawTable(ot.MustNewTag("vmtx"))
-	if err != nil {
-		return nil, tables.Hmtx{}, err
-	}
-
-	return loadHVtmx(rawHead, rawMetrics, numGlyphs)
 }
 
 func loadGDEF(ld *ot.Loader, axisCount int, gsub, gpos []byte) (tables.GDEF, error) {

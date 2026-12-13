@@ -17,6 +17,7 @@ type CFF2 struct {
 	// It has a length of numGlyphs and is indexed by glyph ID.
 	// See `LoadGlyph` for a way to intepret the glyph data.
 	Charstrings [][]byte
+	charstrings indexView
 
 	globalSubrs [][]byte
 
@@ -36,6 +37,18 @@ type privateFonts struct {
 //
 // See also https://learn.microsoft.com/en-us/typography/opentype/spec/cff2
 func ParseCFF2(src []byte) (*CFF2, error) {
+	f, err := ParseCFF2Lazy(src)
+	if err != nil {
+		return nil, err
+	}
+	f.Charstrings = f.charstrings.entries()
+	f.charstrings = indexView{}
+	return f, nil
+}
+
+// ParseCFF2Lazy parses a CFF2 table and retains its charstring INDEX in encoded form.
+// Use LoadGlyph to access the individual glyphs. The input must remain immutable.
+func ParseCFF2Lazy(src []byte) (*CFF2, error) {
 	if L := len(src); L < 5 {
 		return nil, fmt.Errorf("reading header: EOF: expected length: 5, got %d", L)
 	}
@@ -66,7 +79,7 @@ func ParseCFF2(src []byte) (*CFF2, error) {
 	}
 
 	// parse charstrings
-	out.Charstrings, err = parseIndex2(src, int(tp.charStrings))
+	out.charstrings, err = parseIndex2View(src, int(tp.charStrings))
 	if err != nil {
 		return nil, err
 	}
@@ -122,7 +135,7 @@ func ParseCFF2(src []byte) (*CFF2, error) {
 		if L := len(src); tp.fdSelect < 0 || L < int(tp.fdSelect) {
 			return nil, fmt.Errorf("reading fdSelect: EOF: expected length: %d, got %d", tp.fdSelect, L)
 		}
-		out.fdSelect, _, err = parseFdSelect(src[tp.fdSelect:], len(out.Charstrings))
+		out.fdSelect, _, err = parseFdSelect(src[tp.fdSelect:], out.NumGlyphs())
 		if err != nil {
 			return nil, err
 		}
@@ -156,23 +169,31 @@ func ParseCFF2(src []byte) (*CFF2, error) {
 }
 
 func parseIndex2(src []byte, offset int) ([][]byte, error) {
+	index, err := parseIndex2View(src, offset)
+	if err != nil {
+		return nil, err
+	}
+	return index.entries(), nil
+}
+
+func parseIndex2View(src []byte, offset int) (indexView, error) {
 	if offset < 0 || offset > len(src) {
-		return nil, fmt.Errorf("reading INDEX: invalid offset %d", offset)
+		return indexView{}, fmt.Errorf("reading INDEX: invalid offset %d", offset)
 	}
 	src = src[offset:]
 	if len(src) < 4 {
-		return nil, errors.New("reading INDEX: missing count")
+		return indexView{}, errors.New("reading INDEX: missing count")
 	}
 	// An empty INDEX has only the four-byte count and no offSize.
 	if binary.BigEndian.Uint32(src) == 0 {
-		return nil, nil
+		return indexView{}, nil
 	}
 	if len(src) < 5 {
-		return nil, errors.New("reading INDEX: missing offSize")
+		return indexView{}, errors.New("reading INDEX: missing offSize")
 	}
 	var is indexStart
 	is.mustParse(src)
-	out, _, err := parseIndexContent(src[5:], is)
+	out, _, err := parseIndexView(src[5:], is)
 	return out, err
 }
 

@@ -3,6 +3,7 @@
 package font
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"sort"
@@ -15,7 +16,7 @@ import (
 
 var (
 	_ Cmap = cmap0(nil)
-	_ Cmap = cmap4(nil)
+	_ Cmap = cmap4{}
 	_ Cmap = (*cmap6or10)(nil)
 	_ Cmap = cmap12(nil)
 	_ Cmap = cmap13(nil)
@@ -245,21 +246,22 @@ func (s cmap0) Lookup(r rune) (GID, bool) {
 
 // ---------------------------------- Format 4 ----------------------------------
 
-// if indexes is nil, delta is used
 type cmapEntry16 struct {
-	// we prefere not to keep a link to a buffer (via an offset)
-	// and eagerly resolve it
-	indexes    []tables.GlyphID // length end - start + 1
-	end, start uint16
-	delta      uint16 // arithmetic modulo 0xFFFF
+	end, start   uint16
+	delta        uint16 // arithmetic modulo 65536
+	indexPlusOne uint16 // zero means there is no glyph array for the segment
 }
 
-type cmap4 []cmapEntry16
+type cmap4 struct {
+	segments []cmapEntry16
+	glyphs   []byte // owned prefix of the shared glyph ID array, in big-endian order
+}
 
 func newCmap4(cm tables.CmapSubtable4) (cmap4, error) {
 	segCount := len(cm.EndCode)
-	out := make(cmap4, segCount)
-	for i := range out {
+	out := cmap4{segments: make([]cmapEntry16, segCount)}
+	maxIndex := 0
+	for i := range out.segments {
 		entry := cmapEntry16{
 			end:   cm.EndCode[i],
 			start: cm.StartCode[i],
@@ -267,62 +269,55 @@ func newCmap4(cm tables.CmapSubtable4) (cmap4, error) {
 		}
 		idRangeOffset := int(cm.IdRangeOffsets[i])
 
-		// some fonts use 0xFFFF for idRangeOffset for the last segment
+		// Some fonts use 0xFFFF for idRangeOffset for the last segment.
 		if idRangeOffset != 0 && idRangeOffset != 0xFFFF {
-			// we resolve the indexes
-			entry.indexes = make([]tables.GlyphID, entry.end-entry.start+1)
-			indexStart := idRangeOffset/2 + i - segCount
-			if indexStart < 0 || len(cm.GlyphIDArray) < 2*(indexStart+len(entry.indexes)) {
-				return nil, errors.New("invalid cmap subtable format 4 glyphs array length")
+			first := idRangeOffset/2 + i - segCount
+			last := first + int(entry.end) - int(entry.start)
+			if first < 0 || last < first || last >= len(cm.GlyphIDArray)/2 {
+				return cmap4{}, errors.New("invalid cmap subtable format 4 glyphs array length")
 			}
-			for j := range entry.indexes {
-				index := indexStart + j
-				entry.indexes[j] = tables.GlyphID(binary.BigEndian.Uint16(cm.GlyphIDArray[2*index:]))
-			}
+			entry.indexPlusOne = uint16(first + 1)
+			maxIndex = max(maxIndex, last+1)
 		}
-		out[i] = entry
+		out.segments[i] = entry
 	}
+	// Segments may point at overlapping ranges. Store each indexed glyph once.
+	out.glyphs = bytes.Clone(cm.GlyphIDArray[:2*maxIndex])
 	return out, nil
+}
+
+func (s cmap4) glyph(entry cmapEntry16, c uint16) GID {
+	if entry.indexPlusOne == 0 {
+		return GID(c + entry.delta)
+	}
+	index := int(entry.indexPlusOne) - 1 + int(c-entry.start)
+	glyph := binary.BigEndian.Uint16(s.glyphs[2*index:])
+	if glyph == 0 {
+		return 0
+	}
+	return GID(glyph + entry.delta)
 }
 
 type cmap4Iter struct {
 	data cmap4
-	pos1 int // into data
-	pos2 int // either into data[pos1].indexes or an offset between start and end
+	pos1 int    // into the segments
+	pos2 uint16 // offset from the start of the current segment
 }
 
 func (it *cmap4Iter) Next() bool {
-	return it.pos1 < len(it.data)
+	return it.pos1 < len(it.data.segments)
 }
 
-func (it *cmap4Iter) Char() (r rune, gy GID) {
-	entry := it.data[it.pos1]
-	if entry.indexes == nil {
-		r = rune(it.pos2 + int(entry.start))
-		gy = GID(uint16(it.pos2) + entry.start + entry.delta)
-		if uint16(it.pos2) == entry.end-entry.start {
-			// we have read the last glyph in this part
-			it.pos2 = 0
-			it.pos1++
-		} else {
-			it.pos2++
-		}
-	} else { // pos2 is the array index
-		r = rune(it.pos2) + rune(entry.start)
-		gy = GID(entry.indexes[it.pos2])
-		if gy != 0 {
-			gy = GID(uint16(gy) + entry.delta)
-		}
-		if it.pos2 == len(entry.indexes)-1 {
-			// we have read the last glyph in this part
-			it.pos2 = 0
-			it.pos1++
-		} else {
-			it.pos2++
-		}
+func (it *cmap4Iter) Char() (rune, GID) {
+	entry := it.data.segments[it.pos1]
+	c := entry.start + it.pos2
+	if c == entry.end {
+		it.pos2 = 0
+		it.pos1++
+	} else {
+		it.pos2++
 	}
-
-	return r, gy
+	return rune(c), it.data.glyph(entry, c)
 }
 
 func (s cmap4) Iter() CmapIter { return &cmap4Iter{data: s} }
@@ -331,25 +326,17 @@ func (s cmap4) Lookup(r rune) (GID, bool) {
 	if uint32(r) > 0xffff {
 		return 0, false
 	}
-	// binary search
 	c := uint16(r)
-	for i, j := 0, len(s); i < j; {
+	for i, j := 0, len(s.segments); i < j; {
 		h := i + (j-i)/2
-		entry := s[h]
+		entry := s.segments[h]
 		if c < entry.start {
 			j = h
 		} else if entry.end < c {
 			i = h + 1
-		} else if entry.indexes == nil {
-			glyph := GID(c + entry.delta)
-			return glyph, glyph != 0
 		} else {
-			glyph := entry.indexes[c-entry.start]
-			if glyph == 0 {
-				return 0, false
-			}
-			gid := GID(uint16(glyph) + entry.delta)
-			return gid, gid != 0
+			glyph := s.glyph(entry, c)
+			return glyph, glyph != 0
 		}
 	}
 	return 0, false
@@ -900,7 +887,7 @@ type CmapRuneRanger interface {
 }
 
 var (
-	_ CmapRuneRanger = cmap4(nil)
+	_ CmapRuneRanger = cmap4{}
 	_ CmapRuneRanger = (*cmap6or10)(nil)
 	_ CmapRuneRanger = cmap12(nil)
 	_ CmapRuneRanger = cmap13(nil)
@@ -935,10 +922,16 @@ func appendGlyphRanges(dst [][2]rune, first rune, glyphs []tables.GlyphID, delta
 
 func (cm cmap4) RuneRanges(dst [][2]rune) [][2]rune {
 	dst = dst[:0]
-	for _, e := range cm {
+	for _, e := range cm.segments {
 		start, end := rune(e.start), rune(e.end)
-		if e.indexes != nil {
-			dst = appendGlyphRanges(dst, start, e.indexes, e.delta)
+		if e.indexPlusOne != 0 {
+			for r := start; r <= end; r++ {
+				if cm.glyph(e, uint16(r)) == 0 {
+					dst = appendRuneRange(dst, start, r-1)
+					start = r + 1
+				}
+			}
+			dst = appendRuneRange(dst, start, end)
 			continue
 		}
 		// The arithmetic mapping has at most one missing glyph, including wraparound.
