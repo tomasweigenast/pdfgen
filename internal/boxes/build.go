@@ -545,7 +545,7 @@ func makeReplacedBox(el *html.Element, box Box, img images.Image) Box {
 // §11.1.1).
 func setViewportOverflow(root Box) Box {
 	chosen := root
-	if strings.EqualFold(root.Base().ElementTag, "html") && root.Base().Style.Overflow() == "visible" {
+	if strings.EqualFold(root.Base().ElementTag, "html") && !isClipped(root.Base().Style) {
 		for _, child := range ChildrenOf(root) {
 			if strings.EqualFold(child.Base().ElementTag, "body") {
 				chosen = child
@@ -553,7 +553,23 @@ func setViewportOverflow(root Box) Box {
 			}
 		}
 	}
-	root.Base().ViewportOverflow = string(chosen.Base().Style.Overflow())
-	chosen.Base().Style.Set(props.PropOverflow, props.Keyword("visible"))
+	style := chosen.Base().Style
+	root.Base().ViewportOverflow = string(style.OverflowX()) + " " + string(style.OverflowY())
+	style.SetOverflow("visible", "visible")
 	return root
+}
+
+// isClipped reports whether the overflow of a style is not visible on both
+// axes.
+func isClipped(s *computed.Style) bool {
+	x, y := s.OverflowClips()
+	return x || y
+}
+
+// ViewportOverflowAxes returns the overflow of the horizontal and the vertical
+// axis that propagated to the viewport. They are empty for a box that is not
+// the root.
+func (b *BoxFields) ViewportOverflowAxes() (x, y string) {
+	x, y, _ = strings.Cut(b.ViewportOverflow, " ")
+	return x, y
 }

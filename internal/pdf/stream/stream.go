@@ -85,6 +85,15 @@ type Stream struct {
 	// budget counts the drawn nodes of vector images of a stream without
 	// resources.
 	budget *drawBudget
+
+	// depth is the number of groups and patterns the stream is nested in.
+	depth int
+	// ref is the object of a group or pattern once it is embedded.
+	ref writer.Ref
+
+	// pageSpace maps the space where PageRectangle is given to the default
+	// space of the page, once SetPageSpace was called; nil before.
+	pageSpace *matrix.Matrix
 }
 
 // New returns an empty stream that registers its resources in res.
@@ -349,10 +358,55 @@ func (s *Stream) AddGroup(x, y, width, height float64) *Stream {
 	)
 	group := s.cloneWith(res, extra)
 	group.toPage = s.PageMatrix()
+	group.depth = s.depth + 1
+	group.pageSpace = s.pageSpace
 	group.id = "x" + strconv.Itoa(s.res.xObject.len())
 	s.res.xObject.set(group.id, group)
 	return group
 }
+
+// SetPageSpace records the current user space as the one where
+// PageRectangle is given, for PageBounds and for the groups and patterns
+// created afterwards.
+func (s *Stream) SetPageSpace() {
+	m := s.PageMatrix()
+	s.pageSpace = &m
+}
+
+// PageBounds returns the box, in the current user space, that holds the page
+// rectangle: the bounds of a group that can hold anything visible on the
+// page. It is PageRectangle before SetPageSpace is called, or when the
+// current space cannot be inverted.
+func (s *Stream) PageBounds() (x, y, width, height float64) {
+	r := s.PageRectangle
+	if s.pageSpace == nil {
+		return r[0], r[1], r[2], r[3]
+	}
+	inverse, ok := s.PageMatrix().Invert()
+	if !ok {
+		return r[0], r[1], r[2], r[3]
+	}
+	m := s.pageSpace.Mul(inverse)
+	minX, minY := math.Inf(1), math.Inf(1)
+	maxX, maxY := math.Inf(-1), math.Inf(-1)
+	for _, corner := range [4][2]float64{{r[0], r[1]}, {r[0] + r[2], r[1]}, {r[0], r[1] + r[3]}, {r[0] + r[2], r[1] + r[3]}} {
+		px, py := m.TransformPoint(corner[0], corner[1])
+		minX, maxX = math.Min(minX, px), math.Max(maxX, px)
+		minY, maxY = math.Min(minY, py), math.Max(maxY, py)
+	}
+	if !(maxX-minX <= math.MaxFloat64 && maxY-minY <= math.MaxFloat64) {
+		return r[0], r[1], r[2], r[3]
+	}
+	return minX, minY, maxX - minX, maxY - minY
+}
+
+// Ref returns the object that a group or pattern was written as by
+// [Resources.Embed], or the zero reference before.
+func (s *Stream) Ref() writer.Ref { return s.ref }
+
+// Depth returns the number of groups and patterns s is nested in: 0 for a
+// page.
+func (s *Stream) Depth() int { return s.depth }
 
 // SetBBox changes the bounding box of a form XObject or pattern, for groups
 // whose extent is only known once they are drawn.
@@ -381,6 +435,8 @@ func (s *Stream) AddPattern(x, y, width, height, repeatWidth, repeatHeight float
 	// The matrix of a pattern maps it to the default space of the stream
 	// that paints with it (ISO 32000-1 §8.7.2).
 	pattern.toPage = m.Mul(s.toPage)
+	pattern.depth = s.depth + 1
+	pattern.pageSpace = s.pageSpace
 	pattern.id = "p" + strconv.Itoa(s.res.pattern.len())
 	s.res.pattern.set(pattern.id, pattern)
 	return pattern

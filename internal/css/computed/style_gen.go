@@ -502,6 +502,12 @@ func (s *Style) TextTransform() props.Keyword { return get[props.Keyword](s, pro
 // WhiteSpace returns the value of the white-space property.
 func (s *Style) WhiteSpace() props.Keyword { return get[props.Keyword](s, props.PropWhiteSpace) }
 
+// TextWrapMode returns the value of the text-wrap-mode property.
+func (s *Style) TextWrapMode() props.Keyword { return get[props.Keyword](s, props.PropTextWrapMode) }
+
+// TextWrapStyle returns the value of the text-wrap-style property.
+func (s *Style) TextWrapStyle() props.Keyword { return get[props.Keyword](s, props.PropTextWrapStyle) }
+
 // WordBreak returns the value of the word-break property.
 func (s *Style) WordBreak() props.Keyword { return get[props.Keyword](s, props.PropWordBreak) }
 
@@ -828,8 +834,11 @@ func (s *Style) Continue() props.Keyword { return get[props.Keyword](s, props.Pr
 // MaxLines returns the value of the max-lines property.
 func (s *Style) MaxLines() props.IntOrKeyword { return get[props.IntOrKeyword](s, props.PropMaxLines) }
 
-// Overflow returns the value of the overflow property.
-func (s *Style) Overflow() props.Keyword { return get[props.Keyword](s, props.PropOverflow) }
+// OverflowX returns the value of the overflow-x property.
+func (s *Style) OverflowX() props.Keyword { return get[props.Keyword](s, props.PropOverflowX) }
+
+// OverflowY returns the value of the overflow-y property.
+func (s *Style) OverflowY() props.Keyword { return get[props.Keyword](s, props.PropOverflowY) }
 
 // OverflowWrap returns the value of the overflow-wrap property.
 func (s *Style) OverflowWrap() props.Keyword { return get[props.Keyword](s, props.PropOverflowWrap) }
@@ -861,8 +870,61 @@ func (s *Style) ListStyleType() props.ListStyleType {
 	return get[props.ListStyleType](s, props.PropListStyleType)
 }
 
+// TextEmphasisStyle returns the value of the text-emphasis-style property.
+func (s *Style) TextEmphasisStyle() props.TextEmphasisStyle {
+	return get[props.TextEmphasisStyle](s, props.PropTextEmphasisStyle)
+}
+
+// TextEmphasisColor returns the value of the text-emphasis-color property.
+func (s *Style) TextEmphasisColor() props.Color {
+	return get[props.Color](s, props.PropTextEmphasisColor)
+}
+
+// TextEmphasisPosition returns the value of the text-emphasis-position property.
+func (s *Style) TextEmphasisPosition() props.Keywords {
+	return get[props.Keywords](s, props.PropTextEmphasisPosition)
+}
+
 // Anchor returns the value of the anchor property.
 func (s *Style) Anchor() props.String { return get[props.String](s, props.PropAnchor) }
 
 // Lang returns the value of the lang property.
 func (s *Style) Lang() props.String { return get[props.String](s, props.PropLang) }
+
+// TextShadow returns the value of the text-shadow property.
+func (s *Style) TextShadow() props.TextShadows {
+	return get[props.TextShadows](s, props.PropTextShadow)
+}
+
+// Filter returns the value of the filter property.
+func (s *Style) Filter() props.Filters { return get[props.Filters](s, props.PropFilter) }
+
+// MaskImage returns the value of the mask-image property.
+func (s *Style) MaskImage() props.Images { return get[props.Images](s, props.PropMaskImage) }
+
+// MaskMode returns the value of the mask-mode property.
+func (s *Style) MaskMode() props.Keywords { return get[props.Keywords](s, props.PropMaskMode) }
+
+// MaskRepeat returns the value of the mask-repeat property.
+func (s *Style) MaskRepeat() props.Repeats { return get[props.Repeats](s, props.PropMaskRepeat) }
+
+// MaskPosition returns the value of the mask-position property.
+func (s *Style) MaskPosition() props.Positions {
+	return get[props.Positions](s, props.PropMaskPosition)
+}
+
+// MaskClip returns the value of the mask-clip property.
+func (s *Style) MaskClip() props.Keywords { return get[props.Keywords](s, props.PropMaskClip) }
+
+// MaskOrigin returns the value of the mask-origin property.
+func (s *Style) MaskOrigin() props.Keywords { return get[props.Keywords](s, props.PropMaskOrigin) }
+
+// MaskSize returns the value of the mask-size property.
+func (s *Style) MaskSize() props.BackgroundSizes {
+	return get[props.BackgroundSizes](s, props.PropMaskSize)
+}
+
+// MaskComposite returns the value of the mask-composite property.
+func (s *Style) MaskComposite() props.Keywords {
+	return get[props.Keywords](s, props.PropMaskComposite)
+}

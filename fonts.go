@@ -10,8 +10,10 @@ import "github.com/tomasweigenast/pdfgen/internal/text/fonts"
 // A FontConfiguration can be shared by renderings running at the same time
 // in different goroutines, and by the writing of the documents rendered with
 // it: they take turns to use it, as its fonts keep what they find and
-// measure. Renderings that should run in parallel need configurations of
-// their own.
+// measure. To keep the memory of a batch low, share one configuration. For
+// throughput, use a bounded pool of configurations of your own, so that
+// renderings run in parallel, and budget the memory of each worker for its
+// pages and resources as well as its fonts.
 //
 // A configuration keeps the @font-face fonts of the documents rendered with
 // it, and what it finds and measures for them. Before a rendering, once that

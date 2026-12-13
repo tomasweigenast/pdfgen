@@ -367,7 +367,7 @@ func inlineLineWidths(
 }
 
 func wrapsIntrinsicText(box boxes.Box) bool {
-	switch box.Base().Style.WhiteSpace() {
+	switch box.Base().Style.WrapWhiteSpace() {
 	case "normal", "pre-wrap", "pre-line":
 		return true
 	}
@@ -378,7 +378,7 @@ func replacedContentWidth(box boxes.Replaced, outer, minimum bool) float64 {
 	r := box.ReplacedBase()
 	width := r.Style.Width()
 	var contribution float64
-	if width.IsAuto() {
+	if width.IsAutoSize() {
 		maxWidth := r.Style.MaxWidth()
 		unknownMaxWidth := !maxWidth.IsKeyword() && maxWidth.Calc == nil && maxWidth.Dimension.Unit == "%"
 		if !minimum || !unknownMaxWidth {

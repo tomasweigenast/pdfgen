@@ -63,7 +63,7 @@ func splitInlineLevel(ctx *Context, box, containing boxes.Box, o inlineOptions) 
 		applyDeclared(base.Style, o.FirstLineStyle, true)
 		boxes.ProcessTextTransform(box)
 	}
-	resolvePercentages(box, containingBlockOf(containing))
+	resolveSizes(ctx, box, containingBlockOf(containing))
 
 	switch b := box.(type) {
 	case *boxes.TextBox:
@@ -227,7 +227,7 @@ func inlineBlockBoxLayout(
 // inline-block, which do not depend on where it is placed or on the layout
 // of its content.
 func inlineBlockSize(ctx *Context, box boxes.Box, containing boxes.Box) {
-	resolvePercentages(box, containingBlockOf(containing))
+	resolveSizes(ctx, box, containingBlockOf(containing))
 
 	// CSS 2.1 §10.3.9 and §10.6.6: auto margins of inline blocks are zero.
 	b := box.Base()
@@ -259,7 +259,7 @@ func inlineBlockBaseline(box boxes.Box) float64 {
 				}
 			}
 		}
-	} else if b.Style.Overflow() == "visible" {
+	} else if !b.Style.IsScrollContainer() {
 		if baseline := findInFlowBaseline(box, true); baseline != nil && *baseline != 0 {
 			return *baseline
 		}
@@ -641,7 +641,7 @@ func (s *inlineSplit) canBreakBefore(child boxes.Box, last, first boundary) bool
 		// is not separated from the leader by a break opportunity of its own.
 		last = boundary{Kind: characterBoundary, Rune: '\u00a0'}
 	default:
-		if ws := s.box.Base().Style.WhiteSpace(); ws == "pre" || ws == "nowrap" {
+		if ws := s.box.Base().Style.WrapWhiteSpace(); ws == "pre" || ws == "nowrap" {
 			return false
 		}
 	}

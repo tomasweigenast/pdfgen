@@ -36,9 +36,13 @@ func iterLineBoxes(ctx *Context, box, containing boxes.Box, opts blockOptions, p
 			linebox.TextIndent = 0
 		}
 		firstLetter, firstLine := opts.FirstLetterStyle, opts.FirstLineStyle
+		var widthCap float64
+		if firstLetter == nil {
+			widthCap = balancedWidth(ctx, linebox, containing, positionY, opts.BottomSpace, skip, firstLine)
+		}
 		for {
 			result := getNextLinebox(ctx, linebox, containing, positionY, opts.BottomSpace, skip,
-				opts.Positioned, firstLetter, firstLine)
+				opts.Positioned, firstLetter, firstLine, widthCap)
 			firstLine = nil
 			if result.Line == nil {
 				return
@@ -88,7 +92,8 @@ func replaceExcludedShapes(ctx *Context, shapes []boxes.Box) {
 // A float in the line, or one that the line makes room for, reduces the
 // width available to it, which can move it down or make it taller than
 // planned and so reach other floats: the line is laid out again until it
-// settles (CSS 2.1 §9.5).
+// settles (CSS 2.1 §9.5). A widthCap above 0 limits the width that the
+// content may take, not the one that the line is aligned in.
 func getNextLinebox(
 	ctx *Context,
 	linebox *boxes.LineBox,
@@ -97,6 +102,7 @@ func getNextLinebox(
 	skip ResumeAt,
 	positioned *positionedBoxes,
 	firstLetterStyle, firstLineStyle *computed.Style,
+	widthCap float64,
 ) lineResult {
 	if positioned == nil {
 		positioned = &positionedBoxes{}
@@ -125,6 +131,9 @@ func getNextLinebox(
 		lb.Width, lb.Height = units.F(0), units.F(0)
 	}
 	positionX, positionY, availableWidth := avoidCollisions(ctx, linebox, containing, false)
+	if widthCap > 0 && widthCap < availableWidth {
+		availableWidth = widthCap
+	}
 
 	candidateHeight := lb.Height.V
 	shapes := slices.Clone(excludedShapes(ctx))
@@ -202,6 +211,9 @@ func getNextLinebox(
 		newShapes := excludedShapes(ctx)
 		replaceExcludedShapes(ctx, slices.Clone(shapes))
 		positionX, positionY, availableWidth = avoidCollisions(ctx, line, containing, false)
+		if widthCap > 0 && widthCap < availableWidth {
+			availableWidth = widthCap
+		}
 
 		if hasDeclarations(firstLineStyle) {
 			wrapper := line.CopyWithChildren(line.Children).(*boxes.LineBox)

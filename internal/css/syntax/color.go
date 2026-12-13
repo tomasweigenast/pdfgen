@@ -609,7 +609,9 @@ func scaledAll(args []Node) []float64 {
 
 // ParseColor parses a color as defined by CSS Color Level 5 as supported
 // here: everything of Level 4, plus device-cmyk(), color() with custom
-// "--name" profiles and light-dark(). colorSchemes selects the branch of
+// "--name" profiles, light-dark() and color-mix() in the srgb, srgb-linear,
+// oklab and oklch spaces. A color-mix() that uses currentcolor is not
+// accepted: see ParseColorCurrent. colorSchemes selects the branch of
 // light-dark(): the first recognized scheme wins and "light" is the default;
 // nil or the single value "normal" also give "light".
 func ParseColor(token Node, colorSchemes ...string) (Color, bool) {
@@ -629,6 +631,11 @@ func ParseColor(token Node, colorSchemes ...string) (Color, bool) {
 	fn, ok := token.(*FunctionBlock)
 	if !ok {
 		return Color{}, false
+	}
+	if fn.LowerName == "color-mix" {
+		// currentcolor needs the color of the element: ParseColorCurrent.
+		mixer := colorParser{scheme: scheme}
+		return mixer.parseMix(fn, 1)
 	}
 	tokens := significant(fn.Arguments)
 	name := fn.LowerName

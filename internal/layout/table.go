@@ -621,7 +621,7 @@ func (l *tableLayouter) groupLayout(group *boxes.TableRowGroupBox, positionY, bo
 			cell.ComputedHeight = cell.Height
 			cell.Height = units.Auto
 			originalStyle := cell.Style
-			if !originalStyle.Height().IsAuto() {
+			if !originalStyle.Height().IsAutoSize() {
 				styleCopy := originalStyle.Copy()
 				styleCopy.Set(props.PropHeight, props.Length{Keyword: "auto"})
 				cell.Style = styleCopy

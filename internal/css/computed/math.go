@@ -44,6 +44,9 @@ func mathLengths(v props.Value) ([]props.Length, bool) {
 // inherited or initial value with a warning. The boolean is false when the
 // value has no math function to resolve.
 func (s *Style) resolveMath(id props.PropID, value props.Value) (props.Value, bool) {
+	if l, ok := value.(props.Length); ok && l.Keyword == "fit-content()" && l.Calc != nil {
+		return s.resolveFitContentMath(id, l)
+	}
 	lengths, ok := mathLengths(value)
 	if !ok {
 		return nil, false
@@ -77,6 +80,12 @@ func (s *Style) resolveMath(id props.PropID, value props.Value) (props.Value, bo
 		}
 	}
 
+	return s.invalidMath(id, last)
+}
+
+// invalidMath warns about a math function that cannot be used and returns
+// the inherited or initial value of the property instead.
+func (s *Style) invalidMath(id props.PropID, last *syntax.FunctionBlock) (props.Value, bool) {
 	line, column := last.Pos()
 	logging.Warnf(s.Logger(), "Invalid math function at %d:%d: %s", line, column, last.Serialize())
 	if id.Inherited() && s.parent != nil {
@@ -138,4 +147,21 @@ func formatNumber(v float64) string {
 		return "-inf"
 	}
 	return strconv.FormatFloat(v, 'f', -1, 64)
+}
+
+// resolveFitContentMath resolves the math function in the argument of
+// fit-content() and keeps the keyword, which validating the bare argument
+// again would lose. An argument with percentages is kept for the layout.
+func (s *Style) resolveFitContentMath(id props.PropID, l props.Length) (props.Value, bool) {
+	resolved, err := tk.ResolveMath(l.Calc.Function, s, id.Name(), nil)
+	switch {
+	case errors.Is(err, tk.ErrPercentageInMath):
+		return nil, false
+	case err == nil && resolved != nil:
+		if arg, ok := tk.GetLength(resolved, false, true); ok && !arg.IsKeyword() {
+			arg.Keyword = l.Keyword
+			return arg, true
+		}
+	}
+	return s.invalidMath(id, l.Calc.Function)
 }

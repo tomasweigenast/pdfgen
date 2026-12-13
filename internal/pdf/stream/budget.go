@@ -19,6 +19,8 @@ const MaxDrawnNodes = 1 << 22
 type drawBudget struct {
 	nodes  int
 	warned bool
+	// warnedOnce holds the keys of the warnings given by WarnOnce.
+	warnedOnce map[string]bool
 	// fatal is the first error that stops the document, such as a failed
 	// fetch of a fetcher that asks for them to stop the rendering.
 	fatal error
@@ -72,6 +74,25 @@ func (s *Stream) SetFatal(err error) {
 // Fatal returns the error recorded by SetFatal on the streams of the
 // document, or nil.
 func (r *Resources) Fatal() error { return r.drawBudget().fatal }
+
+// WarnOnce logs a warning the first time the document gives key, and
+// nothing the next times: a feature drawn in a degraded way would otherwise
+// repeat its warning for every box that uses it.
+func (s *Stream) WarnOnce(key, format string, args ...any) {
+	b := s.drawBudget()
+	if b.warnedOnce[key] {
+		return
+	}
+	if b.warnedOnce == nil {
+		b.warnedOnce = make(map[string]bool)
+	}
+	b.warnedOnce[key] = true
+	logging.Warnf(s.opts.Logger, format, args...)
+}
+
+// NoTransparency reports whether the standard of the document forbids
+// transparency, so that effects that need it are left out.
+func (s *Stream) NoTransparency() bool { return s.res != nil && s.res.NoTransparency }
 
 // NodesLeft reports whether the budget of drawn nodes of the document is
 // not exhausted yet, so that a vector image is worth preparing.

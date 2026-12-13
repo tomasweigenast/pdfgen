@@ -229,7 +229,7 @@ func flexLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) Bloc
 	// Step 3: the flex base size and the hypothetical main size of each item.
 	parentBox := box.Copy()
 	parentBase := parentBox.Base()
-	resolvePercentages(parentBox, cb)
+	resolveSizes(ctx, parentBox, cb)
 	parentBase.RemoveDecoration(!isStart, false)
 	blockLevelWidth(parentBase, cb, direction)
 
@@ -314,7 +314,7 @@ func flexLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) Bloc
 		if row {
 			childContaining = containingBlock{Width: units.F(availableMain), Height: parentBase.Height}
 		}
-		resolvePercentages(child, childContaining)
+		resolveSizes(ctx, child, childContaining)
 		if cbase.IsTableWrapper && !tableWrapperWidth(ctx, child, childContaining) {
 			return BlockResult{}
 		}

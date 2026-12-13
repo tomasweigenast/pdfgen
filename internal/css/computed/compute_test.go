@@ -355,6 +355,49 @@ func TestTextDecorationsArePropagated(t *testing.T) {
 	}
 }
 
+func TestTextEmphasisIsInherited(t *testing.T) {
+	s := family(t, "text-emphasis: open triangle red; text-emphasis-position: under left; color: blue", "", "text-emphasis-style: none")
+	wantStyle := props.TextEmphasisStyle{Fill: "open", Shape: "triangle"}
+	for i, style := range []props.TextEmphasisStyle{wantStyle, wantStyle, {}} {
+		if got := s[i].TextEmphasisStyle(); got != style {
+			t.Errorf("style %d: text-emphasis-style = %#v, want %#v", i, got, style)
+		}
+	}
+	for i := range s {
+		if got := s[i].TextEmphasisColor(); got.Coordinates[0] != 1 || got.IsCurrentColor() {
+			t.Errorf("style %d: text-emphasis-color = %v, want red", i, got)
+		}
+		if got := s[i].TextEmphasisPosition(); len(got) != 2 || got[0] != "under" || got[1] != "left" {
+			t.Errorf("style %d: text-emphasis-position = %v, want under left", i, got)
+		}
+	}
+}
+
+func TestTextEmphasisInitialValues(t *testing.T) {
+	s := family(t, "")[0]
+	if got := s.TextEmphasisStyle(); !got.IsNone() {
+		t.Errorf("text-emphasis-style = %#v, want none", got)
+	}
+	if got := s.TextEmphasisColor(); !got.IsCurrentColor() {
+		t.Errorf("text-emphasis-color = %v, want currentcolor", got)
+	}
+	if got := s.TextEmphasisPosition(); len(got) != 2 || got[0] != "over" || got[1] != "right" {
+		t.Errorf("text-emphasis-position = %v, want over right", got)
+	}
+}
+
+// currentcolor computes to itself and resolves to the color of the element
+// after inheritance, so marks take the text color of each element.
+func TestTextEmphasisColorResolvesCurrentColorAfterInheritance(t *testing.T) {
+	s := family(t, "color: blue; text-emphasis: dot", "color: red")
+	if got := s[0].ResolvedColor(props.PropTextEmphasisColor); got.IsCurrentColor() || got.Coordinates[2] != 1 || got.Coordinates[0] != 0 {
+		t.Errorf("root text-emphasis-color = %v, want blue", got)
+	}
+	if got := s[1].ResolvedColor(props.PropTextEmphasisColor); got.IsCurrentColor() || got.Coordinates[0] != 1 || got.Coordinates[2] != 0 {
+		t.Errorf("child text-emphasis-color = %v, want red", got)
+	}
+}
+
 func TestNamedPageIsTakenFromAncestors(t *testing.T) {
 	s := family(t, "page: auto", "page: NARRow", "page: auto")
 	for i, want := range []props.Keyword{"", "NARRow", "NARRow"} {

@@ -19,6 +19,8 @@ var noEllipsis = props.KeywordOrString{Keyword: "none"}
 // of the page and whose unit is the CSS pixel.
 func DrawPage(s *stream.Stream, page *boxes.PageBox) {
 	ctx := FromPage(page)
+	// Groups find the page from the space it is drawn in.
+	s.SetPageSpace()
 
 	drawBackground(s, ctx.Box.Base().Background, false)
 	setMaskBorder(s, page)
@@ -44,8 +46,8 @@ func drawStackingContext(s *stream.Stream, ctx *StackingContext) {
 	style := base.Style
 
 	// The overflow of the root element applies to the viewport.
-	if base.IsForRootElement && ctx.Page.Style.Overflow() != "visible" {
-		clipRoundedBox(s, ctx.Page.RoundedPaddingBox())
+	if base.IsForRootElement {
+		clipOverflow(s, ctx.Page.Style, ctx.Page.RoundedPaddingBox())
 	}
 	if box.IsAbsolutelyPositioned() {
 		clipToClipProperty(s, box)
@@ -59,7 +61,14 @@ func drawStackingContext(s *stream.Stream, ctx *StackingContext) {
 
 	out := s
 	opacity := float64(style.Opacity())
-	if opacity < 1 {
+	filterOpacity, mask := effects(s, ctx)
+	opacity *= filterOpacity
+	effect := filterOpacity < 1 || mask != nil
+	var x, y, width, height float64
+	if effect {
+		x, y, width, height = s.PageBounds()
+		out = s.AddGroup(x, y, width, height)
+	} else if opacity < 1 {
 		r := s.PageRectangle
 		out = s.AddGroup(r[0], r[1], r[2], r[3])
 	}
@@ -82,8 +91,8 @@ func drawStackingContext(s *stream.Stream, ctx *StackingContext) {
 	out.PushState()
 	// The page box is not clipped, its overflow applies to the viewport. The
 	// border and the background are painted outside of the clip.
-	if style.Overflow() != "visible" && box.Kind() != boxes.KindPage {
-		clipRoundedBox(out, box.RoundedPaddingBox())
+	if box.Kind() != boxes.KindPage {
+		clipOverflow(out, style, box.RoundedPaddingBox())
 	}
 
 	for _, c := range ctx.NegativeZ { // Step 3.
@@ -116,10 +125,17 @@ func drawStackingContext(s *stream.Stream, ctx *StackingContext) {
 
 	drawOutline(out, box) // Step 10.
 
-	if opacity < 1 {
+	if out != s {
 		s.PushState()
-		both := true
-		s.SetAlpha(opacity, true, &both)
+		if mask != nil {
+			applyMask(s, mask, base.TransformationMatrix, x, y, width, height)
+			if opacity < 1 {
+				setGroupAlpha(s, opacity)
+			}
+		} else {
+			both := true
+			s.SetAlpha(opacity, true, &both)
+		}
 		s.DrawXObject(out.ID())
 		s.PopState()
 	}
@@ -205,9 +221,14 @@ func drawInlineLevel(s *stream.Stream, box boxes.Box, offsetX float64,
 				childOffset += child.Base().PositionX - base.PositionX
 			}
 			if text, ok := child.(*boxes.TextBox); ok {
-				s.Marked(text, "Span", func() {
-					drawText(s, text, childOffset, textOverflow, ellipsis)
+				emphasis := drawText(s, text, childOffset, textOverflow, ellipsis, func(fn func()) {
+					s.Marked(text, "Span", fn)
 				})
+				if emphasis != nil {
+					// The marks are artifacts, which cannot be inside the
+					// marked content of the text.
+					emphasis()
+				}
 			} else {
 				drawInlineLevel(s, child, childOffset, textOverflow, ellipsis)
 			}
@@ -216,7 +237,9 @@ func drawInlineLevel(s *stream.Stream, box boxes.Box, offsetX float64,
 		s.Marked(box, "Figure", func() { drawReplaced(s, box.(boxes.Replaced)) })
 	case boxes.KindText:
 		// List markers are text boxes outside of a line.
-		drawText(s, box.(*boxes.TextBox), offsetX, textOverflow, noEllipsis)
+		if emphasis := drawText(s, box.(*boxes.TextBox), offsetX, textOverflow, noEllipsis, nil); emphasis != nil {
+			emphasis()
+		}
 	}
 }
 

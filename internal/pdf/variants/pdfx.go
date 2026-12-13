@@ -31,6 +31,9 @@ func registerPDFX() {
 				PDFVersion:   v.pdfVersion,
 				Identifier:   true,
 				OutputIntent: "device-cmyk",
+				// PDF/X-1a:2003 and PDF/X-3:2003 (ISO 15930-4 and 15930-6)
+				// forbid transparency.
+				NoTransparency: v.part < 4,
 			},
 		})
 	}

@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Filter and mask conformance test</title>
+<meta name="author" content="pdfgen">
+<meta name="description" content="Opacity filters and single-layer masks">
+<style>
+  .faded { filter: opacity(0.5) }
+  .alpha { mask-image: linear-gradient(to right, black, transparent) }
+  .luminance { mask: radial-gradient(white, black) center / 50% 100% repeat-x luminance }
+  .both { filter: opacity(75%); mask-image: linear-gradient(black 50%, transparent) }
+</style>
+</head>
+<body>
+<h1 class="faded">Faded heading</h1>
+<p class="alpha">A paragraph that fades out with an alpha mask.</p>
+<p class="luminance">A paragraph masked by the luminance of a repeated gradient.</p>
+<p class="both">A paragraph with both a filter and a mask, left out where transparency is forbidden.</p>
+</body>
+</html>

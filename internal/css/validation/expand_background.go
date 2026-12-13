@@ -214,7 +214,7 @@ func parseBackgroundLayer(tokens []syntax.Node, finalLayer bool, baseURL string)
 }
 
 func expandBackground(tokens []syntax.Node, name, baseURL string) ([]pair, error) {
-	if keyword := tk.GetSingleKeyword(tokens); keyword == "initial" || keyword == "inherit" {
+	if keyword := tk.GetSingleKeyword(tokens); keyword == "initial" || keyword == "inherit" || keyword == "unset" {
 		pairs := make([]pair, len(backgroundLonghands))
 		for i, n := range backgroundLonghands {
 			pairs[i] = pair{n, props.Keyword(keyword)}

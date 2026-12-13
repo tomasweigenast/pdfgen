@@ -139,6 +139,8 @@ const (
 	PropTextIndent
 	PropTextTransform
 	PropWhiteSpace
+	PropTextWrapMode
+	PropTextWrapStyle
 	PropWordBreak
 	PropWordSpacing
 	PropTransformOrigin
@@ -221,7 +223,8 @@ const (
 	PropBlockEllipsis
 	PropContinue
 	PropMaxLines
-	PropOverflow
+	PropOverflowX
+	PropOverflowY
 	PropOverflowWrap
 	PropTextOverflow
 	PropCounterIncrement
@@ -230,8 +233,21 @@ const (
 	PropListStyleImage
 	PropListStylePosition
 	PropListStyleType
+	PropTextEmphasisStyle
+	PropTextEmphasisColor
+	PropTextEmphasisPosition
 	PropAnchor
 	PropLang
+	PropTextShadow
+	PropFilter
+	PropMaskImage
+	PropMaskMode
+	PropMaskRepeat
+	PropMaskPosition
+	PropMaskClip
+	PropMaskOrigin
+	PropMaskSize
+	PropMaskComposite
 )
 
 // ID returns the identifier of the property with the given name. Names are
@@ -393,6 +409,8 @@ var propNames = [...]string{
 	"text-indent",
 	"text-transform",
 	"white-space",
+	"text-wrap-mode",
+	"text-wrap-style",
 	"word-break",
 	"word-spacing",
 	"transform-origin",
@@ -475,7 +493,8 @@ var propNames = [...]string{
 	"block-ellipsis",
 	"continue",
 	"max-lines",
-	"overflow",
+	"overflow-x",
+	"overflow-y",
 	"overflow-wrap",
 	"text-overflow",
 	"counter-increment",
@@ -484,8 +503,21 @@ var propNames = [...]string{
 	"list-style-image",
 	"list-style-position",
 	"list-style-type",
+	"text-emphasis-style",
+	"text-emphasis-color",
+	"text-emphasis-position",
 	"anchor",
 	"lang",
+	"text-shadow",
+	"filter",
+	"mask-image",
+	"mask-mode",
+	"mask-repeat",
+	"mask-position",
+	"mask-clip",
+	"mask-origin",
+	"mask-size",
+	"mask-composite",
 }
 
 var idByName = map[string]PropID{
@@ -617,6 +649,8 @@ var idByName = map[string]PropID{
 	"text-indent":                PropTextIndent,
 	"text-transform":             PropTextTransform,
 	"white-space":                PropWhiteSpace,
+	"text-wrap-mode":             PropTextWrapMode,
+	"text-wrap-style":            PropTextWrapStyle,
 	"word-break":                 PropWordBreak,
 	"word-spacing":               PropWordSpacing,
 	"transform-origin":           PropTransformOrigin,
@@ -699,7 +733,8 @@ var idByName = map[string]PropID{
 	"block-ellipsis":             PropBlockEllipsis,
 	"continue":                   PropContinue,
 	"max-lines":                  PropMaxLines,
-	"overflow":                   PropOverflow,
+	"overflow-x":                 PropOverflowX,
+	"overflow-y":                 PropOverflowY,
 	"overflow-wrap":              PropOverflowWrap,
 	"text-overflow":              PropTextOverflow,
 	"counter-increment":          PropCounterIncrement,
@@ -708,15 +743,28 @@ var idByName = map[string]PropID{
 	"list-style-image":           PropListStyleImage,
 	"list-style-position":        PropListStylePosition,
 	"list-style-type":            PropListStyleType,
+	"text-emphasis-style":        PropTextEmphasisStyle,
+	"text-emphasis-color":        PropTextEmphasisColor,
+	"text-emphasis-position":     PropTextEmphasisPosition,
 	"anchor":                     PropAnchor,
 	"lang":                       PropLang,
+	"text-shadow":                PropTextShadow,
+	"filter":                     PropFilter,
+	"mask-image":                 PropMaskImage,
+	"mask-mode":                  PropMaskMode,
+	"mask-repeat":                PropMaskRepeat,
+	"mask-position":              PropMaskPosition,
+	"mask-clip":                  PropMaskClip,
+	"mask-origin":                PropMaskOrigin,
+	"mask-size":                  PropMaskSize,
+	"mask-composite":             PropMaskComposite,
 }
 
-var inheritedBits = bitset{0x8100020004b2, 0xffe0068183fffc02, 0x3, 0x1708c000}
+var inheritedBits = bitset{0x8100020004b2, 0xffe0068183fffc02, 0xf, 0xdf8430000}
 
-var initialNotComputedBits = bitset{0x10488000000040, 0xf000000000080, 0x3c00000080, 0x100}
+var initialNotComputedBits = bitset{0x10488000000040, 0xf000000000080, 0xf000000200, 0x300400}
 
-var tableWrapperBits = bitset{0x5587b05, 0x18000004, 0x3c0000c, 0xe40000}
+var tableWrapperBits = bitset{0x5587b05, 0x18000004, 0xf000030, 0x1ff007300000}
 
 var initialValues = [...]Value{
 	PropBottom:                  Length{Keyword: Keyword("auto")},
@@ -847,6 +895,8 @@ var initialValues = [...]Value{
 	PropTextIndent:              Length{Dimension: Dimension{Unit: "px"}},
 	PropTextTransform:           Keyword("none"),
 	PropWhiteSpace:              Keyword("normal"),
+	PropTextWrapMode:            Keyword("wrap"),
+	PropTextWrapStyle:           Keyword("auto"),
 	PropWordBreak:               Keyword("normal"),
 	PropWordSpacing:             Pixels(0),
 	PropTransformOrigin:         LengthPair{X: Length{Dimension: Dimension{Value: 50, Unit: "%"}}, Y: Length{Dimension: Dimension{Value: 50, Unit: "%"}}},
@@ -929,7 +979,8 @@ var initialValues = [...]Value{
 	PropBlockEllipsis:           KeywordOrString{Keyword: Keyword("none")},
 	PropContinue:                Keyword("auto"),
 	PropMaxLines:                IntOrKeyword{Keyword: Keyword("none")},
-	PropOverflow:                Keyword("visible"),
+	PropOverflowX:               Keyword("visible"),
+	PropOverflowY:               Keyword("visible"),
 	PropOverflowWrap:            Keyword("normal"),
 	PropTextOverflow:            Keyword("clip"),
 	PropCounterIncrement:        Counters{Auto: true},
@@ -938,6 +989,19 @@ var initialValues = [...]Value{
 	PropListStyleImage:          Image{Type: Keyword("none")},
 	PropListStylePosition:       Keyword("outside"),
 	PropListStyleType:           ListStyleType{Name: "disc"},
+	PropTextEmphasisStyle:       TextEmphasisStyle{},
+	PropTextEmphasisColor:       Color{Color: syntax.Color{Space: "currentcolor", Alpha: 1}},
+	PropTextEmphasisPosition:    Keywords{"over", "right"},
 	PropAnchor:                  String(""),
 	PropLang:                    String(""),
+	PropTextShadow:              TextShadows{},
+	PropFilter:                  Filters{},
+	PropMaskImage:               Images{{Type: Keyword("none")}},
+	PropMaskMode:                Keywords{"match-source"},
+	PropMaskRepeat:              Repeats{{X: Keyword("repeat"), Y: Keyword("repeat")}},
+	PropMaskPosition:            Positions{{OriginX: Keyword("left"), X: Length{Dimension: Dimension{Unit: "%"}}, OriginY: Keyword("top"), Y: Length{Dimension: Dimension{Unit: "%"}}}},
+	PropMaskClip:                Keywords{"border-box"},
+	PropMaskOrigin:              Keywords{"border-box"},
+	PropMaskSize:                BackgroundSizes{{Width: Length{Keyword: Keyword("auto")}, Height: Length{Keyword: Keyword("auto")}}},
+	PropMaskComposite:           Keywords{"add"},
 }

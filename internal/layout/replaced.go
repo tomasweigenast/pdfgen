@@ -203,7 +203,7 @@ func inlineReplacedBoxLayout(box *boxes.ReplacedFields, cb containingBlock, dire
 }
 
 func inlineReplacedBoxWidthHeight(box *boxes.ReplacedFields, cb containingBlock, direction props.Keyword) {
-	if box.Style.Width().IsAuto() && box.Style.Height().IsAuto() {
+	if box.Style.Width().IsAutoSize() && box.Style.Height().IsAutoSize() {
 		replacedBoxWidthWithoutMinMax(box, cb, direction)
 		replacedBoxHeightWithoutMinMax(box)
 		minMaxAutoReplaced(box)

@@ -267,6 +267,7 @@ func absoluteBoxLayout(ctx *Context, box, containing boxes.Box, fixed *[]*boxes.
 	cb := containingBlock{Width: units.F(cbWidth), Height: units.F(cbHeight)}
 	resolvePercentages(box, cb)
 	resolvePositionPercentages(box, cb)
+	resolveIntrinsicSizes(ctx, box, cb, box.Base().Left.Or(0)+box.Base().Right.Or(0))
 
 	if replaced, ok := box.(*boxes.BlockReplacedBox); ok {
 		return absoluteReplaced(replaced, cbX, cbY, cbWidth, cbHeight), nil

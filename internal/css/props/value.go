@@ -50,7 +50,9 @@ type Calc struct {
 // Length is a length, a percentage, a plain number, a pending math function,
 // or one of the keywords a property accepts in their place (auto, normal,
 // content, ...). Exactly one of the three fields is meaningful: Keyword when
-// it is not empty, then Calc when it is not nil, then Dimension.
+// it is not empty, then Calc when it is not nil, then Dimension. The
+// exception is the keyword "fit-content()" of the sizing properties, which
+// keeps its argument in Calc or Dimension.
 type Length struct {
 	Keyword   Keyword
 	Dimension Dimension
@@ -71,6 +73,28 @@ func (l Length) IsKeyword() bool { return l.Keyword != "" }
 
 // IsAuto reports whether l is the auto keyword.
 func (l Length) IsAuto() bool { return l.Keyword == "auto" }
+
+// IsIntrinsicSize reports whether l is min-content, max-content, fit-content
+// or fit-content(<length-percentage>), the keywords of the sizing properties
+// (CSS Sizing 3 §3.2, §5).
+func (l Length) IsIntrinsicSize() bool {
+	switch l.Keyword {
+	case "min-content", "max-content", "fit-content", "fit-content()":
+		return true
+	}
+	return false
+}
+
+// IsAutoSize reports whether l is auto or an intrinsic size keyword, which
+// the block axis treats as auto (CSS Sizing 3 §5.1).
+func (l Length) IsAutoSize() bool { return l.IsAuto() || l.IsIntrinsicSize() }
+
+// FitContentArgument returns the argument of fit-content(<length-percentage>)
+// as a length, without the keyword.
+func (l Length) FitContentArgument() Length {
+	l.Keyword = ""
+	return l
+}
 
 // IsInfinite reports whether l is the parsed value of max-width: none.
 func (l Length) IsInfinite() bool {
@@ -352,6 +376,21 @@ type KeywordOrString struct {
 	String  string
 }
 
+// TextEmphasisStyle is the value of text-emphasis-style (CSS Text Decoration 3
+// §3.1). The zero value is none. A string mark has Shape "string" and its text
+// in String, which holds a single grapheme cluster once validated.
+type TextEmphasisStyle struct {
+	// Fill is "filled" or "open"; empty for none and strings.
+	Fill Keyword
+	// Shape is "dot", "circle", "double-circle", "triangle", "sesame" or
+	// "string"; empty for none.
+	Shape  Keyword
+	String string
+}
+
+// IsNone reports whether the style draws no marks.
+func (t TextEmphasisStyle) IsNone() bool { return t.Shape == "" }
+
 // TrackSize is a grid track size: a single breadth (a length, a fraction
 // with the fr unit, or auto, min-content, max-content), minmax() or
 // fit-content().
@@ -433,51 +472,52 @@ type Pending struct {
 	Reported bool
 }
 
-func (Keyword) isValue()          {}
-func (String) isValue()           {}
-func (Strings) isValue()          {}
-func (Keywords) isValue()         {}
-func (Number) isValue()           {}
-func (Integer) isValue()          {}
-func (Pixels) isValue()           {}
-func (Dimension) isValue()        {}
-func (Length) isValue()           {}
-func (Color) isValue()            {}
-func (Display) isValue()          {}
-func (IntOrKeyword) isValue()     {}
-func (Image) isValue()            {}
-func (Images) isValue()           {}
-func (Position) isValue()         {}
-func (Positions) isValue()        {}
-func (Repeat) isValue()           {}
-func (Repeats) isValue()          {}
-func (BackgroundSize) isValue()   {}
-func (BackgroundSizes) isValue()  {}
-func (LengthPair) isValue()       {}
-func (PixelPair) isValue()        {}
-func (LengthQuad) isValue()       {}
-func (Clip) isValue()             {}
-func (BoxShadow) isValue()        {}
-func (BoxShadows) isValue()       {}
-func (ImageSlice) isValue()       {}
-func (KeywordPair) isValue()      {}
-func (IntTriple) isValue()        {}
-func (ListStyleType) isValue()    {}
-func (ContentItem) isValue()      {}
-func (Content) isValue()          {}
-func (ContentList) isValue()      {}
-func (StringSet) isValue()        {}
-func (Quotes) isValue()           {}
-func (Counters) isValue()         {}
-func (FontSettings) isValue()     {}
-func (ImageOrientation) isValue() {}
-func (Transform) isValue()        {}
-func (Positioning) isValue()      {}
-func (KeywordOrString) isValue()  {}
-func (TrackSize) isValue()        {}
-func (TrackList) isValue()        {}
-func (GridTemplate) isValue()     {}
-func (GridAreas) isValue()        {}
-func (GridLine) isValue()         {}
-func (Tokens) isValue()           {}
-func (*Pending) isValue()         {}
+func (Keyword) isValue()           {}
+func (TextEmphasisStyle) isValue() {}
+func (String) isValue()            {}
+func (Strings) isValue()           {}
+func (Keywords) isValue()          {}
+func (Number) isValue()            {}
+func (Integer) isValue()           {}
+func (Pixels) isValue()            {}
+func (Dimension) isValue()         {}
+func (Length) isValue()            {}
+func (Color) isValue()             {}
+func (Display) isValue()           {}
+func (IntOrKeyword) isValue()      {}
+func (Image) isValue()             {}
+func (Images) isValue()            {}
+func (Position) isValue()          {}
+func (Positions) isValue()         {}
+func (Repeat) isValue()            {}
+func (Repeats) isValue()           {}
+func (BackgroundSize) isValue()    {}
+func (BackgroundSizes) isValue()   {}
+func (LengthPair) isValue()        {}
+func (PixelPair) isValue()         {}
+func (LengthQuad) isValue()        {}
+func (Clip) isValue()              {}
+func (BoxShadow) isValue()         {}
+func (BoxShadows) isValue()        {}
+func (ImageSlice) isValue()        {}
+func (KeywordPair) isValue()       {}
+func (IntTriple) isValue()         {}
+func (ListStyleType) isValue()     {}
+func (ContentItem) isValue()       {}
+func (Content) isValue()           {}
+func (ContentList) isValue()       {}
+func (StringSet) isValue()         {}
+func (Quotes) isValue()            {}
+func (Counters) isValue()          {}
+func (FontSettings) isValue()      {}
+func (ImageOrientation) isValue()  {}
+func (Transform) isValue()         {}
+func (Positioning) isValue()       {}
+func (KeywordOrString) isValue()   {}
+func (TrackSize) isValue()         {}
+func (TrackList) isValue()         {}
+func (GridTemplate) isValue()      {}
+func (GridAreas) isValue()         {}
+func (GridLine) isValue()          {}
+func (Tokens) isValue()            {}
+func (*Pending) isValue()          {}

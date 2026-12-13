@@ -43,6 +43,8 @@ func registerPDFA() {
 				// ISO 19005-1 §6.2.4, 19005-2 §6.2.8 and 19005-4 §6.2.7.1
 				// forbid Interpolate true on images.
 				NoInterpolation: true,
+				// ISO 19005-1 §6.4 forbids transparency.
+				NoTransparency: v.part == 1,
 			},
 		})
 	}

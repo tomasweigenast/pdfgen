@@ -206,6 +206,8 @@ var Table = []PropInfo{
 	{Name: "text-indent", Initial: Px(0), Inherited: true},
 	{Name: "text-transform", Initial: Keyword("none"), Inherited: true},
 	{Name: "white-space", Initial: Keyword("normal"), Inherited: true},
+	{Name: "text-wrap-mode", Initial: Keyword("wrap"), Inherited: true},
+	{Name: "text-wrap-style", Initial: Keyword("auto"), Inherited: true},
 	{Name: "word-break", Initial: Keyword("normal"), Inherited: true},
 	{Name: "word-spacing", Initial: Pixels(0), Inherited: true},
 	{Name: "transform-origin", Initial: LengthPair{Length{Dimension: Dimension{Value: 50, Unit: "%"}}, Length{Dimension: Dimension{Value: 50, Unit: "%"}}}, TableWrapper: true},
@@ -288,7 +290,9 @@ var Table = []PropInfo{
 	{Name: "block-ellipsis", Initial: KeywordOrString{Keyword: "none"}, Inherited: true},
 	{Name: "continue", Initial: Keyword("auto")},
 	{Name: "max-lines", Initial: IntOrKeyword{Keyword: "none"}},
-	{Name: "overflow", Initial: Keyword("visible"), TableWrapper: true},
+	// The computed value of an axis depends on the other axis.
+	{Name: "overflow-x", Initial: Keyword("visible"), InitialNotComputed: true, TableWrapper: true},
+	{Name: "overflow-y", Initial: Keyword("visible"), InitialNotComputed: true, TableWrapper: true},
 	{Name: "overflow-wrap", Initial: Keyword("normal"), Inherited: true},
 	{Name: "text-overflow", Initial: Keyword("clip")},
 	{Name: "counter-increment", Initial: Counters{Auto: true}, TableWrapper: true},
@@ -297,6 +301,23 @@ var Table = []PropInfo{
 	{Name: "list-style-image", Initial: Image{Type: "none"}, Inherited: true},
 	{Name: "list-style-position", Initial: Keyword("outside"), Inherited: true},
 	{Name: "list-style-type", Initial: ListStyleType{Name: "disc"}, Inherited: true},
+	{Name: "text-emphasis-style", Initial: TextEmphasisStyle{}, Inherited: true},
+	{Name: "text-emphasis-color", Initial: currentColor, Inherited: true},
+	{Name: "text-emphasis-position", Initial: Keywords{"over", "right"}, Inherited: true},
 	{Name: "anchor", Initial: String("")},
 	{Name: "lang", Initial: String(""), Inherited: true},
+
+	// CSS Text Decoration 3 §4.
+	{Name: "text-shadow", Initial: TextShadows{}, Inherited: true},
+
+	// Filter Effects 1 §5 and CSS Masking 1 §6.
+	{Name: "filter", Initial: Filters{}, TableWrapper: true},
+	{Name: "mask-image", Initial: Images{{Type: "none"}}, TableWrapper: true},
+	{Name: "mask-mode", Initial: Keywords{"match-source"}, TableWrapper: true},
+	{Name: "mask-repeat", Initial: Repeats{{"repeat", "repeat"}}, TableWrapper: true},
+	{Name: "mask-position", Initial: Positions{{OriginX: "left", X: Length{Dimension: Dimension{Value: 0, Unit: "%"}}, OriginY: "top", Y: Length{Dimension: Dimension{Value: 0, Unit: "%"}}}}, TableWrapper: true},
+	{Name: "mask-clip", Initial: Keywords{"border-box"}, TableWrapper: true},
+	{Name: "mask-origin", Initial: Keywords{"border-box"}, TableWrapper: true},
+	{Name: "mask-size", Initial: BackgroundSizes{{Width: LengthKeyword("auto"), Height: LengthKeyword("auto")}}, TableWrapper: true},
+	{Name: "mask-composite", Initial: Keywords{"add"}, TableWrapper: true},
 }

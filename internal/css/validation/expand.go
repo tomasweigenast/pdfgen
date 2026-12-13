@@ -64,7 +64,7 @@ func fullName(shorthand, expanded string) string {
 func generic(expanded []string, fn partsFunc) expander {
 	return func(tokens []syntax.Node, name, baseURL string) ([]pair, error) {
 		var pairs []pair
-		if keyword := tk.GetSingleKeyword(tokens); keyword == "inherit" || keyword == "initial" {
+		if keyword := tk.GetSingleKeyword(tokens); keyword == "inherit" || keyword == "initial" || keyword == "unset" {
 			for _, n := range expanded {
 				pairs = append(pairs, pair{fullName(name, n), props.Keyword(keyword)})
 			}

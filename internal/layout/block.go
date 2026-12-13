@@ -379,7 +379,7 @@ func (o blockOptions) withDefaults() blockOptions {
 func blockLevelLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) BlockResult {
 	opts = opts.withDefaults()
 	if !isTable(box) {
-		resolvePercentages(box, containingBlockOf(containing))
+		resolveSizes(ctx, box, containingBlockOf(containing))
 		b := box.Base()
 		if b.MarginTop.Auto {
 			b.MarginTop = units.F(0)
@@ -475,7 +475,7 @@ func blockReplacedBoxLayout(ctx *Context, box *boxes.BlockReplacedBox, containin
 	direction := containing.Base().Style.Direction()
 
 	style := fragment.Style
-	if style.Width().IsAuto() && style.Height().IsAuto() {
+	if style.Width().IsAutoSize() && style.Height().IsAutoSize() {
 		marginLeft, marginRight := replaced.MarginLeft, replaced.MarginRight
 		blockReplacedWidthWithoutMinMax(replaced, cb, direction)
 		replacedBoxHeightWithoutMinMax(replaced)
@@ -1181,7 +1181,7 @@ func (f *containerFlow) inFlowLayout(index int, child boxes.Box, newChildren *[]
 	result := inFlowResult{}
 
 	if !b.IsTableWrapper {
-		resolvePercentages(child, containingBlockOf(box))
+		resolveSizes(f.ctx, child, containingBlockOf(box))
 		if findLastInFlowChild(*newChildren) == nil && box.TopMarginCollapses() {
 			// The top margin of the first child collapses with the margins
 			// adjoining the box, which moves the children already laid out.

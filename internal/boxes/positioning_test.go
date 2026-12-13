@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/tomasweigenast/pdfgen/internal/boxes"
+	"github.com/tomasweigenast/pdfgen/internal/testutil/boxtest"
 	"github.com/tomasweigenast/pdfgen/internal/testutil/csstest"
 	"github.com/tomasweigenast/pdfgen/internal/units"
 )
@@ -264,5 +265,78 @@ func TestPageBleed(t *testing.T) {
 	}
 	if got, want := page.BleedArea(), (boxes.Rect{Width: 100, Height: 200}); got != want {
 		t.Errorf("bleed area = %+v, want %+v", got, want)
+	}
+}
+
+func TestOverflowAxesFragmentationAndContexts(t *testing.T) {
+	s := newStyled(t, `<style>
+.x{overflow-x:hidden} .xh{overflow-x:hidden;height:10px} .clip{overflow:clip} .clip-h{overflow:clip;height:10px}
+.cv{overflow:clip visible} .ys{overflow-y:scroll}
+</style><div class=x></div><div class=xh></div><div class=clip></div><div class=clip-h></div><div class=cv></div><div class=ys></div>`)
+	tests := []struct {
+		class      string
+		monolithic bool
+		context    bool
+	}{
+		// hidden next to visible computes to auto on the other axis.
+		{"x", true, true},
+		{"xh", true, true},
+		// clip is not a scroll container: it neither establishes a context nor
+		// prevents fragmentation.
+		{"clip", false, false},
+		{"clip-h", false, false},
+		{"cv", false, false},
+		{"ys", true, true},
+	}
+	divs := csstest.Elements(s.doc, "div")
+	for i, tt := range tests {
+		b := boxes.NewBlockBox("div", s.sf.Get(divs[i], ""), divs[i], nil)
+		if got := b.IsMonolithic(); got != tt.monolithic {
+			t.Errorf(".%s: monolithic = %v, want %v", tt.class, got, tt.monolithic)
+		}
+		if got := b.EstablishesFormattingContext(); got != tt.context {
+			t.Errorf(".%s: establishes a context = %v, want %v", tt.class, got, tt.context)
+		}
+	}
+}
+
+func findBox(b boxes.Box, match func(boxes.Box) bool) boxes.Box {
+	if match(b) {
+		return b
+	}
+	for _, c := range boxes.ChildrenOf(b) {
+		if found := findBox(c, match); found != nil {
+			return found
+		}
+	}
+	return nil
+}
+
+func TestOverflowOfATableMovesToItsWrapper(t *testing.T) {
+	root := boxtest.ParseAll(t, `<style>table{overflow:clip hidden}</style><table><tr><td>x</td></tr></table>`)
+	wrapper := findBox(root, func(b boxes.Box) bool { return b.Base().IsTableWrapper })
+	table := findBox(root, func(b boxes.Box) bool { _, ok := b.(boxes.TableLike); return ok })
+	if wrapper == nil || table == nil {
+		t.Fatalf("wrapper %v, table %v", wrapper, table)
+	}
+	if x, y := wrapper.Base().Style.OverflowX(), wrapper.Base().Style.OverflowY(); x != "hidden" || y != "hidden" {
+		t.Errorf("wrapper overflow = %q %q, want hidden hidden", x, y)
+	}
+	if x, y := table.Base().Style.OverflowX(), table.Base().Style.OverflowY(); x != "visible" || y != "visible" {
+		t.Errorf("table overflow = %q %q, want visible visible", x, y)
+	}
+}
+
+func TestViewportOverflowKeepsBothAxes(t *testing.T) {
+	root := boxtest.ParseAll(t, `<style>body{overflow:clip visible}</style><p>x</p>`)
+	if x, y := root.Base().ViewportOverflowAxes(); x != "clip" || y != "visible" {
+		t.Errorf("viewport overflow = %q %q, want clip visible", x, y)
+	}
+	body := findBox(root, func(b boxes.Box) bool { return b.Base().ElementTag == "body" })
+	if body == nil {
+		t.Fatal("no body box")
+	}
+	if x, y := body.Base().Style.OverflowX(), body.Base().Style.OverflowY(); x != "visible" || y != "visible" {
+		t.Errorf("body overflow = %q %q, the viewport takes it", x, y)
 	}
 }

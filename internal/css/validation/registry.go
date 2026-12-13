@@ -78,6 +78,10 @@ func validateNonShorthand(tokens []syntax.Node, name, baseURL string, required b
 		}
 	}
 	if custom {
+		if tk.GetSingleKeyword(tokens) == "unset" {
+			// Custom properties are inherited.
+			return props.Keyword("inherit"), nil
+		}
 		return props.Tokens(tokens), nil
 	}
 	if !known || props.Table[id].Validate == nil {
@@ -90,7 +94,7 @@ func validateNonShorthand(tokens []syntax.Node, name, baseURL string, required b
 	}
 
 	switch keyword := tk.GetSingleKeyword(tokens); keyword {
-	case "initial", "inherit":
+	case "initial", "inherit", "unset":
 		return props.Keyword(keyword), nil
 	}
 	value, err := props.Table[id].Validate(tokens, baseURL)

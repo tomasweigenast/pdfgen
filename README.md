@@ -23,6 +23,52 @@ Inspired by [WeasyPrint](https://github.com/Kozea/WeasyPrint).
 - PDF/A (1b, 2b, 3b, 2u, 3u, 4u, 1a, 2a, 3a, 4e, 4f), PDF/UA (1, 2) and PDF/X (1a, 3, 4, 5g) variants; see [PDF standards](#pdf-standards).
 - Fuzz-tested parsers and explicit resource limits; see [Untrusted documents](#untrusted-documents).
 
+## Supported CSS
+
+Besides CSS 2.1 and the print modules above, pdfgen supports these properties
+and values. Declarations it cannot honor are ignored with a warning.
+
+- **Grid:** `repeat(auto-fill, <fixed track list>)` in `grid-template-columns`
+  and `grid-template-rows`. `auto-fit` behaves like `auto-fill`: empty tracks
+  are not collapsed. An axis keeps at most 10000 tracks.
+- **Overflow:** `overflow-x`, `overflow-y` and the two-value `overflow`,
+  including `clip`. In paged media `auto` and `scroll` clip like `hidden`.
+- **Keywords and colors:** the `unset` keyword on every property, and
+  `color-mix()` in `srgb`, `srgb-linear`, `oklab` and `oklch` (2 to 16 colors,
+  nested at most 8 deep; other color spaces make the declaration invalid).
+- **Intrinsic sizes:** `min-content`, `max-content`, `fit-content` and
+  `fit-content(<length-percentage>)` for `width`, `min-width`, `max-width` and
+  their logical forms. For `height` and its relatives they behave as `auto`.
+  Tables, table cells and replaced elements treat them as `auto`.
+- **Text wrapping:** `text-wrap`, `text-wrap-mode` and `text-wrap-style`.
+  `balance` works on blocks of 2 to 10 lines; `stable` and `pretty` behave as
+  `auto`. `white-space` also sets `text-wrap-mode`.
+- **Text decoration:**
+  - `text-shadow` lists of `<color>? && <length>{2,3}`, drawn under the text
+    and its decorations. Blur radii are drawn sharp, at most 32 shadows per
+    list are drawn, and shadows with transparency are left out in PDF/A-1,
+    PDF/X-1a and PDF/X-3. Shadows of color glyphs are not drawn.
+  - `text-emphasis` and its longhands: dot, circle, double-circle, triangle,
+    sesame or a string character, over or under horizontal text. Marks take no
+    line space, so add `line-height` or padding where they would overlap, and
+    they are not extracted as text.
+- **Effects:** `filter: opacity()` and `mask-image` with one drawn layer
+  (images, SVG, gradients) together with `mask-mode`, `mask-repeat`,
+  `mask-position`, `mask-size`, `mask-origin`, `mask-clip` and the `mask`
+  shorthand. A page holds at most 1024 masks and effects nest at most 64
+  deep. Other filter functions, `url()` references, `mask-composite` and
+  further mask layers are ignored with a warning. Filters and masks are left
+  out in PDF/A-1, PDF/X-1a and PDF/X-3.
+
+```html
+<style>
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, 120px); gap: 8px }
+  .badge { width: fit-content; color: color-mix(in oklab, red 30%, white) }
+  h1 { text-wrap: balance; text-shadow: 1px 1px #0006; text-emphasis: filled dot }
+  .stamp { filter: opacity(.6); mask-image: linear-gradient(black, transparent) }
+</style>
+```
+
 ## Quick start
 
 Building from source requires Go 1.27 or later. Prebuilt binaries do not require Go.
@@ -290,6 +336,22 @@ if err := combined.WriteFile("combined.pdf", pdfgen.Options{}); err != nil {
 }
 ```
 
+### Render many documents at once
+
+Documents can be rendered at the same time, and one `Document` can be written
+by several goroutines. What the renderings share decides how they behave:
+
+- To keep memory low across a batch, share one `FontConfiguration`
+  (`pdfgen.NewFontConfiguration()`, passed as `Options.FontConfig`). The fonts
+  are loaded once, and the renderings and writings that share it take turns
+  using it, so they do not overlap.
+- For throughput, run a bounded pool of workers, each with a
+  `FontConfiguration` of its own. Budget the resident memory of each worker
+  for its pages and resources (images and fonts) as well as the fonts, and
+  size the pool so the total fits your limit. Measure with your own documents.
+
+Nothing in the API changes between the two.
+
 ### Cache images between renderings
 
 By default each rendering loads its own images. A `Cache` shared between
@@ -437,4 +499,6 @@ Pixel tests rasterize with Ghostscript (`gs`) and skip when it is not installed.
 
 ## License
 
-See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+See [LICENSE](LICENSE) and [NOTICE](NOTICE). pdfgen includes a copy of the
+[go-text/typesetting](https://github.com/go-text/typesetting) packages
+(under `internal/gotext`) with their licenses and notices; see NOTICE.

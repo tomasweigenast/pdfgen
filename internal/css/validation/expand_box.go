@@ -154,7 +154,7 @@ func borderSideParts(tokens []syntax.Node, name, baseURL string) ([]part, error)
 	var parts []part
 	for _, token := range tokens {
 		var suffix string
-		if _, ok := syntax.ParseColor(token); ok {
+		if _, ok := parseColor(token); ok {
 			suffix = "-color"
 		} else if ok, err := accepts("border-top-width", baseURL, token); err != nil {
 			return parts, err

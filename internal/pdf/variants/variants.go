@@ -35,6 +35,9 @@ type Properties struct {
 	// NoInterpolation writes images without the Interpolate flag, whatever
 	// image-rendering says.
 	NoInterpolation bool
+	// NoTransparency tells the drawing that the standard forbids
+	// transparency, so effects that need it are left out.
+	NoTransparency bool
 }
 
 // Context is what a variant knows of the document besides the file.

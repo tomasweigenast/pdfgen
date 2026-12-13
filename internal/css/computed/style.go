@@ -259,14 +259,24 @@ func (s *Style) Set(id props.PropID, v props.Value) {
 	s.lineBreak = nil
 }
 
-// Specified returns the specified value of position, float or display, set
+// Specified returns the specified value of position, float, display or an
+// overflow axis, set
 // once the property has been computed, or nil.
 func (s *Style) Specified(id props.PropID) props.Value {
 	if v, ok := s.specified[id]; ok {
 		return v
 	}
 	if s.kind != elementStyle {
+		if id == props.PropOverflowX || id == props.PropOverflowY {
+			return id.Initial()
+		}
 		return s.Get(id)
+	}
+	if id == props.PropOverflowX || id == props.PropOverflowY {
+		// The computed value of an axis depends on the specified value of
+		// the other one, which may not have been computed yet.
+		s.Get(id)
+		return s.specified[id]
 	}
 	return nil
 }
@@ -389,9 +399,7 @@ func (s *Style) compute(id props.PropID) props.Value {
 		}
 	}
 
-	if isKeyword(value, "inherit") && parent == nil {
-		value = props.Keyword("initial")
-	}
+	value = s.resolveUnset(id, value)
 
 	if pending, ok := value.(*props.Pending); ok {
 		tokens, ok := s.substitute(pending.Tokens)
@@ -414,7 +422,7 @@ func (s *Style) compute(id props.PropID) props.Value {
 				}
 			}
 		} else {
-			value = solved
+			value = s.resolveUnset(id, solved)
 		}
 	}
 
@@ -425,7 +433,9 @@ func (s *Style) compute(id props.PropID) props.Value {
 		}
 	} else if isKeyword(value, "inherit") {
 		value = parent.Get(id)
-		s.store(id, value)
+		if id != props.PropOverflowX && id != props.PropOverflowY {
+			s.store(id, value)
+		}
 	}
 
 	switch {
@@ -445,7 +455,8 @@ func (s *Style) compute(id props.PropID) props.Value {
 			value = parent.Get(id)
 		}
 		s.unstore(id)
-	case id == props.PropPosition || id == props.PropFloat || id == props.PropDisplay:
+	case id == props.PropPosition || id == props.PropFloat || id == props.PropDisplay ||
+		id == props.PropOverflowX || id == props.PropOverflowY:
 		if s.specified == nil {
 			s.specified = map[props.PropID]props.Value{}
 		}
@@ -461,6 +472,23 @@ func (s *Style) compute(id props.PropID) props.Value {
 	}
 	value = s.computeValue(id, value)
 	s.store(id, value)
+	return value
+}
+
+// resolveUnset turns the unset keyword into inherit for the inherited
+// properties and into initial for the others (CSS Cascade 4 §7.3.3). Without
+// a parent, inherit is initial.
+func (s *Style) resolveUnset(id props.PropID, value props.Value) props.Value {
+	if isKeyword(value, "unset") {
+		if id.Inherited() {
+			value = props.Keyword("inherit")
+		} else {
+			value = props.Keyword("initial")
+		}
+	}
+	if isKeyword(value, "inherit") && s.parent == nil {
+		value = props.Keyword("initial")
+	}
 	return value
 }
 

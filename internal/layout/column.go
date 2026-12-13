@@ -281,7 +281,7 @@ func columnsLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) B
 		if group.spanning != nil {
 			// A spanning element is laid out like other blocks.
 			block := group.spanning
-			resolvePercentages(block, cb)
+			resolveSizes(ctx, block, cb)
 			block.Base().PositionX = b.ContentBoxX()
 			block.Base().PositionY = currentPositionY
 			result := blockLevelLayout(ctx, block, containing, blockOptions{

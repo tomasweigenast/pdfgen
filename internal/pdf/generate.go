@@ -190,6 +190,7 @@ func paintDocument(file *writer.PDF, doc *Document, scale float64, compress bool
 	res.Fonts = fonts.NewRegistry(opts.FullFonts)
 	res.Fonts.Logger = opts.Logger
 	res.NoInterpolation = variant != nil && variant.NoInterpolation
+	res.NoTransparency = variant != nil && variant.NoTransparency
 	// Form fields can show any glyph of their fonts, which are embedded
 	// whole from their first use, even by the text of an earlier page.
 	for _, page := range doc.Pages {

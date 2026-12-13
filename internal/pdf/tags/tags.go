@@ -94,6 +94,13 @@ func Add(logger *slog.Logger, file *writer.PDF, pages []Page, pdfVersion string)
 			}
 		}
 		nums = append(nums, writer.Int(i), writer.Array(b.mcids))
+		if len(b.pageForms) > 0 {
+			parents := file.Add(writer.Array(b.mcids))
+			for _, ref := range b.pageForms {
+				b.forms = append(b.forms, form{ref, parents})
+			}
+			b.pageForms = nil
+		}
 	}
 	for _, e := range b.elements {
 		e.dict.Set("K", e.kids)
@@ -106,6 +113,15 @@ func Add(logger *slog.Logger, file *writer.PDF, pages []Page, pdfVersion string)
 		if annot, ok := file.Object(a.annotation); ok {
 			if d, ok := annot.(*writer.Dict); ok {
 				d.Set("StructParent", key)
+			}
+		}
+	}
+	for i, f := range b.forms {
+		key := writer.Int(len(pages) + len(b.annotations) + i)
+		nums = append(nums, key, f.parents)
+		if obj, ok := file.Object(f.form); ok {
+			if st, ok := obj.(*writer.Stream); ok && st.Dict != nil {
+				st.Dict.Set("StructParents", key)
 			}
 		}
 	}
@@ -132,6 +148,13 @@ type element struct {
 	kids writer.Array
 }
 
+// form is a group holding marked content, with the parents of the
+// sequences of its page, by marked-content identifier: the identifiers are
+// unique in a page and the groups drawn on it.
+type form struct {
+	form, parents writer.Ref
+}
+
 // annotation is an annotation that needs a key in the parent tree, with the
 // structure element it belongs to.
 type annotation struct {
@@ -152,6 +175,12 @@ type builder struct {
 	page    Page
 	pageRef writer.Ref
 	mcids   []writer.Object
+	// pageForms are the groups of the page that hold marked content, which
+	// need a key in the parent tree; forms are those of all the pages, with
+	// the parents of their sequences.
+	pageForms []writer.Ref
+	formSeen  map[writer.Ref]bool
+	forms     []form
 
 	// cells holds the structure elements of the table cells, to link data
 	// cells to their headers.
@@ -385,7 +414,7 @@ func (b *builder) buildElement(box boxes.Box, parent *element, tag string) []*el
 	if isReplaced(box) {
 		for _, mark := range b.page.Marks.Take(box) {
 			if b.setParent(mark.MCID, e.ref) {
-				e.kids = append(e.kids, writer.Int(mark.MCID))
+				e.kids = append(e.kids, b.contentItem(mark))
 			}
 		}
 	}
@@ -402,7 +431,7 @@ func (b *builder) addText(e *element, text *boxes.TextBox) {
 	for _, mark := range b.page.Marks.Take(text) {
 		if e.tag == "Link" {
 			if b.setParent(mark.MCID, e.ref) {
-				e.kids = append(e.kids, writer.Int(mark.MCID))
+				e.kids = append(e.kids, b.contentItem(mark))
 			}
 			continue
 		}
@@ -410,10 +439,32 @@ func (b *builder) addText(e *element, text *boxes.TextBox) {
 			continue
 		}
 		kid := b.newElement(mark.Tag, e)
-		kid.kids = writer.Array{writer.Int(mark.MCID)}
+		kid.kids = writer.Array{b.contentItem(mark)}
 		b.setParent(mark.MCID, kid.ref)
 		e.kids = append(e.kids, kid.ref)
 	}
+}
+
+// contentItem returns the kid of a structure element that refers to a
+// marked-content sequence: its identifier for the content of the page, a
+// marked-content reference to the form for the content of a group (ISO
+// 32000-1 §14.7.4.3).
+func (b *builder) contentItem(mark stream.Mark) writer.Object {
+	if mark.Form == nil {
+		return writer.Int(mark.MCID)
+	}
+	ref := mark.Form.Ref()
+	if _, ok := b.file.Object(ref); !ok {
+		return writer.Int(mark.MCID)
+	}
+	if !b.formSeen[ref] {
+		if b.formSeen == nil {
+			b.formSeen = map[writer.Ref]bool{}
+		}
+		b.formSeen[ref] = true
+		b.pageForms = append(b.pageForms, ref)
+	}
+	return writer.NewDict("Type", writer.Name("MCR"), "MCID", writer.Int(mark.MCID), "Stm", ref)
 }
 
 // isReplaced reports whether box is a replaced box.

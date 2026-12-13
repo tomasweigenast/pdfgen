@@ -19,7 +19,7 @@ func init() {
 		"border-top-color", "border-right-color", "border-bottom-color", "border-left-color",
 		"border-block-start-color", "border-block-end-color",
 		"border-inline-start-color", "border-inline-end-color",
-		"text-decoration-color")
+		"text-decoration-color", "text-emphasis-color")
 	register(singleToken(plain(validateOtherColor)), flagUnstable, "column-rule-color")
 	register(singleToken(plain(validateOutlineColor)), 0, "outline-color")
 	register(singleToken(plain(validateColor)), 0, "color")
@@ -69,14 +69,23 @@ func lightDark(token syntax.Node) bool {
 }
 
 // parseColor parses a color. The tokens of a color that depends on the color
-// scheme are kept, to be parsed again once the scheme is known.
+// scheme or on currentcolor are kept, to be parsed again once the scheme is known.
 func parseColor(token syntax.Node) (props.Color, bool) {
 	c, ok := syntax.ParseColor(token)
+	deferred := lightDark(token)
 	if !ok {
-		return props.Color{}, false
+		// A color-mix() that uses currentcolor is only valid here: its value
+		// is computed from the color of the element.
+		var used bool
+		black := syntax.NewColor(syntax.SRGB, []float64{0, 0, 0}, 1)
+		c, used, ok = syntax.ParseColorCurrent(token, black)
+		if !ok || !used {
+			return props.Color{}, false
+		}
+		deferred = true
 	}
 	color := props.Color{Color: c}
-	if lightDark(token) {
+	if deferred {
 		color.Token = token
 	}
 	return color, true

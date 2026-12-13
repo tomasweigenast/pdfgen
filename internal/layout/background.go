@@ -70,6 +70,17 @@ func layoutBoxBackgrounds(page *boxes.PageBox, box boxes.Box, getImage images.Ge
 		}
 	}
 
+	if box != page {
+		// Drawing finds the mask by the box that a placeholder stands for.
+		masked := box
+		if p, ok := box.(*boxes.AbsolutePlaceholder); ok {
+			masked = p.Box
+		}
+		if err := layoutMask(page, masked, style, getImage); err != nil {
+			return err
+		}
+	}
+
 	layers := []boxes.BackgroundLayer{}
 	color := style.ResolvedColor(props.PropBackgroundColor)
 	if style.Visibility() == "hidden" {

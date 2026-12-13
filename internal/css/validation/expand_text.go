@@ -7,6 +7,7 @@ import (
 
 func init() {
 	registerExpander(generic([]string{"-line", "-color", "-style", "-thickness"}, textDecorationParts), "text-decoration")
+	registerExpander(generic([]string{"-style", "-color"}, textEmphasisParts), "text-emphasis")
 	registerExpander(generic([]string{"break-after"}, pageBreakParts), "page-break-after")
 	registerExpander(generic([]string{"break-before"}, pageBreakParts), "page-break-before")
 	registerExpander(generic([]string{"break-inside"}, pageBreakInsideParts), "page-break-inside")
@@ -15,8 +16,11 @@ func init() {
 		func(tokens []syntax.Node, _, _ string) ([]part, error) { return expandFontVariant(tokens) }), "font-variant")
 	registerExpander(generic([]string{"-style", "-variant-caps", "-weight", "-stretch", "-size", "line-height", "-family"}, fontParts), "font")
 	registerExpander(generic([]string{"overflow-wrap"}, wordWrapParts), "word-wrap")
+	registerExpander(generic([]string{"overflow-x", "overflow-y"}, overflowParts), "overflow")
 	registerExpander(generic([]string{"max-lines", "continue", "block-ellipsis"}, lineClampParts), "line-clamp")
 	registerExpander(generic([]string{"-all", "-last"}, textAlignParts), "text-align")
+	registerExpander(generic([]string{"-mode", "-style"}, textWrapParts), "text-wrap")
+	registerExpander(generic([]string{"white-space", "text-wrap-mode"}, whiteSpaceParts), "white-space")
 }
 
 func ident(like syntax.Node, name string) syntax.Node {
@@ -43,7 +47,7 @@ func textDecorationParts(tokens []syntax.Node, _, baseURL string) ([]part, error
 			}
 			style = append(style, token)
 		default:
-			if _, ok := syntax.ParseColor(token); ok {
+			if _, ok := parseColor(token); ok {
 				if color != nil {
 					return nil, tk.ErrInvalid
 				}
@@ -333,4 +337,71 @@ func textAlignParts(tokens []syntax.Node, _, _ string) ([]part, error) {
 		last = []syntax.Node{ident(tokens[0], "start")}
 	}
 	return []part{{"-all", all}, {"-last", last}}, nil
+}
+
+// overflowParts splits the overflow shorthand: one value sets both axes and
+// two values set the horizontal then the vertical one (CSS Overflow 3 §3.1).
+func overflowParts(tokens []syntax.Node, _, _ string) ([]part, error) {
+	switch len(tokens) {
+	case 1:
+		return []part{{"overflow-x", tokens}, {"overflow-y", tokens}}, nil
+	case 2:
+		for _, t := range tokens {
+			switch tk.GetKeyword(t) {
+			case "initial", "inherit", "unset":
+				return nil, tk.Invalid("invalid overflow: a global keyword cannot be one of two values")
+			}
+		}
+		return []part{{"overflow-x", tokens[:1]}, {"overflow-y", tokens[1:]}}, nil
+	}
+	return nil, tk.Invalid("overflow takes one or two values")
+}
+
+// textWrapParts splits text-wrap, which is text-wrap-mode and text-wrap-style
+// in either order (CSS Text 4 §6.1).
+func textWrapParts(tokens []syntax.Node, _, _ string) ([]part, error) {
+	var mode, style []syntax.Node
+	for _, token := range tokens {
+		switch tk.GetKeyword(token) {
+		case "wrap", "nowrap":
+			if mode != nil {
+				return nil, tk.ErrInvalid
+			}
+			mode = []syntax.Node{token}
+		case "auto", "balance", "stable", "pretty":
+			if style != nil {
+				return nil, tk.ErrInvalid
+			}
+			style = []syntax.Node{token}
+		default:
+			return nil, tk.ErrInvalid
+		}
+	}
+	if len(tokens) == 0 {
+		return nil, tk.ErrInvalid
+	}
+	var parts []part
+	if mode != nil {
+		parts = append(parts, part{"-mode", mode})
+	}
+	if style != nil {
+		parts = append(parts, part{"-style", style})
+	}
+	return parts, nil
+}
+
+// whiteSpaceParts expands white-space. The property stays a single keyword
+// that holds the white space collapsing and preserving of the shorthand
+// (CSS Text 4 §3); the wrapping it implies is also set in text-wrap-mode, so
+// that a white-space declaration overrides an inherited text-wrap-mode.
+func whiteSpaceParts(tokens []syntax.Node, _, _ string) ([]part, error) {
+	if len(tokens) != 1 {
+		return nil, tk.ErrInvalid
+	}
+	mode := "wrap"
+	switch tk.GetSingleKeyword(tokens) {
+	case "pre", "nowrap":
+		mode = "nowrap"
+	}
+	return []part{{"white-space", tokens}, {"text-wrap-mode", []syntax.Node{ident(tokens[0], mode)}}}, nil
 }
