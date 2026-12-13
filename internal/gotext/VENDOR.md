@@ -49,6 +49,7 @@ repository's NOTICE file reproduces these texts for binary distributions.
 - `0006-round-scaled-and-varied-metrics.patch` · SHA-256 `e0cae8c6aa0b2a5f2c5bf077cee850c47c7a0aa2ea2fb13c5e021c231e66c892`
 - `0007-normalize-variation-coordinates.patch` · SHA-256 `e24f21cea3a812a1898672c5283aea70c83c1d1bdf3929c1802c02920487717a`
 - `0008-retry-index-open-on-windows.patch` · SHA-256 `cc07e8d41e9ca14ba1c708857e13da5722220c5f9a99d5e3de6981eede12159c`
+- `0009-resize-positions-before-glyph-deletion.patch` · SHA-256 `ec1531275017bfc53e65705102d4a528f8a4da98d38426c05135602b652a681b`
 
 ## Files
 
@@ -150,7 +151,7 @@ repository's NOTICE file reproduces these texts for binary distributions.
 | `65b38e12091760f5cdcbdae344b7dc09bab72b0996a2e5d8e099b6805a7afa38` | `font/renderer.go` |
 | `2c757169c25ec15eaa86d467a0a54c7d6aa7ff65dac355a516478d4ad01e644a` | `font/svg.go` |
 | `b50bd95e537e77bbba3f736d1f4dfa05bec8a5ed4b465b2586091de5f1641876` | `font/variations.go` |
-| `209588af2f444d0d3398e1bffc110fd39f9c3620e2ac5c38733fc49a217bfc6a` | `fontscan/copy_digest.go` |
+| `89ee4e9beb10793acd68192f036603e0a49f830de208aa68a5e2f3d746c9f88f` | `fontscan/copy_digest.go` |
 | `0ad28f4691571cd1f7f1f346fa5307ac6498301fe9c0efc2b2db8f7814dfa7ef` | `fontscan/fontconfig.go` |
 | `f5a11a606d07a57e179af50bdbbdf3f65a92a764ed95632b862dba8f49c796d2` | `fontscan/fontmap.go` |
 | `99102ad9d12abc2d53bf4944a4736d4c5867701b0ffe465988e479b760511fa8` | `fontscan/fontmap_cache_android.go` |
@@ -176,7 +177,7 @@ repository's NOTICE file reproduces these texts for binary distributions.
 | `4ee1d8287d8195db6148c63de51fe2cd802af9d24291c2c8119199afcc5bc54d` | `harfbuzz/aat_layout_morx.go` |
 | `0c613b78737c51dd00aa940e0586e4ed46a85cead4c38f7efd4d5fefb0a9fde7` | `harfbuzz/aat_layout_trak.go` |
 | `3d56e8b0a8caa50515c57cae2a817fcef72a9023faf10c793f86ad8d69cd0aea` | `harfbuzz/aat_map.go` |
-| `4c64e888a40ca3ed4a5a2c990548ec3c8a0b8099ea9ed462668480aaa617c798` | `harfbuzz/buffer.go` |
+| `704d8cccbc76669d5dc5705d9821e096542cf9ee9616d2fa8b7a94f895067b9c` | `harfbuzz/buffer.go` |
 | `eb65c9ed784ec8581e805d3e3aadaf1d04923b983019345f1723120f6a32bb3a` | `harfbuzz/caches.go` |
 | `cf691a40b126c7de7e74f060ca4e505a8c85f33ba120b50a1f23396e7cfbb7f8` | `harfbuzz/font.go` |
 | `739f8a7476616bd631b93a426bbaae87a2c6af28679580f2668c66ea238e5a7c` | `harfbuzz/glyph.go` |
