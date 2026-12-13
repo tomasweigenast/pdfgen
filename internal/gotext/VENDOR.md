@@ -50,6 +50,7 @@ repository's NOTICE file reproduces these texts for binary distributions.
 - `0007-normalize-variation-coordinates.patch` · SHA-256 `e24f21cea3a812a1898672c5283aea70c83c1d1bdf3929c1802c02920487717a`
 - `0008-retry-index-open-on-windows.patch` · SHA-256 `cc07e8d41e9ca14ba1c708857e13da5722220c5f9a99d5e3de6981eede12159c`
 - `0009-resize-positions-before-glyph-deletion.patch` · SHA-256 `ec1531275017bfc53e65705102d4a528f8a4da98d38426c05135602b652a681b`
+- `0010-keep-unreplaced-variation-features.patch` · SHA-256 `96289a6f3e10acf8e99822effa853063f1e5d7df6453292944163117daadc609`
 
 ## Files
 
@@ -151,7 +152,7 @@ repository's NOTICE file reproduces these texts for binary distributions.
 | `65b38e12091760f5cdcbdae344b7dc09bab72b0996a2e5d8e099b6805a7afa38` | `font/renderer.go` |
 | `2c757169c25ec15eaa86d467a0a54c7d6aa7ff65dac355a516478d4ad01e644a` | `font/svg.go` |
 | `b50bd95e537e77bbba3f736d1f4dfa05bec8a5ed4b465b2586091de5f1641876` | `font/variations.go` |
-| `89ee4e9beb10793acd68192f036603e0a49f830de208aa68a5e2f3d746c9f88f` | `fontscan/copy_digest.go` |
+| `eafe0eca890a6cb8bfc6c350844b8c0f2afa27275c31c7f39db59bb02bdeb7af` | `fontscan/copy_digest.go` |
 | `0ad28f4691571cd1f7f1f346fa5307ac6498301fe9c0efc2b2db8f7814dfa7ef` | `fontscan/fontconfig.go` |
 | `f5a11a606d07a57e179af50bdbbdf3f65a92a764ed95632b862dba8f49c796d2` | `fontscan/fontmap.go` |
 | `99102ad9d12abc2d53bf4944a4736d4c5867701b0ffe465988e479b760511fa8` | `fontscan/fontmap_cache_android.go` |
@@ -186,7 +187,7 @@ repository's NOTICE file reproduces these texts for binary distributions.
 | `526c1711cf204a475b0f2094b6eaf90ce429c0c99d823a41bd24640dd80dc4f1` | `harfbuzz/ot_kern.go` |
 | `f936110dcad123893af826f5c9f382022a7eb9d611a4aa2e0038a0223c521672` | `harfbuzz/ot_language.go` |
 | `517c349346bca07ead777ce1a44a03a9751b7505f855b4686734505df960b164` | `harfbuzz/ot_language_table.go` |
-| `ff40abb6e94c4f737a21896a13646e8a2a78d74ebd0a7deb7a7bd20974eaee4d` | `harfbuzz/ot_layout.go` |
+| `5a085ab31ec6e1a60600c765286f7b2f5b7f07ced3802404301331735a6b71c2` | `harfbuzz/ot_layout.go` |
 | `218fd1e77ec831e2f6650b23530956fd390f80c793b33097ca6f7c8f03d517ff` | `harfbuzz/ot_layout_gpos.go` |
 | `e44a9c943d4849cd2e57d6e31e3ac82afeabfb13cd4739cd5098522b1f86ba3f` | `harfbuzz/ot_layout_gsub.go` |
 | `d646d664fcffd66c2ef963e3ef9969a1cf0413c77f0210ad1a3a598311b6be78` | `harfbuzz/ot_layout_gsubgpos.go` |
