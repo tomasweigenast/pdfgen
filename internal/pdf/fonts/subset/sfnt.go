@@ -119,24 +119,15 @@ func parseTables(tables map[string][]byte, version uint32) (*Font, error) {
 		}
 	}
 	// A single face parses faster and without the collection directory.
-	standalone := writeSFNT(version, tables)
-	sf, err := parseSFNT(standalone)
+	// Tables the subset does not embed are dropped or replaced when the
+	// parser rejects them, so that only broken outlines or metrics make
+	// the whole font embedded.
+	sf, err := parseSanitized(version, tables)
 	if err != nil {
-		// The cmap is not needed to subset by glyph index, and some
-		// collections ship cmap formats the parser rejects. CFF outlines
-		// do not depend on it: an empty one stands in for it.
-		delete(tables, "cmap")
 		if _, cff := tables["CFF "]; cff {
-			tables["cmap"] = emptyCmap
+			return nil, fmt.Errorf("%w: %v", ErrUnsupported, err)
 		}
-		var err2 error
-		sf, err2 = parseSFNT(writeSFNT(version, tables))
-		if err2 != nil {
-			if _, cff := tables["CFF "]; cff {
-				return nil, fmt.Errorf("%w: %v", ErrUnsupported, err2)
-			}
-			return nil, fmt.Errorf("parsing font: %w", err)
-		}
+		return nil, fmt.Errorf("parsing font: %w", err)
 	}
 	if !sf.IsCFF && !sf.IsTrueType {
 		return nil, fmt.Errorf("%w: no outlines", ErrUnsupported)

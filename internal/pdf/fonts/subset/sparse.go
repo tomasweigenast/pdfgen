@@ -73,7 +73,7 @@ func OpenSparse(data []byte, index int) *SparseFont {
 	var metadataSize int
 	for _, tag := range []string{
 		"head", "hhea", "hmtx", "maxp", "cmap", "name", "post", "OS/2",
-		"kern", "vhea", "vmtx", "cvt ", "fpgm", "prep",
+		"vhea", "vmtx", "cvt ", "fpgm", "prep",
 	} {
 		if b, ok := tables[tag]; ok {
 			if len(b) > maxSparseMetadata-metadataSize {
@@ -84,7 +84,7 @@ func OpenSparse(data []byte, index int) *SparseFont {
 		}
 	}
 	small["loca"] = make([]byte, len(tables["loca"]))
-	f.metadata, err = parseSFNT(writeSFNT(version, small))
+	f.metadata, err = parseSanitized(version, small)
 	if err != nil {
 		return nil
 	}
