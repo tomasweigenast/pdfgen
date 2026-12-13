@@ -1,0 +1,39 @@
+diff --git a/harfbuzz/ot_layout.go b/harfbuzz/ot_layout.go
+--- a/harfbuzz/ot_layout.go
++++ b/harfbuzz/ot_layout.go
+@@ -316,7 +316,6 @@
+ }
+ 
+-// getFeatureLookupsWithVar fetches a list of all lookups enumerated for the specified feature, in
+-// the given table, enabled at the specified variations index.
+-// it returns the basic feature if `variationsIndex == noVariationsIndex`
++// getFeatureLookupsWithVar returns the lookups for the requested feature.
++// A matching FeatureVariations record replaces only the features it lists.
+ func getFeatureLookupsWithVar(table *font.Layout, featureIndex uint16, variationsIndex int) []uint16 {
+ 	if featureIndex == NoFeatureIndex {
+@@ -324,16 +323,13 @@
+ 	}
+ 
+-	if variationsIndex == noVariationsIndex { // just fetch the feature
+-		return table.Features[featureIndex].LookupListIndices
+-	}
+-
+-	// hook the variations
+-	subs := table.FeatureVariations[variationsIndex].Substitutions.Substitutions
+-	for _, sub := range subs {
+-		if sub.FeatureIndex == featureIndex {
+-			return sub.AlternateFeature.LookupListIndices
+-		}
+-	}
+-	return nil
++	if variationsIndex != noVariationsIndex {
++		subs := table.FeatureVariations[variationsIndex].Substitutions.Substitutions
++		for _, sub := range subs {
++			if sub.FeatureIndex == featureIndex {
++				return sub.AlternateFeature.LookupListIndices
++			}
++		}
++	}
++	return table.Features[featureIndex].LookupListIndices
+ }
+ 
