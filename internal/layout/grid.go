@@ -1582,8 +1582,8 @@ func gridContentWidth(ctx *Context, box boxes.GridContainer, outer, minimum bool
 // measureGridContentWidth places the items of a grid container and sizes its
 // columns under a min-content or a max-content constraint, and returns the
 // width they take. Auto repeats repeat once, unless a definite maximum or
-// minimum width gives them room (CSS Grid 1 §7.2.3.2), and percentages are
-// zero.
+// minimum width (or a definite height, maximum or minimum height for rows)
+// gives them room (CSS Grid 1 §7.2.3.2), and percentages are zero.
 func measureGridContentWidth(ctx *Context, box boxes.GridContainer, minimum bool) float64 {
 	style := box.Base().Style
 	var children []boxes.Box
@@ -1600,7 +1600,18 @@ func measureGridContentWidth(ctx *Context, box boxes.GridContainer, minimum bool
 	if length := style.MinWidth(); !indefiniteIntrinsicLength(length) {
 		columnSpace.min = length.Dimension.Value
 	}
+	// Rows repeat as the layout repeats them, which changes how many columns
+	// auto-placement needs.
 	rowSpace := autoSpace{style: style, max: math.Inf(1), gap: intrinsicGap(style.RowGap())}
+	if length := style.Height(); !indefiniteIntrinsicLength(length) {
+		rowSpace.definite, rowSpace.size = true, length.Dimension.Value
+	}
+	if length := style.MaxHeight(); !indefiniteIntrinsicLength(length) {
+		rowSpace.max = length.Dimension.Value
+	}
+	if length := style.MinHeight(); !indefiniteIntrinsicLength(length) {
+		rowSpace.min = length.Dimension.Value
+	}
 	grid := placeGrid(style, children, columnSpace, rowSpace)
 	// Under a max-content constraint the free space is infinite and the
 	// columns reach their growth limits; under a min-content one there is no

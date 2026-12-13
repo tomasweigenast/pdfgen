@@ -94,3 +94,20 @@ func TestInlineGridBaselineSkipsEmptyRows(t *testing.T) {
 		t.Fatalf("baseline = %v, want inside the second row", grid.Base().Baseline)
 	}
 }
+
+// Row auto repeats count the height, maximum and minimum height of an inline
+// grid when its width is measured: with two rows, column-flow items share
+// the first column and the empty second one takes no width.
+func TestInlineGridWidthCountsRowAutoRepeats(t *testing.T) {
+	noLogs(t)
+	const base = "grid-auto-flow:column;grid-template-rows:repeat(auto-fill,20px);grid-template-columns:auto auto;"
+	for style, want := range map[string]float64{
+		"":                 50,
+		"max-height:40px;": 30,
+		"height:40px;":     30,
+		"min-height:40px;": 30,
+	} {
+		_, grid := inlineGrid(t, base+style, "<b>abc</b><b>de</b>")
+		wantFloat(t, "inline grid width with "+style, boxWidth(grid), want)
+	}
+}

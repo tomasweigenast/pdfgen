@@ -47,6 +47,11 @@ func setMaskBorder(s *stream.Stream, box boxes.Box) {
 	if img == nil {
 		return
 	}
+	if s.NoTransparency() {
+		s.WarnOnce("effects-transparency",
+			"Filters and masks need transparency, which the PDF variant forbids: they are left out")
+		return
+	}
 	b := box.RoundedBorderBox()
 	mode := string(style.MaskBorderMode())
 	if mode == "luminance" {

@@ -22,6 +22,11 @@ func init() {
 // passes it. The mask element is changed in place: it becomes a group, and
 // its position and size are replaced by the computed ones.
 func paintMaskNode(s *SVG, node, mask *Node, fontSize float64) {
+	if s.stream != nil && s.stream.NoTransparency() {
+		s.stream.WarnOnce("effects-transparency",
+			"Filters and masks need transparency, which the PDF variant forbids: they are left out")
+		return
+	}
 	s.remember(mask)
 	mode := "luminosity"
 	if mask.Get("mask-type", "") == "alpha" {
