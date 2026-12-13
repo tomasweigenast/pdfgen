@@ -24,6 +24,8 @@ type Context struct {
 	Logger *slog.Logger
 
 	initial *Style
+	// frame is the writing mode of the frame of layout, see SetLayoutFrame.
+	frame WritingMode
 	// varTokens counts the tokens kept for the custom properties of every
 	// style of the document.
 	varTokens int
@@ -100,7 +102,13 @@ func (s *Style) Strut() (lineHeight, baseline float64) {
 	if s.FontSize() == 0 {
 		return 0, 0
 	}
-	return s.ctx.FontConfig.Strut(s.FontSpec(), s.fontLineHeight())
+	lineHeight, baseline = s.ctx.FontConfig.Strut(s.FontSpec(), s.fontLineHeight())
+	if s.VerticalFlow().Vertical() {
+		// Vertical lines align on the central baseline (CSS Writing Modes
+		// 4 §4.2).
+		baseline = lineHeight / 2
+	}
+	return lineHeight, baseline
 }
 
 // fontLineHeight returns line-height as a strut needs it. A math function

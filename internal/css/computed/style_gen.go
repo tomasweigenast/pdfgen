@@ -928,3 +928,11 @@ func (s *Style) MaskSize() props.BackgroundSizes {
 func (s *Style) MaskComposite() props.Keywords {
 	return get[props.Keywords](s, props.PropMaskComposite)
 }
+
+// WritingMode returns the value of the writing-mode property.
+func (s *Style) WritingMode() props.Keyword { return get[props.Keyword](s, props.PropWritingMode) }
+
+// TextOrientation returns the value of the text-orientation property.
+func (s *Style) TextOrientation() props.Keyword {
+	return get[props.Keyword](s, props.PropTextOrientation)
+}

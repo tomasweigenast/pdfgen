@@ -320,4 +320,8 @@ var Table = []PropInfo{
 	{Name: "mask-origin", Initial: Keywords{"border-box"}, TableWrapper: true},
 	{Name: "mask-size", Initial: BackgroundSizes{{Width: LengthKeyword("auto"), Height: LengthKeyword("auto")}}, TableWrapper: true},
 	{Name: "mask-composite", Initial: Keywords{"add"}, TableWrapper: true},
+
+	// CSS Writing Modes 4 §3.1 and §5.1.
+	{Name: "writing-mode", Initial: Keyword("horizontal-tb"), Inherited: true},
+	{Name: "text-orientation", Initial: Keyword("mixed"), Inherited: true},
 }

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/tomasweigenast/pdfgen/internal/boxes"
+	"github.com/tomasweigenast/pdfgen/internal/css/computed"
 	"github.com/tomasweigenast/pdfgen/internal/css/targets"
 	"github.com/tomasweigenast/pdfgen/internal/html"
 	"github.com/tomasweigenast/pdfgen/internal/logging"
@@ -164,6 +165,13 @@ func LayoutDocument(doc *html.Document, root boxes.Box, ctx *Context, maxLoops i
 		return nil, fmt.Errorf("layout: %w", err)
 	}
 	initializePageMaker(ctx, root)
+	var styles *computed.Context
+	if ctx.frame = documentFrame(root); ctx.frame.Vertical() {
+		styles = root.Base().Style.Context()
+		styles.SetLayoutFrame(ctx.frame)
+		defer styles.SetLayoutFrame(computed.HorizontalTB)
+		substituteIslands(ctx, root)
+	}
 
 	var pages []*boxes.PageBox
 	var originalFootnotes []boxes.Box
@@ -227,6 +235,11 @@ func LayoutDocument(doc *html.Document, root boxes.Box, ctx *Context, maxLoops i
 		rootChildren = append(rootChildren, after...)
 		root.(boxes.Parent).ParentBase().Children = rootChildren
 		ctx.CurrentPage = i + 1
+		if ctx.frame.Vertical() {
+			// Margin boxes and backgrounds are laid out on the page.
+			physicalizePage(page, ctx.frame)
+			styles.SetLayoutFrame(computed.HorizontalTB)
+		}
 
 		// The page maker keeps the state at the end of the page, which is
 		// what its margin boxes show.
@@ -245,6 +258,9 @@ func LayoutDocument(doc *html.Document, root boxes.Box, ctx *Context, maxLoops i
 		page.Children = children
 		if err := layoutBackgrounds(page, ctx.GetImage); err != nil {
 			return nil, fmt.Errorf("layout: %w", err)
+		}
+		if ctx.frame.Vertical() {
+			styles.SetLayoutFrame(ctx.frame)
 		}
 		if err := ctx.Err(); err != nil {
 			return nil, fmt.Errorf("layout: %w", err)

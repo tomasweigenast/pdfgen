@@ -1,6 +1,7 @@
 package fonts
 
 import (
+	"bytes"
 	"reflect"
 	"testing"
 
@@ -56,5 +57,14 @@ func TestVerticalArrayGroupsConsecutiveCodes(t *testing.T) {
 func TestVerticalArrayEmpty(t *testing.T) {
 	if got := verticalArray(nil); got != nil {
 		t.Errorf("W2 of no metrics = %v, want nil", got)
+	}
+}
+
+// The codes shown only in vertical writing are in the CIDSet that PDF/A-1
+// requires of subsets.
+func TestCIDSetHasTheCodesOfVerticalWriting(t *testing.T) {
+	got := cidSet(map[uint16]float64{1: 1}, map[uint16]vmetric{1: {}, 10: {w1: -1000}})
+	if want := []byte{0x40, 0x20}; !bytes.Equal(got, want) {
+		t.Errorf("cidSet = %08b, want %08b", got, want)
 	}
 }

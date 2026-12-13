@@ -174,8 +174,8 @@ func (f *Font) dictionary(pdf *writer.PDF, file writer.Ref, full bool, o BuildOp
 		"StemH", f.StemH,
 		fileKey, file,
 	)
-	if o.PDFVersion != "" && o.PDFVersion <= "1.4" && len(f.widths) > 0 {
-		set := pdf.Add(&writer.Stream{Data: cidSet(f.widths), Compress: &compress})
+	if o.PDFVersion != "" && o.PDFVersion <= "1.4" && len(f.widths)+len(f.vertical) > 0 {
+		set := pdf.Add(&writer.Stream{Data: cidSet(f.widths, f.vertical), Compress: &compress})
 		descriptor.Set("CIDSet", set)
 	}
 	descriptorRef := pdf.Add(descriptor)
@@ -295,10 +295,18 @@ func widthsArray(widths map[uint16]float64) writer.Array {
 
 // cidSet returns the bit set of the codes in widths, the first code being the
 // most significant bit of the first byte.
-func cidSet(widths map[uint16]float64) []byte {
+func cidSet(widths map[uint16]float64, vertical map[uint16]vmetric) []byte {
+	// The codes shown only in vertical writing, such as the vertical forms
+	// of punctuation, have no width.
 	cids := sortedKeys(widths)
+	for cid := range vertical {
+		if _, ok := widths[cid]; !ok {
+			cids = append(cids, cid)
+		}
+	}
+	last := slices.Max(cids)
 	// The last code may be 0xFFFF: the size is counted in int, not uint16.
-	set := make([]byte, int(cids[len(cids)-1])/8+1)
+	set := make([]byte, int(last)/8+1)
 	for _, cid := range cids {
 		set[cid/8] |= 0x80 >> (cid % 8)
 	}

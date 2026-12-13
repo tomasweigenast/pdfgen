@@ -63,6 +63,9 @@ type textPainter struct {
 // are all painted in *shadow, without color glyphs. It returns the function
 // that draws the emphasis marks, which only the text itself has.
 func (p textPainter) paint(dx, dy float64, shadow *syntax.Color) func() {
+	if isVertical(p.tb) {
+		return p.paintVertical(dx, dy, shadow)
+	}
 	s, tb := p.s, p.tb
 	style := tb.Style
 	fontSize := float64(style.FontSize())

@@ -16,7 +16,15 @@ const fallbackReplacedHeight = 150
 // can be auto. The image already has the orientation of image-orientation
 // applied, so the size is that of the image as displayed.
 func intrinsicSize(r *boxes.ReplacedFields) (width, height, ratio units.MaybeFloat) {
-	return r.Replacement.IntrinsicSize(float64(r.Style.ImageResolution()), float64(r.Style.FontSize()))
+	width, height, ratio = r.Replacement.IntrinsicSize(float64(r.Style.ImageResolution()), float64(r.Style.FontSize()))
+	if r.Style.InFrame() {
+		// The frame of a vertical document is turned (see vertical.go).
+		width, height = height, width
+		if !ratio.Auto && ratio.V != 0 {
+			ratio = units.F(1 / ratio.V)
+		}
+	}
+	return width, height, ratio
 }
 
 // defaultImageSizing returns the concrete size of an object given the

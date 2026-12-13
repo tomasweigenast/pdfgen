@@ -41,7 +41,31 @@ func (s *Style) newLineBreakStyle() *linebreak.Style {
 		HyphenateLimitZone:  s.hyphenateLimitZone(),
 
 		TabSize: s.tabSize(),
+
+		WritingMode:     s.lineWritingMode(),
+		TextOrientation: s.lineTextOrientation(),
 	}
+}
+
+// lineTextOrientation returns the text-orientation of vertical lines, and ""
+// for horizontal ones.
+func (s *Style) lineTextOrientation() string {
+	if !s.VerticalFlow().Vertical() {
+		return ""
+	}
+	return string(s.TextOrientation())
+}
+
+// lineWritingMode returns the writing-mode of the lines of s: the one of the
+// document, or "" for horizontal lines.
+func (s *Style) lineWritingMode() string {
+	switch s.VerticalFlow() {
+	case VerticalRL:
+		return "vertical-rl"
+	case VerticalLR:
+		return "vertical-lr"
+	}
+	return ""
 }
 
 // letterSpacing returns letter-spacing in px, which is 0 for normal.

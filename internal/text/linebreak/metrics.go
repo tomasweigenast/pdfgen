@@ -15,7 +15,12 @@ func LineSize(line *Line, style *Style) (width, height float64) {
 // Baseline returns the distance in px from the top of the first line to
 // its baseline.
 func (l *Layout) Baseline() float64 {
-	y, _ := l.FirstLine().extents()
+	y, h := l.FirstLine().extents()
+	if l.Style.vertical() {
+		// Vertical lines have a central baseline (CSS Writing Modes 4
+		// §4.2).
+		return fonts.FromUnits(int32(h)) / 2
+	}
 	return fonts.FromUnits(int32(-y))
 }
 
