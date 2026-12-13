@@ -35,6 +35,9 @@ type cacheKey struct {
 	lang        language.Language
 	script      language.Script
 	rtl, hyphen bool
+	// upright is set for runs shaped from top to bottom. Sideways runs
+	// share the entries of horizontal ones: they are shaped the same.
+	upright bool
 	// text holds the run with its context, which starts before characters
 	// before the run. It is UTF-8 when every character is valid Unicode, and
 	// otherwise, with raw set, four bytes per character, which keeps apart
@@ -58,7 +61,7 @@ func (c *Cache) Shape(r Run) []Glyph {
 	from, to := max(r.Start-contextLength, 0), min(r.End+contextLength, len(r.Text))
 	key := cacheKey{
 		face: r.Face, size: r.Size, features: featuresKey(r.Features),
-		lang: r.Lang, script: r.Script, rtl: r.RTL, hyphen: r.Hyphen,
+		lang: r.Lang, script: r.Script, rtl: r.RTL, hyphen: r.Hyphen, upright: r.Orientation == Upright,
 		before: r.Start - from, count: r.End - r.Start,
 	}
 	key.text, key.raw = runesKey(r.Text[from:to])

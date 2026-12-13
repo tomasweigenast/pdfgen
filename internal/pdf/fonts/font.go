@@ -76,6 +76,8 @@ type Font struct {
 	// missingOrder keeps the missing characters in the order they were
 	// first drawn.
 	missingOrder []rune
+	// vertical holds the metrics of the codes shown in vertical writing.
+	vertical map[uint16]vmetric
 }
 
 var nameChars = regexp.MustCompile(`[^A-Za-z0-9-]`)

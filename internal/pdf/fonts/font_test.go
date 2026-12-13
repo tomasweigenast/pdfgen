@@ -185,7 +185,7 @@ func TestNotdefEncodingSendsStandInsToNotdef(t *testing.T) {
 	f.SetText(cid, "A")
 	stand := f.MissingCID('☃', 500)
 	f.SetText(stand, "☃")
-	got := string(f.notdefCMap())
+	got := string(f.notdefCMap(false))
 	for _, want := range []string{"2 begincidchar", "<0021> 33", "<" + hex4(stand) + "> 0"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("encoding lacks %q:\n%s", want, got)

@@ -39,6 +39,10 @@ type Run struct {
 	// Ellipsis is the text an inserted ellipsis stands for: "…" or "...".
 	// It is empty for the runs of the text.
 	Ellipsis string
+	// Orientation tells how the run sits in a vertical line. It is
+	// Horizontal in horizontal text. The glyphs of a vertical line are
+	// given in the frame of the line (see shape.Glyph).
+	Orientation shape.Orientation
 
 	item    *item
 	tab     bool
@@ -518,10 +522,14 @@ func (l *Layout) shapeItem(it *item) []Glyph {
 		features = append(features, fonts.Feature{Tag: "liga"}, fonts.Feature{Tag: "clig"},
 			fonts.Feature{Tag: "dlig"}, fonts.Feature{Tag: "hlig"})
 	}
+	if len(it.orientFeatures) > 0 {
+		features = append(features, it.orientFeatures...)
+	}
 	shaped := l.ctx.Shaper.Shape(shape.Run{
 		Text: l.runes, Start: it.start, End: it.end,
 		Face: it.face, Size: size, Features: features,
 		Lang: lang, Script: it.script, RTL: it.rtl(), Hyphen: it.needHyphen,
+		Orientation: it.orientation,
 	})
 	glyphs := make([]Glyph, len(shaped))
 	base := l.offsets[it.start]

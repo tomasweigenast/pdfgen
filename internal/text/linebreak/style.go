@@ -26,6 +26,8 @@ import (
 //	HyphenateLimitChars  hyphenate-limit-chars, auto replaced by 5, 2 and 2
 //	HyphenateLimitZone   hyphenate-limit-zone
 //	TabSize              tab-size
+//	WritingMode          writing-mode
+//	TextOrientation      text-orientation
 //
 // Empty keywords mean the initial value of the property. Hyphenate-character
 // and hyphenate-limit-chars have no keyword: their empty and zero values are
@@ -54,6 +56,15 @@ type Style struct {
 	HyphenateLimitZone  LengthPercentage
 
 	TabSize TabSize
+
+	// WritingMode is "horizontal-tb", "vertical-rl" or "vertical-lr". In
+	// the vertical modes, runs get an orientation and their glyphs are given
+	// in the frame of the line (see shape.Glyph), so that widths are lengths
+	// along the line.
+	WritingMode string
+	// TextOrientation is "mixed" or "upright". Only vertical writing modes
+	// use it.
+	TextOrientation string
 }
 
 // LineHeight is the computed value of line-height.
@@ -150,6 +161,14 @@ func (s *Style) tabSize() TabSize {
 }
 
 func (s *Style) rtl() bool { return s.Direction == "rtl" }
+
+// vertical reports whether lines are vertical.
+func (s *Style) vertical() bool {
+	return s.WritingMode == "vertical-rl" || s.WritingMode == "vertical-lr"
+}
+
+// upright reports whether every character of vertical text is upright.
+func (s *Style) upright() bool { return s.TextOrientation == "upright" }
 
 // overflowWrapBreaksWords reports whether overflow-wrap allows breaking
 // inside words.

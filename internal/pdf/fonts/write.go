@@ -56,7 +56,11 @@ func (r *Registry) Build(pdf *writer.PDF, o BuildOptions) (*writer.Dict, error) 
 			dict.Set(writer.Name(f.Hash), pdf.Add(f.bitmapDictionary(pdf, r.full || f.forms, o)))
 			continue
 		}
-		dict.Set(writer.Name(f.Hash), pdf.Add(f.dictionary(pdf, files[f], r.full || f.forms, o)))
+		horizontal, vertical := f.dictionary(pdf, files[f], r.full || f.forms, o)
+		dict.Set(writer.Name(f.Hash), pdf.Add(horizontal))
+		if vertical != nil {
+			dict.Set(writer.Name(f.VerticalName()), pdf.Add(vertical))
+		}
 	}
 	return dict, nil
 }
@@ -132,7 +136,10 @@ func (f *Font) tables(full bool) (widths map[uint16]float64, text map[uint16]str
 	return widths, text
 }
 
-func (f *Font) dictionary(pdf *writer.PDF, file writer.Ref, full bool, o BuildOptions) *writer.Dict {
+// dictionary returns the Type0 font dictionaries of the font: the one of
+// horizontal writing, and the one of vertical writing when the font is shown
+// in vertical writing. Both share the descendant CIDFont.
+func (f *Font) dictionary(pdf *writer.PDF, file writer.Ref, full bool, o BuildOptions) (horizontal, vertical *writer.Dict) {
 	widths, text := f.tables(full)
 	compress := o.Compress
 
@@ -173,7 +180,7 @@ func (f *Font) dictionary(pdf *writer.PDF, file writer.Ref, full bool, o BuildOp
 	}
 	descriptorRef := pdf.Add(descriptor)
 
-	cidFont := pdf.Add(writer.NewDict(
+	cidDict := writer.NewDict(
 		"Type", writer.Name("Font"),
 		"Subtype", writer.Name(cidSubtype),
 		"BaseFont", writer.Name(f.name),
@@ -185,32 +192,61 @@ func (f *Font) dictionary(pdf *writer.PDF, file writer.Ref, full bool, o BuildOp
 		"CIDToGIDMap", writer.Name("Identity"),
 		"W", widthsArray(widths),
 		"FontDescriptor", descriptorRef,
-	))
-
-	var encoding writer.Object = writer.Name("Identity-H")
-	if f.identity && len(f.missing) > 0 {
-		encoding = pdf.Add(&writer.Stream{
-			Dict: writer.NewDict(
-				"Type", writer.Name("CMap"),
-				"CMapName", writer.Name("Identity-Notdef"),
-				"CIDSystemInfo", writer.NewDict(
-					"Registry", writer.Text("Adobe"),
-					"Ordering", writer.Text("Identity"),
-					"Supplement", 0,
-				),
-			),
-			Data:     f.notdefCMap(),
-			Compress: &compress,
-		})
-	}
-	return writer.NewDict(
-		"Type", writer.Name("Font"),
-		"Subtype", writer.Name("Type0"),
-		"BaseFont", writer.Name(f.name),
-		"ToUnicode", toUnicode,
-		"Encoding", encoding,
-		"DescendantFonts", writer.Array{cidFont},
 	)
+	if f.UsesVertical() {
+		// Codes without metrics hang from the ascender, one em apart.
+		cidDict.Set("DW2", writer.Array{writer.Int(f.Ascent), writer.Int(-1000)})
+		cidDict.Set("W2", verticalArray(f.vertical))
+	}
+	cidFont := pdf.Add(cidDict)
+
+	type0 := func(encoding writer.Object) *writer.Dict {
+		return writer.NewDict(
+			"Type", writer.Name("Font"),
+			"Subtype", writer.Name("Type0"),
+			"BaseFont", writer.Name(f.name),
+			"ToUnicode", toUnicode,
+			"Encoding", encoding,
+			"DescendantFonts", writer.Array{cidFont},
+		)
+	}
+	notdef := f.identity && len(f.missing) > 0
+	var encoding writer.Object = writer.Name("Identity-H")
+	if notdef {
+		encoding = pdf.Add(f.notdefCMapStream(false, compress))
+	}
+	horizontal = type0(encoding)
+	if f.UsesVertical() {
+		encoding = writer.Name("Identity-V")
+		if notdef {
+			encoding = pdf.Add(f.notdefCMapStream(true, compress))
+		}
+		vertical = type0(encoding)
+	}
+	return horizontal, vertical
+}
+
+// notdefCMapStream returns the encoding of a whole font that shows .notdef
+// for the codes of missing characters (see [Font.notdefCMap]), for vertical
+// or horizontal writing.
+func (f *Font) notdefCMapStream(vertical bool, compress bool) *writer.Stream {
+	name := "Identity-Notdef"
+	if vertical {
+		name += "-V"
+	}
+	dict := writer.NewDict(
+		"Type", writer.Name("CMap"),
+		"CMapName", writer.Name(name),
+		"CIDSystemInfo", writer.NewDict(
+			"Registry", writer.Text("Adobe"),
+			"Ordering", writer.Text("Identity"),
+			"Supplement", 0,
+		),
+	)
+	if vertical {
+		dict.Set("WMode", writer.Int(1))
+	}
+	return &writer.Stream{Dict: dict, Data: f.notdefCMap(vertical), Compress: &compress}
 }
 
 func distinct(widths map[uint16]float64) int {
@@ -311,7 +347,7 @@ func toUnicodeCMap(text map[uint16]string) []byte {
 
 // notdefCMap returns an encoding that is the identity except for the codes of
 // missing characters, which it sends to CID 0 so that they show .notdef.
-func (f *Font) notdefCMap() []byte {
+func (f *Font) notdefCMap(vertical bool) []byte {
 	stand := make(map[uint16]bool, len(f.missing))
 	for _, cid := range f.missing {
 		stand[cid] = true
@@ -331,6 +367,10 @@ func (f *Font) notdefCMap() []byte {
 		"1 begincodespacerange",
 		"<0000> <ffff>",
 		"endcodespacerange",
+	}
+	if vertical {
+		lines[9] = "/CMapName /Identity-Notdef-V def"
+		lines = slices.Insert(lines, 11, "/WMode 1 def")
 	}
 	cids := sortedKeys(f.text)
 	for start := 0; start < len(cids); start += 100 {
