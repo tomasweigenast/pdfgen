@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/xml"
 	"fmt"
+	"runtime"
 	"strconv"
 	"strings"
 
@@ -54,6 +55,8 @@ func (f *Face) GlyphPNG(gid uint16) (data []byte, width, height int, ok bool) {
 		return nil, 0, 0, false
 	}
 	bitmap, ok := f.GoText.GlyphDataBitmap(font.GID(gid))
+	// GlyphDataBitmap copies the payload before returning it.
+	runtime.KeepAlive(f)
 	if !ok || bitmap.Format != font.PNG || len(bitmap.Data) == 0 {
 		return nil, 0, 0, false
 	}
