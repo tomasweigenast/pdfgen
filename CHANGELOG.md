@@ -1,5 +1,40 @@
 # Changelog
 
+## [0.9.0](https://github.com/tomasweigenast/pdfgen/compare/v0.8.0...v0.9.0) (2026-12-13)
+
+
+### Features
+
+* **css:** accept min-content, max-content and fit-content as sizes ([63d3d61](https://github.com/tomasweigenast/pdfgen/commit/63d3d610da5c0e3e418fbc0043904f53d8d88332))
+* **css:** draw text-emphasis marks ([11d8f52](https://github.com/tomasweigenast/pdfgen/commit/11d8f52155de6f8544b969cf39ebec0e23d99d73))
+* **css:** draw text-shadow without blur ([c4b2def](https://github.com/tomasweigenast/pdfgen/commit/c4b2def8471abd48441811a7f8417fb1e7b62e5d))
+* **css:** support filter: opacity() and single-layer mask-image ([d289805](https://github.com/tomasweigenast/pdfgen/commit/d289805a0fc381ff3b5dd005f3e4ec692cb90641))
+* **css:** support overflow-x, overflow-y, unset and color-mix() ([6327460](https://github.com/tomasweigenast/pdfgen/commit/6327460ff592c4c67808bc9e6741e09f30831ab8))
+* **css:** support repeat(auto-fill) in grid templates ([460d5be](https://github.com/tomasweigenast/pdfgen/commit/460d5bebb3b2905b8ebc1c965b3e21490da2135a))
+* **css:** support text-wrap ([e6d1574](https://github.com/tomasweigenast/pdfgen/commit/e6d1574b3ea787941aa9d89e17b8abdb561a6673))
+* **layout:** lay out vertical writing modes ([11a2f43](https://github.com/tomasweigenast/pdfgen/commit/11a2f43a9ed90f6a8136c5b5909a3683c94686a4))
+* support auto-fill, color-mix, text-shadow, text-wrap, filter and more CSS ([e615f58](https://github.com/tomasweigenast/pdfgen/commit/e615f582c5d6ba036d539e08121ba6ab66884a3a))
+* support vertical writing modes ([7fe6048](https://github.com/tomasweigenast/pdfgen/commit/7fe6048ccfab6d5aedd4174ae48ab5f78f7d9338))
+* **text:** shape and write vertical text ([fe41e04](https://github.com/tomasweigenast/pdfgen/commit/fe41e044d0108f106613270359035df889d6df84))
+
+
+### Bug Fixes
+
+* **deps:** require Go 1.27.5 toolchain for standard library fixes ([f614690](https://github.com/tomasweigenast/pdfgen/commit/f6146906ae05794c71849b0deb69a6aef21e3255))
+* **fonts:** retry reading the font index on Windows sharing violations ([023479d](https://github.com/tomasweigenast/pdfgen/commit/023479dda07d4e3846681c3abdce8abf97aca2fc))
+* **pdf:** embed OpenType CJK fonts whose cmap failed to subset ([6e57af0](https://github.com/tomasweigenast/pdfgen/commit/6e57af02d6e8e8f36395d855ec2df9489b363a37))
+* **pdf:** write rounded reals without a trailing decimal point ([7dd3df6](https://github.com/tomasweigenast/pdfgen/commit/7dd3df6901a9d17bb76d857349d377c0e7d62a58))
+* **text:** round shaping metrics and normalize variation coordinates ([a860ab8](https://github.com/tomasweigenast/pdfgen/commit/a860ab8fe73610358b8a77880deb256d1967b179))
+
+
+### Performance Improvements
+
+* cut allocations in the cascade, layout, images, SVG and text ([dfb26ae](https://github.com/tomasweigenast/pdfgen/commit/dfb26ae0a98d046d5981ceea6568c4f850e04d12))
+* **fonts:** load fonts faster and with less memory ([d402b8d](https://github.com/tomasweigenast/pdfgen/commit/d402b8d8d4fa592ecb332394b4cadc8e75773cf5))
+* **fonts:** read only the glyphs a PDF uses from static TrueType and color fonts ([06e1115](https://github.com/tomasweigenast/pdfgen/commit/06e1115fb7587cd03b2f15e1f91f4c92814e6c7b))
+* load fonts lazily and cut memory use ([4cde0b9](https://github.com/tomasweigenast/pdfgen/commit/4cde0b92fde479774d103fd03ccd72cf784e31fe))
+* **text:** reuse the bidi paragraph per line-break context ([52ea5fb](https://github.com/tomasweigenast/pdfgen/commit/52ea5fb75a0ef7b2358a4556869a3fc9a4ba8c75))
+
 ## [0.8.0](https://github.com/tomasweigenast/pdfgen/compare/v0.7.1...v0.8.0) (2026-12-10)
 
 
