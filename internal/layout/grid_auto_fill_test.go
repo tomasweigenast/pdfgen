@@ -135,7 +135,10 @@ func TestGridAutoFillPlacementByLineNumber(t *testing.T) {
 	}
 }
 
-func TestGridAutoFitBehavesLikeAutoFillWithAWarning(t *testing.T) {
+// When the items fill every repetition, auto-fit has no empty track to
+// collapse and places them as auto-fill does, without a warning.
+func TestGridAutoFitWithEveryTrackFilledPlacesLikeAutoFill(t *testing.T) {
+	noLogs(t)
 	_, items := autoFillGrid(t, "width:350px;grid-template-columns:repeat(auto-fit,100px)", 4)
 	wantXs(t, items, 0, 100, 200, 0)
 }

@@ -124,10 +124,16 @@ func resolveLine(line gridLine, lines [][]string, side string) resolvedLine {
 		}
 	}
 	if number != 0 && !span {
-		if ident == "" {
+		switch {
+		case ident == "" && number > 0:
 			coord = number - 1
-		} else {
-			// A negative number counts the lines from the end.
+		case ident == "":
+			// A negative number counts the lines from the end, and the lines
+			// before the first one are implicit.
+			coord = len(lines) + number
+		default:
+			// The line is the nth one with the name, and a negative number
+			// counts the lines from the end.
 			step := 1
 			if number < 0 {
 				step = -1
@@ -139,18 +145,20 @@ func resolveLine(line gridLine, lines [][]string, side string) resolvedLine {
 				}
 				return lines[n-1-c]
 			}
-			found := false
+			left := absInt(number)
 			c := 0
 			for ; c < n; c++ {
 				if slices.Contains(view(c), ident) {
-					number -= step
-					found = true
-					break
+					left--
+					if left == 0 {
+						break
+					}
 				}
 			}
-			if !found {
-				// Past the explicit lines, the implicit ones count on.
-				c = n - 1 + absInt(number)
+			if left != 0 {
+				// Without enough lines of the name, every implicit line past
+				// the explicit ones has it (CSS Grid 1 §8.3).
+				c = n - 1 + left
 			}
 			coord = c
 			if step == -1 {
@@ -191,22 +199,7 @@ func placeLines(start, end gridLine, lines [][]string) (coord, size int, ok bool
 			spanNumber := size
 			spanIdent = e.ident
 			if spanIdent != "" {
-				// Count the lines after the start until the span has enough of
-				// the named ones.
-				counted := false
-				for k, names := range linesFrom(lines, coord+1) {
-					size = k + 1
-					if slices.Contains(names, spanIdent) {
-						spanNumber--
-					}
-					if spanNumber == 0 {
-						counted = true
-						break
-					}
-				}
-				if !counted {
-					size += spanNumber
-				}
+				size = namedLineAfter(lines, coord, spanIdent, spanNumber) - coord
 			}
 		case hasCoord:
 			size = e.coord - coord
@@ -215,22 +208,9 @@ func placeLines(start, end gridLine, lines [][]string) (coord, size int, ok bool
 			if spanIdent == "" {
 				coord = e.coord - size
 			} else {
-				// The span ends at the nth line before the end line that has the
-				// name, or before the first line when there are not enough.
-				n := orOne(e.number)
-				coord = -n
-				if e.coord > 0 {
-					from := min(e.coord-1, len(lines)-1)
-					for k := from; k >= 0; k-- {
-						if slices.Contains(lines[k], spanIdent) {
-							n--
-						}
-						if n == 0 {
-							coord = e.coord - 1 - (from - k)
-							break
-						}
-					}
-				}
+				// The span starts at the nth line before the end line that has
+				// the name, n being the count of the start span.
+				coord = namedLineBefore(lines, e.coord, spanIdent, size)
 			}
 			size = e.coord - coord
 		}
@@ -245,13 +225,34 @@ func placeLines(start, end gridLine, lines [][]string) (coord, size int, ok bool
 	return coord, size, true
 }
 
-// linesFrom returns the lines from index from on, clamped to the lines as a
-// slice expression is.
-func linesFrom(lines [][]string, from int) [][]string {
-	if from < 0 {
-		from = max(0, from+len(lines))
+// namedLineAfter returns the index of the nth line after the line at index
+// from that has the name. Without enough of them, every implicit line after
+// the explicit ones has the name (CSS Grid 1 §8.3).
+func namedLineAfter(lines [][]string, from int, name string, n int) int {
+	for c := max(from+1, 0); c < len(lines); c++ {
+		if slices.Contains(lines[c], name) {
+			n--
+			if n == 0 {
+				return c
+			}
+		}
 	}
-	return lines[min(from, len(lines)):]
+	return max(from, len(lines)-1) + n
+}
+
+// namedLineBefore returns the index of the nth line before the line at index
+// from that has the name. Without enough of them, every implicit line before
+// the explicit ones has the name (CSS Grid 1 §8.3).
+func namedLineBefore(lines [][]string, from int, name string, n int) int {
+	for c := min(from, len(lines)) - 1; c >= 0; c-- {
+		if slices.Contains(lines[c], name) {
+			n--
+			if n == 0 {
+				return c
+			}
+		}
+	}
+	return min(from, 0) - n
 }
 
 // placeAdvance places an item along an axis for the cursor of auto
@@ -458,6 +459,37 @@ func (p *gridPlacements) clip(x1, x2, y1, y2 int) {
 	p.indexed = false
 }
 
+// shift moves every placement by dx columns and dy rows.
+func (p *gridPlacements) shift(dx, dy int) {
+	for _, index := range p.order {
+		p.slots[index].x += dx
+		p.slots[index].y += dy
+	}
+	p.indexed = false
+}
+
+// outOfFlowGridChild reports whether a child of a grid container is out of
+// flow, and so not a grid item (CSS Grid 1 §9.2).
+func outOfFlowGridChild(child boxes.Box) bool {
+	b := child.Base()
+	return b.IsAbsolutelyPositioned() || b.IsRunning() || b.IsFootnote() || b.IsNote()
+}
+
+// removeTracks moves the placements back over the removed tracks, whose
+// coordinates are in order and which no placement spans.
+func (p *gridPlacements) removeTracks(removed []int, horizontal bool) {
+	for _, index := range p.order {
+		q := p.slots[index]
+		coord := &q.x
+		if !horizontal {
+			coord = &q.y
+		}
+		before, _ := slices.BinarySearch(removed, *coord)
+		*coord -= before
+	}
+	p.indexed = false
+}
+
 // overlaps reports whether a rectangle overlaps a placed item. It charges
 // the budget with the cells and items it compares, and reports false in ok
 // once the budget is spent.
@@ -520,6 +552,10 @@ type gridTracks struct {
 	// autoCount is the number of repetitions of the auto repeat() of the
 	// template.
 	autoCount int
+	// fitStart and fitEnd are the indexes of the first track of an auto-fit
+	// repeat and of the track after its last one, when fit is set.
+	fitStart, fitEnd int
+	fit              bool
 }
 
 // addNames adds the names of a line after the last track (CSS Grid 1 §7.2).
@@ -561,10 +597,14 @@ func (t *gridTracks) addItem(logger *slog.Logger, item props.GridItem) {
 		if item.Auto != "" {
 			count = max(1, t.autoCount)
 		}
+		start := len(t.sizes)
 		for range min(count, 4*maxGridTracks) {
 			for _, sub := range item.Items {
 				t.addItem(logger, sub)
 			}
+		}
+		if item.Auto == "auto-fit" {
+			t.fitStart, t.fitEnd, t.fit = start, len(t.sizes), true
 		}
 	}
 }
@@ -602,6 +642,56 @@ func (t *gridTracks) prependTracks(n int, cycle *trackCycle) {
 	}
 	t.sizes = append(sizes, t.sizes...)
 	t.lines = append(make([][]string, n, n+len(t.lines)), t.lines...)
+	t.fitStart += n
+	t.fitEnd += n
+}
+
+// collapseAutoFit removes the tracks of an auto-fit repeat that no in-flow
+// item is placed in or spans, and moves the placements after them back (CSS Grid 1
+// §7.2.3.2). A removed track takes the gaps on either side of it, as a
+// collapsed track does. The coordinates of the placements are the indexes of
+// their tracks.
+func (t *gridTracks) collapseAutoFit(placed *gridPlacements, children []boxes.Box, horizontal bool) {
+	if !t.fit || t.fitEnd <= t.fitStart {
+		return
+	}
+	used := make([]bool, t.fitEnd-t.fitStart)
+	placed.each(func(index int, p gridPlacement) {
+		if outOfFlowGridChild(children[index]) {
+			return
+		}
+		coord, size := p.x, p.width
+		if !horizontal {
+			coord, size = p.y, p.height
+		}
+		from := max(coord, t.fitStart)
+		to := min(coord+size, t.fitEnd)
+		for i := from; i < to; i++ {
+			used[i-t.fitStart] = true
+		}
+	})
+	// removed holds the coordinates of the collapsed tracks, in order.
+	var removed []int
+	keptSizes := t.sizes[:t.fitStart]
+	keptLines := t.lines[:t.fitStart+1]
+	for i := t.fitStart; i < t.fitEnd; i++ {
+		if used[i-t.fitStart] {
+			keptSizes = append(keptSizes, t.sizes[i])
+			keptLines = append(keptLines, t.lines[i+1])
+			continue
+		}
+		// The names of the line after the track join the line before it.
+		last := len(keptLines) - 1
+		keptLines[last] = append(keptLines[last], t.lines[i+1]...)
+		removed = append(removed, i)
+	}
+	if len(removed) == 0 {
+		return
+	}
+	t.sizes = append(keptSizes, t.sizes[t.fitEnd:]...)
+	t.lines = append(keptLines, t.lines[t.fitEnd+1:]...)
+	t.fitEnd -= len(removed)
+	placed.removeTracks(removed, horizontal)
 }
 
 // appendTrack adds an implicit track after the last line.
@@ -731,12 +821,6 @@ func gridTemplateTracks(logger *slog.Logger, template props.GridTemplate, space 
 		return t
 	}
 	t.autoCount = space.autoRepetitions(template)
-	for _, item := range template.Items {
-		if item.Kind == props.GridRepeat && item.Auto == "auto-fit" {
-			logging.Warnf(logger, "\"auto-fit\" does not collapse empty tracks; it repeats like \"auto-fill\"")
-			break
-		}
-	}
 	for _, item := range template.Items {
 		t.addItem(logger, item)
 	}
@@ -1185,15 +1269,15 @@ func resolveTracks(ctx *Context, box boxes.Box, fns []trackSizing, boxSize units
 		}
 		flexFraction = hypothetical
 	default:
+		// The free space is indefinite: each flexible track asks for its base
+		// size divided by its flex factor (CSS Grid 1 §12.7.1).
 		for i, fn := range fns {
-			if fn.max.kind != sizingFr {
-				continue
+			if fn.max.kind == sizingFr {
+				flexFraction = max(flexFraction, sizes[i].base/max(1, fn.max.fr))
 			}
-			if fn.max.fr > 1 {
-				flexFraction = max(flexFraction, fn.max.fr*sizes[i].base)
-			} else {
-				flexFraction = max(flexFraction, sizes[i].base)
-			}
+		}
+		if horizontal {
+			flexFraction = max(flexFraction, itemsFlexFraction(ctx, fns, sizes, placed, children, gap))
 		}
 	}
 	for i, fn := range fns {
@@ -1226,6 +1310,53 @@ func resolveTracks(ctx *Context, box boxes.Box, fns []trackSizing, boxSize units
 		}
 	}
 	return sizes
+}
+
+// itemsFlexFraction returns the largest flex fraction that the items crossing
+// flexible columns ask for, so that the columns they span hold their
+// max-content widths (CSS Grid 1 §12.7.1). The gaps between the spanned
+// columns count as fixed tracks.
+func itemsFlexFraction(ctx *Context, fns []trackSizing, sizes []trackBounds, placed *gridPlacements,
+	children []boxes.Box, gap float64) float64 {
+	fraction := 0.0
+	placed.each(func(index int, p gridPlacement) {
+		from, to := max(p.x, 0), min(p.x+p.width, len(fns))
+		if from >= to || !slices.ContainsFunc(fns[from:to], func(fn trackSizing) bool { return fn.max.kind == sizingFr }) {
+			return
+		}
+		space := maxContentWidth(ctx, children[index], true) - float64(to-from-1)*gap
+		fraction = max(fraction, frSize(fns[from:to], sizes[from:to], space))
+	})
+	return fraction
+}
+
+// frSize finds the size of an fr that makes the tracks fill space (CSS Grid 1
+// §12.7.2). A flexible track whose share is smaller than its base size keeps
+// its base size, and the others share what is left.
+func frSize(fns []trackSizing, sizes []trackBounds, space float64) float64 {
+	inflexible := make([]bool, len(fns))
+	for {
+		leftover := space
+		factors := 0.0
+		for i, fn := range fns {
+			if fn.max.kind == sizingFr && !inflexible[i] {
+				factors += fn.max.fr
+			} else {
+				leftover -= sizes[i].base
+			}
+		}
+		fraction := leftover / max(1, factors)
+		again := false
+		for i, fn := range fns {
+			if fn.max.kind == sizingFr && !inflexible[i] && fraction*fn.max.fr < sizes[i].base {
+				inflexible[i] = true
+				again = true
+			}
+		}
+		if !again {
+			return fraction
+		}
+	}
 }
 
 // minContentOuter and maxContentOuter return the intrinsic widths of items
@@ -1424,44 +1555,90 @@ func addAreaLine(t *gridTracks, index int, name string) {
 	t.lines[index] = append(t.lines[index], name)
 }
 
+// gridContentWidth returns the min-content or the max-content width of a grid
+// container: the sum of its columns sized under that constraint and of the
+// gaps between them (CSS Grid 1 §12.1 and §12.3). A grid with a definite width
+// has that width.
+func gridContentWidth(ctx *Context, box boxes.GridContainer, outer, minimum bool) float64 {
+	style := box.Base().Style
+	if !indefiniteIntrinsicLength(style.Width()) {
+		return blockContentWidth(ctx, box, outer, minimum)
+	}
+	// Each width is measured once per pass of the layout: the columns of a
+	// grid measure both widths of its items, and grids nested in grids would
+	// otherwise be measured a number of times that doubles at each level.
+	key := intrinsicKey{box, minimum}
+	width, ok := ctx.intrinsicWidths[key]
+	if !ok {
+		width = measureGridContentWidth(ctx, box, minimum)
+		if ctx.intrinsicWidths == nil {
+			ctx.intrinsicWidths = make(map[intrinsicKey]float64)
+		}
+		ctx.intrinsicWidths[key] = width
+	}
+	return adjustIntrinsicWidth(box, outer, width, true, true)
+}
+
+// measureGridContentWidth places the items of a grid container and sizes its
+// columns under a min-content or a max-content constraint, and returns the
+// width they take. Auto repeats repeat once, unless a definite maximum or
+// minimum width gives them room (CSS Grid 1 §7.2.3.2), and percentages are
+// zero.
+func measureGridContentWidth(ctx *Context, box boxes.GridContainer, minimum bool) float64 {
+	style := box.Base().Style
+	var children []boxes.Box
+	for _, child := range boxes.ChildrenOf(box) {
+		if !outOfFlowGridChild(child) {
+			children = append(children, child)
+		}
+	}
+	columnGap := intrinsicGap(style.ColumnGap())
+	columnSpace := autoSpace{style: style, max: math.Inf(1), gap: columnGap}
+	if length := style.MaxWidth(); !indefiniteIntrinsicLength(length) {
+		columnSpace.max = length.Dimension.Value
+	}
+	if length := style.MinWidth(); !indefiniteIntrinsicLength(length) {
+		columnSpace.min = length.Dimension.Value
+	}
+	rowSpace := autoSpace{style: style, max: math.Inf(1), gap: intrinsicGap(style.RowGap())}
+	grid := placeGrid(style, children, columnSpace, rowSpace)
+	// Under a max-content constraint the free space is infinite and the
+	// columns reach their growth limits; under a min-content one there is no
+	// free space and they keep their base sizes.
+	size := units.Auto
+	if minimum {
+		size = units.F(0)
+	}
+	bounds := resolveTracks(ctx, box, trackSizings(grid.columns.sizes), size, grid.placed, grid.children,
+		0, true, columnGap, nil)
+	if len(bounds) == 0 {
+		return 0
+	}
+	width := float64(len(bounds)-1) * columnGap
+	for _, b := range bounds {
+		width += b.base
+	}
+	return width
+}
+
 // gridBoxError reports a grid layout of a box that is not a grid container.
 func gridBoxError(box boxes.Box) error {
 	return fmt.Errorf("grid layout of a %s box", box.Kind())
 }
 
-// gridLayout lays out a grid container and its items in fragments (CSS Grid 1
-// §12, CSS Fragmentation 3 §4). It returns no box when no item fits on the
-// page.
-func gridLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) BlockResult {
-	opts = opts.withDefaults()
-	grid, ok := box.(boxes.GridContainer)
-	if !ok {
-		ctx.fail(gridBoxError(box))
-		return BlockResult{}
-	}
-	mode, endCount := chargeFlexGrid(ctx, box)
-	defer endCount()
-	if block, ok := asBlock(box); ok && mode == asBlockOrEmpty {
-		return blockBoxLayout(ctx, block, containing, opts)
-	}
-	tooDeep := mode != asFlexGrid
-	// A grid container establishes a grid formatting context: like flex
-	// items, grid items are each their own formatting context, and floats
-	// inside them never reach the container (CSS Grid 1 §3).
-	ctx.CreateFlexBFC(box)
-	b := box.Base()
-	style := b.Style
-	if len(opts.SkipStack) != 0 {
-		b.RemoveDecoration(true, false)
-	}
+// placedGrid is the grid of a container once its items are placed: its
+// tracks, its items in the order of their order property, and their
+// placements, whose coordinates are the indexes of their tracks.
+type placedGrid struct {
+	columns, rows gridTracks
+	children      []boxes.Box
+	placed        *gridPlacements
+}
 
-	positioned := opts.Positioned
-	if style.Position().Keyword == "relative" {
-		outer := positioned
-		positioned = &positionedBoxes{Fixed: outer.Fixed}
-		defer func() { outer.Fixed = positioned.Fixed }()
-	}
-
+// placeGrid builds the explicit grid of a container, places its items and
+// adds the implicit tracks they need (CSS Grid 1 §7 and §8). columnSpace and
+// rowSpace are what the container offers to auto repeats.
+func placeGrid(style *computed.Style, children []boxes.Box, columnSpace, rowSpace autoSpace) placedGrid {
 	// The explicit grid (CSS Grid 1 §7.1 and §7.2).
 	areas := gridAreaRows(style.GridTemplateAreas())
 	flow := style.GridAutoFlow()
@@ -1469,41 +1646,6 @@ func gridLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) Bloc
 	autoRowsBack := trackCycle{sizes: reversedSizes(style.GridAutoRows())}
 	autoColumns := trackCycle{sizes: style.GridAutoColumns()}
 	autoColumnsBack := trackCycle{sizes: reversedSizes(style.GridAutoColumns())}
-
-	containingCB := containingBlockOf(containing)
-	columnReferTo := containingCB.Width
-	if !b.Width.Auto {
-		columnReferTo = b.Width
-	}
-	columnGap := flexGap(style.ColumnGap(), columnReferTo)
-	rowReferTo := units.F(0)
-	if !b.Height.Auto {
-		rowReferTo = b.Height
-	}
-	rowGap := flexGap(style.RowGap(), rowReferTo)
-
-	// Step 2: the size of the grid container (CSS Grid 1 §12.1). It comes
-	// before the tracks because an auto repeat() needs the size to count its
-	// repetitions (§7.2.3.2). The width of a shrink-to-fit inline grid is
-	// not definite for it.
-	widthDefinite := !b.Width.Auto || !isInlineGrid(box)
-	if isInlineGrid(box) {
-		inlineBlockWidth(ctx, box, containing)
-	} else {
-		blockLevelWidth(b, containingCB, containing.Base().Style.Direction())
-	}
-	if b.Width.Auto {
-		b.Width = containingCB.Width
-	}
-
-	columnSpace := autoSpace{
-		style: style, definite: widthDefinite, size: b.Width.V,
-		max: b.MaxWidth.Or(math.Inf(1)), min: b.MinWidth.Or(0), gap: columnGap,
-	}
-	rowSpace := autoSpace{
-		style: style, definite: !b.Height.Auto, size: b.Height.Or(0),
-		max: b.MaxHeight.Or(math.Inf(1)), min: b.MinHeight.Or(0), gap: rowGap,
-	}
 	rows := gridTemplateTracks(style.Logger(), style.GridTemplateRows(), rowSpace)
 	columns := gridTemplateTracks(style.Logger(), style.GridTemplateColumns(), columnSpace)
 
@@ -1559,10 +1701,7 @@ func gridLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) Bloc
 		firstTracks, secondTracks = &rows, &columns
 	}
 
-	children := slices.Clone(boxes.ChildrenOf(box))
-	if tooDeep {
-		children = nil
-	}
+	children = slices.Clone(children)
 	slices.SortStableFunc(children, func(a, b boxes.Box) int {
 		return cmp.Compare(int(a.Base().Style.Order()), int(b.Base().Style.Order()))
 	})
@@ -1792,18 +1931,99 @@ place:
 	for range implicitY2 - len(areas) {
 		rows.appendTrack(autoRows.take())
 	}
+	// From here on, the coordinates of the placements are the indexes of
+	// their tracks.
+	placed.shift(-implicitX1, -implicitY1)
+	columns.collapseAutoFit(placed, children, true)
+	rows.collapseAutoFit(placed, children, false)
+	return placedGrid{columns: columns, rows: rows, children: children, placed: placed}
+}
+
+// gridLayout lays out a grid container and its items in fragments (CSS Grid 1
+// §12, CSS Fragmentation 3 §4). It returns no box when no item fits on the
+// page.
+func gridLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) BlockResult {
+	opts = opts.withDefaults()
+	grid, ok := box.(boxes.GridContainer)
+	if !ok {
+		ctx.fail(gridBoxError(box))
+		return BlockResult{}
+	}
+	mode, endCount := chargeFlexGrid(ctx, box)
+	defer endCount()
+	if block, ok := asBlock(box); ok && mode == asBlockOrEmpty {
+		return blockBoxLayout(ctx, block, containing, opts)
+	}
+	tooDeep := mode != asFlexGrid
+	// A grid container establishes a grid formatting context: like flex
+	// items, grid items are each their own formatting context, and floats
+	// inside them never reach the container (CSS Grid 1 §3).
+	ctx.CreateFlexBFC(box)
+	b := box.Base()
+	style := b.Style
+	if len(opts.SkipStack) != 0 {
+		b.RemoveDecoration(true, false)
+	}
+
+	positioned := opts.Positioned
+	if style.Position().Keyword == "relative" {
+		outer := positioned
+		positioned = &positionedBoxes{Fixed: outer.Fixed}
+		defer func() { outer.Fixed = positioned.Fixed }()
+	}
+
+	containingCB := containingBlockOf(containing)
+	columnReferTo := containingCB.Width
+	if !b.Width.Auto {
+		columnReferTo = b.Width
+	}
+	columnGap := flexGap(style.ColumnGap(), columnReferTo)
+	rowReferTo := units.F(0)
+	if !b.Height.Auto {
+		rowReferTo = b.Height
+	}
+	rowGap := flexGap(style.RowGap(), rowReferTo)
+
+	// Step 2: the size of the grid container (CSS Grid 1 §12.1). It comes
+	// before the tracks because an auto repeat() needs the size to count its
+	// repetitions (§7.2.3.2). The width of a shrink-to-fit inline grid is
+	// not definite for it.
+	widthDefinite := !b.Width.Auto || !isInlineGrid(box)
+	if isInlineGrid(box) {
+		inlineBlockWidth(ctx, box, containing)
+	} else {
+		blockLevelWidth(b, containingCB, containing.Base().Style.Direction())
+	}
+	if b.Width.Auto {
+		b.Width = containingCB.Width
+	}
+
+	columnSpace := autoSpace{
+		style: style, definite: widthDefinite, size: b.Width.V,
+		max: b.MaxWidth.Or(math.Inf(1)), min: b.MinWidth.Or(0), gap: columnGap,
+	}
+	rowSpace := autoSpace{
+		style: style, definite: !b.Height.Auto, size: b.Height.Or(0),
+		max: b.MaxHeight.Or(math.Inf(1)), min: b.MinHeight.Or(0), gap: rowGap,
+	}
+	children := boxes.ChildrenOf(box)
+	if tooDeep {
+		children = nil
+	}
+	placement := placeGrid(style, children, columnSpace, rowSpace)
+	columns, rows, children, placed := placement.columns, placement.rows, placement.children, placement.placed
 
 	breaks := gridRowBreaks(children, placed)
 
 	// Step 3: the sizes of the tracks (CSS Grid 1 §12.3 to §12.7).
 	columnBounds := resolveTracks(ctx, box, trackSizings(columns.sizes), b.Width, placed, children,
-		implicitSecond1, true, columnGap, nil)
+		0, true, columnGap, nil)
 	colSizes := make([]float64, len(columnBounds))
 	for i, bounds := range columnBounds {
 		colSizes[i] = bounds.base
 	}
 	rowBounds := resolveTracks(ctx, box, trackSizings(rows.sizes), b.Height, placed, children,
-		implicitY1, false, rowGap, colSizes)
+		0, false, rowGap, colSizes)
 	rowSizes := make([]float64, len(rowBounds))
 	for i, bounds := range rowBounds {
 		rowSizes[i] = bounds.base
@@ -1835,7 +2055,6 @@ place:
 		rowsPositions:    rowsPositions,
 		columnGap:        columnGap,
 		rowGap:           rowGap,
-		implicitY1:       implicitY1,
 		breaks:           breaks,
 		positioned:       positioned,
 		pageIsEmpty:      opts.PageIsEmpty,
@@ -1872,7 +2091,6 @@ type gridFragment struct {
 	colSizes, rowSizes              []float64
 	columnsPositions, rowsPositions []float64
 	columnGap, rowGap               float64
-	implicitY1                      int
 	breaks                          map[int]*gridRowBreak
 	positioned                      *positionedBoxes
 	pageIsEmpty                     bool
@@ -1901,6 +2119,9 @@ func wrapIndex(i, n int) (int, bool) {
 // gaps between them (CSS Grid 1 §12.1).
 func stacked(sizes []float64, from, to int, gap float64) float64 {
 	slice := negativeSlice(sizes, from, to)
+	if len(slice) == 0 {
+		return 0
+	}
 	return sumOf(slice) + float64(len(slice)-1)*gap
 }
 
@@ -2077,7 +2298,10 @@ func (g *gridFragment) run() BlockResult {
 	alignItems := style.AlignItems()
 	var newChildren []boxes.Box
 	newChildrenByRow := map[int][]rowChild{}
+	// The baseline is the one of the first row that has an item, and
+	// baselineRow is that row.
 	var baseline *float64
+	baselineRow := math.MaxInt
 	nextPage := PageBreak{Break: "any"}
 	childContentHeight := 0.0
 	for _, j := range thisPage {
@@ -2222,8 +2446,10 @@ func (g *gridFragment) run() BlockResult {
 
 		newChildren = append(newChildren, newChild)
 		newChildrenByRow[y] = append(newChildrenByRow[y], rowChild{x: x, box: newChild})
-		if baseline == nil && y == g.implicitY1 {
-			baseline = findInFlowBaseline(newChild, false)
+		if y < baselineRow {
+			if found := findInFlowBaseline(newChild, false); found != nil {
+				baseline, baselineRow = found, y
+			}
 		}
 	}
 
@@ -2242,7 +2468,6 @@ func (g *gridFragment) run() BlockResult {
 	newBox := g.container.CopyWithChildren(newChildren)
 	nb := newBox.Base()
 	if isInlineGrid(box) {
-		logging.Warnf(g.ctx.logger(), "Inline grids are not supported")
 		// The baseline is the first one of the first row, or 0 without one.
 		value := 0.0
 		if baseline != nil {

@@ -28,9 +28,13 @@ Inspired by [WeasyPrint](https://github.com/Kozea/WeasyPrint).
 Besides CSS 2.1 and the print modules above, pdfgen supports these properties
 and values. Declarations it cannot honor are ignored with a warning.
 
-- **Grid:** `repeat(auto-fill, <fixed track list>)` in `grid-template-columns`
-  and `grid-template-rows`. `auto-fit` behaves like `auto-fill`: empty tracks
-  are not collapsed. An axis keeps at most 10000 tracks.
+- **Grid:** `repeat(auto-fill, <fixed track list>)` and
+  `repeat(auto-fit, <fixed track list>)` in `grid-template-columns` and
+  `grid-template-rows`; `auto-fit` collapses the repeated tracks that hold no
+  item, with their gaps. Line placement with named lines and occurrence counts
+  (`name 2`, `name -1`, `span name 2`) and negative line numbers. `inline-grid`
+  shrinks to the sum of its columns and aligns on the baseline of its first
+  row. An axis keeps at most 10000 tracks.
 - **Overflow:** `overflow-x`, `overflow-y` and the two-value `overflow`,
   including `clip`. In paged media `auto` and `scroll` clip like `hidden`.
 - **Keywords and colors:** the `unset` keyword on every property, and
