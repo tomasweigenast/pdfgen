@@ -45,12 +45,15 @@ func TestSharedFontConfigurationStaysBounded(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// The first renderings warm caches that outlive the configuration, such
+	// as the shaper's, so that the heap is measured from the third.
 	render(0)
-	start := liveHeap()
 	render(1)
+	start := liveHeap()
+	render(2)
 	// What one rendering adds; without limits, about 2.7 MB each time.
 	grow := liveHeap() - start
-	for n := 2; n < 40; n++ {
+	for n := 3; n < 40; n++ {
 		render(n)
 		// The configuration forgets once about seven renderings passed
 		// its limits.

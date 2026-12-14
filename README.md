@@ -10,7 +10,7 @@ Inspired by [WeasyPrint](https://github.com/Kozea/WeasyPrint).
 
 ## Features
 
-- Pure Go, no cgo, deterministic output.
+- Pure Go, deterministic output; builds with cgo shape text with HarfBuzz (see [Text shaping](#text-shaping)).
 - HTML5 parsing, CSS 2.1 and the modules that matter for print:
   - Paged Media and Generated Content for Paged Media: `@page` rules and selectors, named pages, the 16 margin boxes, page counters, running elements, `string-set`, `target-counter`, footnotes, leaders, bleed and crop marks;
   - Fragmentation, including tables split across pages with repeated headers;
@@ -194,6 +194,7 @@ their value attached (`-j80`). `pdfgen -h` lists them all:
 | | `--hinting` | keep the hinting instructions of embedded fonts |
 | | `-c`, `--cache-folder FOLDER` | keep the image cache in this folder, removed at the end |
 | | `-z`, `--zoom FACTOR` | scale the pages of the PDF |
+| | `--shaper SHAPER` | text shaping engine: `auto`, `harfbuzz` or `gotext`; see [Text shaping](#text-shaping) |
 | HTML | `-e`, `--encoding ENCODING` | character encoding of the input |
 | | `-m`, `--media-type TYPE` | media type that media queries match, `print` by default |
 | | `-u`, `--base-url URL` | URL that relative references of the input resolve against |
@@ -286,6 +287,19 @@ Stylesheets can also come from files and URLs (`CSSFromFile`, `CSSFromURL`,
 `CSSFromReader`, `CSSGuess`). `PresentationalHints` turns attributes such as
 `bgcolor` into styles, `FullFonts` and `Hinting` control font embedding, and a
 `FontConfiguration` or a `CounterStyle` can be shared between renderings.
+
+### Text shaping
+
+`Shaper` (`--shaper`) chooses the engine that turns text into glyphs:
+`ShaperAuto` (`auto`, the default) uses HarfBuzz when the build includes it and
+the Go engine (`ShaperGoText`, `gotext`) otherwise. `ShaperHarfBuzz`
+(`harfbuzz`) needs a build with cgo; in one without it, rendering fails with an
+`*pdfgen.InputError`. An unknown value fails the same way.
+
+Builds without cgo, such as the release binaries, always shape with `gotext`.
+The two engines give the same layout in nearly every case, but a PDF file from
+a build with cgo and one from a build without it may differ slightly. The same
+build with the same options always writes the same bytes.
 
 ### PDF standards
 

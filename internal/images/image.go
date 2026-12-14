@@ -6,6 +6,7 @@ import (
 
 	"github.com/tomasweigenast/pdfgen/internal/pdf/stream"
 	"github.com/tomasweigenast/pdfgen/internal/text/fonts"
+	"github.com/tomasweigenast/pdfgen/internal/text/shape"
 	"github.com/tomasweigenast/pdfgen/internal/units"
 )
 
@@ -54,6 +55,9 @@ type Options struct {
 	// FontConfig holds the fonts of the document, used by the text of SVG
 	// images and extended by their @font-face rules.
 	FontConfig *fonts.FontConfiguration
+	// Shaper shapes the text of SVG images; nil chooses the automatic
+	// shaper.
+	Shaper shape.Shaper
 	// Logger receives the messages of the rendering; nil means
 	// logging.Logger.
 	Logger *slog.Logger

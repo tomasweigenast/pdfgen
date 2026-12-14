@@ -34,6 +34,7 @@ type config struct {
 	fullFonts, hinting      bool
 	cacheFolder             string
 	zoom                    float64
+	shaper                  string
 
 	encoding            string
 	mediaType           string

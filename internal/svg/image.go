@@ -9,6 +9,7 @@ import (
 	"github.com/tomasweigenast/pdfgen/internal/logging"
 	"github.com/tomasweigenast/pdfgen/internal/pdf/stream"
 	"github.com/tomasweigenast/pdfgen/internal/text/fonts"
+	"github.com/tomasweigenast/pdfgen/internal/text/shape"
 	"github.com/tomasweigenast/pdfgen/internal/units"
 	"github.com/tomasweigenast/pdfgen/internal/urls"
 )
@@ -47,8 +48,8 @@ func (i *Image) WithEnv(env images.SVGEnv) images.Image {
 
 // NewInlineLoader returns the function that makes the image of an svg
 // element of an HTML document, for boxes.Builder.InlineSVG.
-func NewInlineLoader(ctx context.Context, fetcher urls.Fetcher, getImage images.Getter, fontConfig *fonts.FontConfiguration, logger *slog.Logger) func(el *html.Element) (images.Image, error) {
-	env := Env{Context: ctx, Fetcher: fetcher, GetImage: getImage, FontConfig: fontConfig, Logger: logger}
+func NewInlineLoader(ctx context.Context, fetcher urls.Fetcher, getImage images.Getter, fontConfig *fonts.FontConfiguration, shaper shape.Shaper, logger *slog.Logger) func(el *html.Element) (images.Image, error) {
+	env := Env{Context: ctx, Fetcher: fetcher, GetImage: getImage, FontConfig: fontConfig, Shaper: shaper, Logger: logger}
 	return func(el *html.Element) (images.Image, error) {
 		baseURL := ""
 		if doc := el.Document(); doc != nil {

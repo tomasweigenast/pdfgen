@@ -29,14 +29,10 @@ type faceSize struct {
 	size int32
 }
 
-// NewContext returns a context laying out text with the fonts of fc.
+// NewContext returns a context laying out text with the fonts of fc and the
+// automatic shaper (see [ResolveShaper]).
 func NewContext(fc *fonts.FontConfiguration) *Context {
-	return &Context{
-		Fonts:       fc,
-		Shaper:      shape.NewCache(shape.Guard(shape.GoText{})),
-		hyphenators: map[hyphenatorKey]*hyphen.Hyphenator{},
-		charWidths:  map[faceSize]int{},
-	}
+	return NewContextShaper(fc, nil)
 }
 
 // hyphenator returns the dictionary for a language, or nil when there is

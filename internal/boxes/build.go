@@ -16,6 +16,7 @@ import (
 	"github.com/tomasweigenast/pdfgen/internal/html"
 	"github.com/tomasweigenast/pdfgen/internal/images"
 	"github.com/tomasweigenast/pdfgen/internal/logging"
+	"github.com/tomasweigenast/pdfgen/internal/text/shape"
 )
 
 // Builder turns the elements of a document and their computed styles into
@@ -35,6 +36,9 @@ type Builder struct {
 	// Logger receives the messages of the rendering; nil means
 	// logging.Logger.
 	Logger *slog.Logger
+	// Shaper shapes the text of the document; nil chooses the automatic
+	// shaper.
+	Shaper shape.Shaper
 	// Footnotes receives the footnotes taken out of the flow, in document
 	// order.
 	Footnotes []Box
