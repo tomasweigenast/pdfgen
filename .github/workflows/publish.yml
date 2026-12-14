@@ -93,13 +93,38 @@ jobs:
         env:
           RECOVERY_RUN_ID: ${{ inputs.recovery_run_id }}
         run: node .github/scripts/release.mjs restore
+      # Workflow scripts come from the commit that runs the workflow, not from
+      # the ref under test: older tags do not have them. They live outside the
+      # workspace so the tree stays clean for GoReleaser.
+      - uses: actions/checkout@v7
+        if: steps.restore.outputs.restored != 'true'
+        with:
+          ref: ${{ github.sha }}
+          path: .ci-tools
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - name: Move the workflow scripts out of the workspace
+        if: steps.restore.outputs.restored != 'true'
+        run: mv .ci-tools "$RUNNER_TEMP/ci-tools"
+      # HarfBuzz links statically through cgo; zig cross-compiles every target.
+      - name: Install zig
+        if: steps.restore.outputs.restored != 'true'
+        run: bash "$RUNNER_TEMP/ci-tools/.github/scripts/install-zig.sh" "$RUNNER_TEMP/zig"
+      - name: Write the macOS link stubs
+        if: steps.restore.outputs.restored != 'true'
+        run: bash "$RUNNER_TEMP/ci-tools/.github/scripts/macos-link-stubs.sh" "$RUNNER_TEMP/macos-link-stubs"
       # Build locally, then compare every existing asset before uploading anything.
       # This path works for both initial publication and partial-upload recovery.
       - uses: goreleaser/goreleaser-action@v7
+        env:
+          MACOS_LINK_STUBS: ${{ runner.temp }}/macos-link-stubs
         with:
           version: v2.18.3
           args: release --clean --skip=publish
         if: steps.restore.outputs.restored != 'true'
+      - name: Check the binaries' linkage
+        if: steps.restore.outputs.restored != 'true'
+        run: bash "$RUNNER_TEMP/ci-tools/.github/scripts/check-linkage.sh" dist
       - run: node .github/scripts/release.mjs assets
       - run: node .github/scripts/release.mjs check-assets
       - uses: actions/upload-artifact@v7

@@ -3,3 +3,4 @@
 dist
 testdata/results
 .DS_Store
+!.github/scripts/install-zig.sh

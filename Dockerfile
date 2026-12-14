@@ -1,9 +1,18 @@
 # syntax=docker/dockerfile:1
 
-# Compile on the runner architecture; Go cross-compiles for TARGETOS/TARGETARCH.
+# Compile on the runner architecture. HarfBuzz links statically through cgo, and
+# the pinned zig cross-compiles it with musl for TARGETOS/TARGETARCH.
 FROM --platform=$BUILDPLATFORM golang:1.27.1-bookworm AS build
 
 WORKDIR /src
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends xz-utils \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN --mount=type=bind,source=.github/scripts/install-zig.sh,target=/tmp/install-zig.sh \
+    bash /tmp/install-zig.sh /opt/zig
+ENV PATH=/opt/zig:$PATH
 
 # Keep module downloads cached when only application code changes.
 COPY go.mod go.sum ./
@@ -22,13 +31,21 @@ ARG COMMIT=unknown
 
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
-    CGO_ENABLED=0 \
+    --mount=type=cache,target=/root/.cache/zig \
+    case "$TARGETARCH" in \
+        amd64) zigarch=x86_64 ;; \
+        arm64) zigarch=aarch64 ;; \
+        *) echo "unsupported TARGETARCH $TARGETARCH" >&2; exit 1 ;; \
+    esac \
+    && CGO_ENABLED=1 \
+    CC="zig cc -target $zigarch-linux-musl" \
+    CXX="zig c++ -target $zigarch-linux-musl" \
     GOOS=$TARGETOS \
     GOARCH=$TARGETARCH \
     GOAMD64=v1 \
     go build \
         -trimpath \
-        -ldflags="-s -w -buildid= \
+        -ldflags="-s -w -buildid= -linkmode external -extldflags '-static -Wl,--strip-all' \
             -X github.com/tomasweigenast/pdfgen/internal/pdf/metadata.Version=$VERSION \
             -X main.commit=$COMMIT" \
         -o /out/pdfgen \

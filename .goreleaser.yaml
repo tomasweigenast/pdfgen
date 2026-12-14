@@ -4,14 +4,23 @@ builds:
   - id: pdfgen
     main: ./cmd/pdfgen
     binary: pdfgen
-    env: [CGO_ENABLED=0]
+    # HarfBuzz links statically through cgo; one Linux runner cross-compiles
+    # every target with the pinned zig (.github/scripts/install-zig.sh).
+    # Linux is fully static (musl). Windows imports only system DLLs. macOS
+    # links libSystem plus the libresolv/CoreFoundation/Security stubs that
+    # .github/scripts/macos-link-stubs.sh writes to $MACOS_LINK_STUBS.
+    env:
+      - CGO_ENABLED=1
+      - CC=zig cc -target {{ if eq .Arch "amd64" }}x86_64{{ else }}aarch64{{ end }}-{{ if eq .Os "darwin" }}macos{{ else if eq .Os "linux" }}linux-musl{{ else }}windows-gnu{{ end }}
+      - CXX=zig c++ -target {{ if eq .Arch "amd64" }}x86_64{{ else }}aarch64{{ end }}-{{ if eq .Os "darwin" }}macos{{ else if eq .Os "linux" }}linux-musl{{ else }}windows-gnu{{ end }}
+      - '{{ if eq .Os "darwin" }}CGO_LDFLAGS=-L{{ .Env.MACOS_LINK_STUBS }} -F{{ .Env.MACOS_LINK_STUBS }}{{ end }}'
     goos: [darwin, linux, windows]
     goarch: [amd64, arm64]
     goamd64: [v1]
     flags: [-trimpath]
     mod_timestamp: '{{ .CommitTimestamp }}'
     ldflags:
-      - -s -w -buildid= -X github.com/tomasweigenast/pdfgen/internal/pdf/metadata.Version={{ .Version }} -X main.commit={{ .FullCommit }}
+      - -s -w -buildid= {{ if eq .Os "linux" }}-linkmode external -extldflags '-static -Wl,--strip-all'{{ end }} -X github.com/tomasweigenast/pdfgen/internal/pdf/metadata.Version={{ .Version }} -X main.commit={{ .FullCommit }}
 archives:
   - id: archives
     ids: [pdfgen]
