@@ -1,0 +1,4 @@
+# The generator verifies the exact bytes of these files.
+hb/** -text
+manifest.json -text
+source_stamp.h -text
