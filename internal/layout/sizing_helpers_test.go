@@ -16,7 +16,7 @@ import (
 
 // parseBoxes builds the box tree of a document and returns the boxes made
 // by the elements called tag, in tree order.
-func parseBoxes(t *testing.T, source, tag string) []boxes.Box {
+func parseBoxes(t testing.TB, source, tag string) []boxes.Box {
 	t.Helper()
 	doc := csstest.Parse(t, source)
 	env := csstest.Environment()

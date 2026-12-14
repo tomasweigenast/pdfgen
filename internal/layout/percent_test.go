@@ -175,16 +175,16 @@ func TestRadiiUseBorderDimensionsAndRemovedDecorations(t *testing.T) {
 	resolvePercentages(box, size(300, 200))
 	resolveRadiiPercentages(box)
 	b := box.Base()
-	wrongRoundCorners := b.BorderTopLeftRadius != (boxes.Radius{X: 100, Y: 25}) ||
-		b.BorderBottomRightRadius != b.BorderTopLeftRadius
-	wrongSquareCorners := b.BorderTopRightRadius != (boxes.Radius{}) || b.BorderBottomLeftRadius != (boxes.Radius{})
+	r := b.Radii()
+	wrongRoundCorners := r.TopLeft != (boxes.Radius{X: 100, Y: 25}) || r.BottomRight != r.TopLeft
+	wrongSquareCorners := r.TopRight != (boxes.Radius{}) || r.BottomLeft != (boxes.Radius{})
 	if wrongRoundCorners || wrongSquareCorners {
-		t.Fatalf("radii = %+v %+v %+v %+v", b.BorderTopLeftRadius, b.BorderTopRightRadius, b.BorderBottomRightRadius, b.BorderBottomLeftRadius)
+		t.Fatalf("radii = %+v", r)
 	}
 	b.RemoveDecorationSides = boxes.SideTop
 	resolveRadiiPercentages(box)
-	if b.BorderTopLeftRadius != (boxes.Radius{}) || b.BorderBottomRightRadius != (boxes.Radius{X: 100, Y: 25}) {
-		t.Fatalf("removed top radii = %+v %+v", b.BorderTopLeftRadius, b.BorderBottomRightRadius)
+	if r := b.Radii(); r.TopLeft != (boxes.Radius{}) || r.BottomRight != (boxes.Radius{X: 100, Y: 25}) {
+		t.Fatalf("removed top radii = %+v", r)
 	}
 }
 

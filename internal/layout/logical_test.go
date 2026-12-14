@@ -131,12 +131,12 @@ func divGeometry(page *boxes.PageBox) string {
 		if b.ElementTag != "div" {
 			continue
 		}
-		fmt.Fprintf(&out, "div at (%g, %g) %g × %g margins %g %g %g %g paddings %g %g %g %g borders %g %g %g %g radii %v %v %v %v\n",
+		fmt.Fprintf(&out, "div at (%g, %g) %g × %g margins %g %g %g %g paddings %g %g %g %g borders %g %g %g %g radii %v\n",
 			b.PositionX, b.PositionY, b.Width.V, b.Height.V,
 			b.MarginTop.V, b.MarginRight.V, b.MarginBottom.V, b.MarginLeft.V,
 			b.PaddingTop, b.PaddingRight, b.PaddingBottom, b.PaddingLeft,
 			b.BorderTopWidth, b.BorderRightWidth, b.BorderBottomWidth, b.BorderLeftWidth,
-			b.BorderTopLeftRadius, b.BorderTopRightRadius, b.BorderBottomRightRadius, b.BorderBottomLeftRadius)
+			b.Radii())
 	}
 	return out.String()
 }

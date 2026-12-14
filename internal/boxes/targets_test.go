@@ -80,7 +80,7 @@ func TestMissingCountersLinkTheBoxToItself(t *testing.T) {
 		t.Error("the box was not collected")
 	}
 	box.SetMissingLink(nil)
-	if box.MissingLink() != nil || box.MissingLinkBox != nil {
+	if box.MissingLink() != nil || box.MissingLinkBox() != nil {
 		t.Error("clearing the link failed")
 	}
 }

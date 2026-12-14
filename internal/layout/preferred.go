@@ -258,6 +258,59 @@ type intrinsicLine struct {
 	empty bool
 }
 
+// textKey identifies a measure of the lines of a text.
+type textKey struct {
+	text                          string
+	style                         *linebreak.Style
+	justification                 float64
+	lineStart, minimum, firstLine bool
+}
+
+// textLines are the widths of the lines of a text, wrapped at every break
+// opportunity for its min-content width and not wrapped for its max-content
+// width. stopped tells that only its first line was asked for and that more
+// lines follow it.
+type textLines struct {
+	widths  []float64
+	stopped bool
+}
+
+// textLineWidths measures the lines of text, once per layout: inline
+// content is measured again for each container that shrinks to fit around
+// it and for each pass of the layout. The widths returned are shared and
+// must not be changed.
+func (ctx *Context) textLineWidths(text string, style *linebreak.Style, justification float64, lineStart, minimum, firstLine bool) textLines {
+	key := textKey{text: text, style: style, justification: justification, lineStart: lineStart, minimum: minimum, firstLine: firstLine}
+	if lines, ok := ctx.textWidths[key]; ok {
+		return lines
+	}
+	var maxWidth *float64
+	if minimum {
+		maxWidth = new(float64)
+	}
+	var lines textLines
+	for resume := 0; ; {
+		split := linebreak.SplitFirstLine(ctx.Text, text[resume:], style, maxWidth, justification, lineStart, true)
+		lines.widths = append(lines.widths, split.Width)
+		if firstLine && split.ResumeIndex > 0 {
+			lines.stopped = true
+			break
+		}
+		if firstLine || split.ResumeIndex < 0 {
+			break
+		}
+		resume += split.ResumeIndex
+	}
+	if ctx.splitAgain {
+		return lines
+	}
+	if ctx.textWidths == nil {
+		ctx.textWidths = make(map[textKey]textLines)
+	}
+	ctx.textWidths[key] = lines
+	return lines
+}
+
 func inlineLineWidths(
 	ctx *Context,
 	box boxes.Parent,
@@ -303,28 +356,12 @@ func inlineLineWidths(
 			if isLineStart && collapsesSpaces(child) {
 				text = strings.TrimLeft(text, " ")
 			}
-			var maxWidth *float64
-			if minimum {
-				maxWidth = new(float64)
+			measured := ctx.textLineWidths(text, child.Style.LineBreakStyle(), child.JustificationSpacing, isLineStart, minimum, firstLine)
+			if measured.stopped {
+				return append(widths, current+measured.widths[0]+textIndent)
 			}
-			for resume := 0; ; {
-				split := linebreak.SplitFirstLine(
-					ctx.Text,
-					text[resume:],
-					child.Style.LineBreakStyle(),
-					maxWidth,
-					child.JustificationSpacing,
-					isLineStart,
-					true,
-				)
-				lines = append(lines, intrinsicLine{width: split.Width, empty: split.Width == 0})
-				if firstLine && split.ResumeIndex > 0 {
-					return append(widths, current+split.Width+textIndent)
-				}
-				if firstLine || split.ResumeIndex < 0 {
-					break
-				}
-				resume += split.ResumeIndex
+			for _, width := range measured.widths {
+				lines = append(lines, intrinsicLine{width: width, empty: width == 0})
 			}
 			last, _ := utf8.DecodeLastRuneInString(text)
 			if text == "" {
