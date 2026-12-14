@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"os"
 	"runtime"
 	"strconv"
 	"strings"
@@ -119,16 +118,12 @@ type mappedFont struct {
 }
 
 func openFontData(path string) (fontData, error) {
-	st, err := os.Stat(path)
-	if err != nil {
-		return fontData{}, err
-	}
 	file, err := fontfile.Open(path)
 	if err != nil {
 		return fontData{}, err
 	}
 	raw := file.Bytes()
-	key := fmt.Appendf(nil, "%q %d %d", file.Path(), len(raw), st.ModTime().UnixNano())
+	key := fmt.Appendf(nil, "%q %s", file.Path(), file.Version())
 	sum := sha256.Sum256(key)
 	mapping := &mappedFont{file: file}
 	runtime.AddCleanup(mapping, (*fontfile.File).Release, file)

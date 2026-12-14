@@ -18,8 +18,8 @@
 //
 // # Sharing
 //
-// Open keeps a process-wide cache keyed by cleaned path, size and
-// modification time. While a file is open, further Opens of the same,
+// Open keeps a process-wide cache keyed by cleaned path, size, modification
+// time and, on Unix systems, device and inode. While a file is open, further Opens of the same,
 // unchanged file return the same *File, so two documents, or two faces of one
 // collection, share one mapping. A file that changed on disk gets a new
 // mapping; the old one lives on until its holders release it.
@@ -48,6 +48,8 @@ type key struct {
 	path  string
 	size  int64
 	mtime time.Time
+	dev   uint64
+	ino   uint64
 }
 
 // File is an opened font file. Use it through Open, Retain and Release.
@@ -74,7 +76,8 @@ func Open(path string) (*File, error) {
 	if !st.Mode().IsRegular() {
 		return nil, fmt.Errorf("fontfile: %s is not a regular file", path)
 	}
-	k := key{path, st.Size(), st.ModTime()}
+	dev, ino := fileID(st)
+	k := key{path, st.Size(), st.ModTime(), dev, ino}
 	mu.Lock()
 	if f := cache[k]; f != nil {
 		f.refs++
@@ -145,6 +148,13 @@ func (f *File) Bytes() []byte {
 
 // Path returns the cleaned path the file was opened with.
 func (f *File) Path() string { return f.key.path }
+
+// Version identifies the state of the file on disk that f holds: two Files
+// with the same path and Version hold the same bytes.
+func (f *File) Version() string {
+	k := f.key
+	return fmt.Sprintf("%d %d %d %d", k.size, k.mtime.UnixNano(), k.dev, k.ino)
+}
 
 // NumFaces returns the number of faces: the count of a TrueType collection,
 // 1 for a single font, and 0 when the data is too short to tell.
