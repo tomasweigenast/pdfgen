@@ -19,7 +19,7 @@
 // # Sharing
 //
 // Open keeps a process-wide cache keyed by cleaned path, size, modification
-// time and, on Unix systems, device and inode. While a file is open, further Opens of the same,
+// time and, on Unix and Windows, the file's identity on its volume. While a file is open, further Opens of the same,
 // unchanged file return the same *File, so two documents, or two faces of one
 // collection, share one mapping. A file that changed on disk gets a new
 // mapping; the old one lives on until its holders release it.
@@ -76,7 +76,7 @@ func Open(path string) (*File, error) {
 	if !st.Mode().IsRegular() {
 		return nil, fmt.Errorf("fontfile: %s is not a regular file", path)
 	}
-	dev, ino := fileID(st)
+	dev, ino := fileID(path, st)
 	k := key{path, st.Size(), st.ModTime(), dev, ino}
 	mu.Lock()
 	if f := cache[k]; f != nil {

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -130,12 +129,10 @@ func TestInstalledCollectionSnapshotSurvivesFileReplacement(t *testing.T) {
 	if err := os.Rename(nextPath, path); err != nil {
 		t.Fatal(err)
 	}
-	if runtime.GOOS != "windows" {
-		// File systems with coarse timestamps can give the replacement the
-		// same size and modification time as the original.
-		if err := os.Chtimes(path, original.ModTime(), original.ModTime()); err != nil {
-			t.Fatal(err)
-		}
+	// File systems with coarse timestamps can give the replacement the same
+	// size and modification time as the original.
+	if err := os.Chtimes(path, original.ModTime(), original.ModTime()); err != nil {
+		t.Fatal(err)
 	}
 
 	prefix, _, _ := strings.Cut(first.ID, "-")
