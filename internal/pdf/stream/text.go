@@ -65,6 +65,13 @@ func (s *Stream) ShowRun(run *linebreak.Run, text string, shift *float64) {
 
 		var cid uint16
 		switch {
+		case g.Failed() && run.Ellipsis == "":
+			// The shaper failed on the run, and said so once: the
+			// glyph is drawn as .notdef without a warning for each
+			// character. An ellipsis takes the default branch, which
+			// keeps its ToUnicode mapping.
+			r, _ := utf8.DecodeRuneInString(text[min(run.Start+g.Cluster, len(text)):])
+			cid = font.MissingCID(r, math.RoundToEven(toTJ(advance)))
 		case g.Missing() && run.Ellipsis == "":
 			r, _ := utf8.DecodeRuneInString(text[min(run.Start+g.Cluster, len(text)):])
 			logging.Warnf(s.opts.Logger, ".notdef glyph rendered for Unicode string unsupported by fonts: \"%s\" (U+%04X)", string(r), r)
