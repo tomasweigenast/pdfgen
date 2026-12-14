@@ -24,4 +24,8 @@ func TestUnavailable(t *testing.T) {
 	if subset != nil || err != ErrUnavailable {
 		t.Fatalf("NewSubset() = (%v, %v)", subset, err)
 	}
+	instance, err := NewSubsetInstance(nil, nil, 0, nil)
+	if instance != nil || err != ErrUnavailable {
+		t.Fatalf("NewSubsetInstance() = (%v, %v)", instance, err)
+	}
 }

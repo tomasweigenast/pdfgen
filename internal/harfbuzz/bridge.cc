@@ -111,7 +111,8 @@ pdf_hb_shape(hb_font_t *font, hb_buffer_t *buffer,
 
 hb_blob_t *
 pdf_hb_subset(hb_face_t *face, const uint32_t *glyphs, uint32_t count,
-              uint32_t flags)
+              uint32_t flags, int instance, const uint32_t *axis_tags,
+              const float *axis_values, uint32_t axis_count)
 {
   hb_subset_input_t *input = hb_subset_input_create_or_fail();
   if (!input)
@@ -157,8 +158,24 @@ pdf_hb_subset(hb_face_t *face, const uint32_t *glyphs, uint32_t count,
       hb_set_add(drop, tag);
   }
 
+  bool pinned = true;
+  if (instance)
+  {
+    // Pin every axis to its default first, so that axes the caller does not
+    // name keep their default value and the result has no variations.
+    pinned = hb_subset_input_pin_all_axes_to_default(input, face);
+    for (uint32_t i = 0; pinned && i < axis_count; ++i)
+    {
+      // An axis the face does not have is ignored, as when shaping.
+      hb_ot_var_axis_info_t info;
+      if (!hb_ot_var_find_axis_info(face, axis_tags[i], &info))
+        continue;
+      pinned = hb_subset_input_pin_axis_location(input, face, axis_tags[i], axis_values[i]);
+    }
+  }
+
   hb_face_t *subset = nullptr;
-  if (hb_set_allocation_successful(keep) && hb_map_allocation_successful(mapping) &&
+  if (pinned && hb_set_allocation_successful(keep) && hb_map_allocation_successful(mapping) &&
       hb_set_allocation_successful(drop))
     subset = hb_subset_or_fail(face, input);
   hb_subset_input_destroy(input);

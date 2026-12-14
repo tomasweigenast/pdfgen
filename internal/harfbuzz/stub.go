@@ -29,6 +29,11 @@ func NewFont(*Face, int32, int32, []int32) (*Font, error) { return nil, ErrUnava
 // NewShaper returns ErrUnavailable.
 func NewShaper() (*Shaper, error) { return nil, ErrUnavailable }
 
+// NewSubsetInstance returns ErrUnavailable.
+func NewSubsetInstance(*Face, []uint32, SubsetFlags, []AxisValue) (*Subset, error) {
+	return nil, ErrUnavailable
+}
+
 // NewSubset returns ErrUnavailable.
 func NewSubset(*Face, []uint32, SubsetFlags) (*Subset, error) { return nil, ErrUnavailable }
 

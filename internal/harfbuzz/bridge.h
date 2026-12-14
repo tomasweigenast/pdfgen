@@ -37,7 +37,9 @@ int64_t pdf_hb_shape(hb_font_t *font, hb_buffer_t *buffer,
                      pdf_hb_glyph *dst, uint32_t capacity);
 
 hb_blob_t *pdf_hb_subset(hb_face_t *face, const uint32_t *glyphs,
-                        uint32_t count, uint32_t flags);
+                        uint32_t count, uint32_t flags, int instance,
+                        const uint32_t *axis_tags, const float *axis_values,
+                        uint32_t axis_count);
 
 #ifdef __cplusplus
 }

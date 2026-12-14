@@ -2,7 +2,6 @@ package fonts
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -10,7 +9,6 @@ import (
 
 	gtfont "github.com/tomasweigenast/pdfgen/internal/gotext/font"
 
-	"github.com/tomasweigenast/pdfgen/internal/logging"
 	"github.com/tomasweigenast/pdfgen/internal/pdf/fonts/subset"
 	"github.com/tomasweigenast/pdfgen/internal/pdf/writer"
 )
@@ -77,35 +75,7 @@ func (f *Font) fontFile(o BuildOptions) ([]byte, error) {
 		}
 		return f.wholeFont()
 	}
-	opts := subset.Options{KeepNotdef: len(f.missing) > 0, Hinting: o.Hinting, Blank: blank}
-	parsed := f.parsed
-	if f.sparse != nil {
-		data, err := f.sparse.Subset(f.order, opts)
-		if err == nil {
-			return data, nil
-		}
-		// Content streams already contain the subset CIDs. The retry must
-		// use the same glyph order even if parsing the whole face fails.
-		var parseErr error
-		parsed, parseErr = subset.ParseInstance(f.Face.Raw, f.Face.Index, f.coords)
-		if parseErr != nil {
-			return nil, errors.Join(err, fmt.Errorf("retrying font parse: %w", parseErr))
-		}
-		data, retryErr := parsed.Subset(f.order, opts)
-		if retryErr != nil {
-			return nil, errors.Join(err, fmt.Errorf("retrying font subset: %w", retryErr))
-		}
-		return data, nil
-	}
-	data, err := parsed.Subset(f.order, opts)
-	if errors.Is(err, subset.ErrCharStrings) {
-		// The glyphs are already numbered for the subset: the whole font
-		// cannot replace it, but a subset of the charstrings as they are can.
-		logging.Warnf(f.log, "Unable to optimize %q, keeping its glyph programs as they are: %v", f.Family, err)
-		opts.KeepCharStrings = true
-		data, err = parsed.Subset(f.order, opts)
-	}
-	return data, err
+	return f.subsetProgram(o)
 }
 
 // tables returns the advances and the texts to write: those of the glyphs
@@ -123,12 +93,11 @@ func (f *Font) tables(full bool) (widths map[uint16]float64, text map[uint16]str
 
 	// The first, lowest, code point of a glyph is the text it copies as.
 	lowest := make(map[uint16]rune, f.glyphCount)
-	for it := f.Face.GoText.Cmap.Iter(); it.Next(); {
-		r, gid := it.Char()
-		if cur, ok := lowest[uint16(gid)]; !ok || r < cur {
+	eachChar(f.Face.GoText.Cmap, func(r rune, gid gtfont.GID) {
+		if cur, ok := lowest[uint16(gid)]; gid <= 0xFFFF && (!ok || r < cur) {
 			lowest[uint16(gid)] = r
 		}
-	}
+	})
 	text = make(map[uint16]string, len(lowest))
 	for gid, r := range lowest {
 		text[f.fullCID(gid)] = string(r)
@@ -193,6 +162,9 @@ func (f *Font) dictionary(pdf *writer.PDF, file writer.Ref, full bool, o BuildOp
 		"W", widthsArray(widths),
 		"FontDescriptor", descriptorRef,
 	)
+	if f.cidToGID != nil && !cff {
+		cidDict.Set("CIDToGIDMap", pdf.Add(&writer.Stream{Data: cidToGIDMap(f.cidToGID), Compress: &compress}))
+	}
 	if f.UsesVertical() {
 		// Codes without metrics hang from the ascender, one em apart.
 		cidDict.Set("DW2", writer.Array{writer.Int(f.Ascent), writer.Int(-1000)})
@@ -400,4 +372,14 @@ func (f *Font) notdefCMap(vertical bool) []byte {
 		"end",
 	)
 	return []byte(strings.Join(lines, "\n"))
+}
+
+// cidToGIDMap returns the data of a CIDToGIDMap stream: the glyph of each
+// CID, in two bytes (ISO 32000-1 table 117).
+func cidToGIDMap(gids []uint16) []byte {
+	out := make([]byte, 2*len(gids))
+	for cid, gid := range gids {
+		out[2*cid], out[2*cid+1] = byte(gid>>8), byte(gid)
+	}
+	return out
 }
