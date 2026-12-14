@@ -184,8 +184,8 @@ func TestFloatClearancePushesBlockBelowFloats(t *testing.T) {
 	_, body := pageBody(t, page)
 	divs := expectChildren(t, body, 3)
 	cleared := divs[1].Base()
-	if cleared.Clearance == nil || *cleared.Clearance != 45 || cleared.PositionY != 45 {
-		t.Fatalf("clearance = %v, margin box at y = %g; want 45, 45", cleared.Clearance, cleared.PositionY)
+	if cleared.Clearance() == nil || *cleared.Clearance() != 45 || cleared.PositionY != 45 {
+		t.Fatalf("clearance = %v, margin box at y = %g; want 45, 45", cleared.Clearance(), cleared.PositionY)
 	}
 	if got := divs[1].BorderBoxY(); got != 50 {
 		t.Errorf("top border edge of the cleared block = %g, want 50", got)

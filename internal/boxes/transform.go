@@ -23,7 +23,7 @@ func SetTransformationMatrices(root Box) {
 		return
 	}
 	if _, inline := root.(*InlineBox); !inline {
-		root.Base().TransformationMatrix = transformationMatrix(root)
+		root.Base().SetTransformationMatrix(transformationMatrix(root))
 	}
 	for _, c := range AllChildren(root) {
 		SetTransformationMatrices(c)

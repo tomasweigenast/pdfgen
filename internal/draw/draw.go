@@ -55,7 +55,7 @@ func drawStackingContext(s *stream.Stream, ctx *StackingContext) {
 
 	// A transform that cannot be applied hides the box, like one without an
 	// inverse (CSS Transforms 1 §2).
-	if m := base.TransformationMatrix; m != nil && !usableTransform(*m, s.CTM()) {
+	if m := base.TransformationMatrix(); m != nil && !usableTransform(*m, s.CTM()) {
 		return
 	}
 
@@ -70,7 +70,7 @@ func drawStackingContext(s *stream.Stream, ctx *StackingContext) {
 	// filter applies in the space of s.
 	var local *stream.Stream
 	var lx, ly, lwidth, lheight float64
-	m := base.TransformationMatrix
+	m := base.TransformationMatrix()
 	if effect {
 		x, y, width, height = s.PageBounds()
 		if len(filters) > 0 && m != nil {
@@ -158,7 +158,7 @@ func drawStackingContext(s *stream.Stream, ctx *StackingContext) {
 		}
 		s.PushState()
 		if mask != nil {
-			applyMask(s, mask, base.TransformationMatrix, x, y, width, height)
+			applyMask(s, mask, base.TransformationMatrix(), x, y, width, height)
 			if opacity < 1 {
 				setGroupAlpha(s, opacity)
 			}

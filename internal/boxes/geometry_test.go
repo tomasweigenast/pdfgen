@@ -80,11 +80,13 @@ func TestRoundedBoxesShrinkWithTheBorder(t *testing.T) {
 	b := &boxes.BoxFields{
 		Width: units.F(80), Height: units.F(40),
 		BorderTopWidth: 5, BorderRightWidth: 5, BorderBottomWidth: 5, BorderLeftWidth: 5,
-		BorderTopLeftRadius:     boxes.Radius{X: 20, Y: 10},
-		BorderTopRightRadius:    boxes.Radius{X: 4, Y: 4},
-		BorderBottomRightRadius: boxes.Radius{X: 0, Y: 0},
-		BorderBottomLeftRadius:  boxes.Radius{X: 9, Y: 30},
 	}
+	b.SetRadii(boxes.Radii{
+		TopLeft:     boxes.Radius{X: 20, Y: 10},
+		TopRight:    boxes.Radius{X: 4, Y: 4},
+		BottomRight: boxes.Radius{X: 0, Y: 0},
+		BottomLeft:  boxes.Radius{X: 9, Y: 30},
+	})
 	border := b.RoundedBorderBox()
 	if border.Rect != (boxes.Rect{X: 0, Y: 0, Width: 90, Height: 50}) || border.TopLeft != (boxes.Radius{X: 20, Y: 10}) {
 		t.Errorf("border box = %+v", border)
@@ -111,10 +113,10 @@ func TestRoundedBoxesShrinkWithTheBorder(t *testing.T) {
 
 func TestRoundedBoxScalesOverlappingRadii(t *testing.T) {
 	b := &boxes.BoxFields{
-		Width:               units.F(100),
-		Height:              units.F(100),
-		BorderTopLeftRadius: boxes.Radius{X: 80, Y: 10}, BorderTopRightRadius: boxes.Radius{X: 80, Y: 10},
+		Width:  units.F(100),
+		Height: units.F(100),
 	}
+	b.SetRadii(boxes.Radii{TopLeft: boxes.Radius{X: 80, Y: 10}, TopRight: boxes.Radius{X: 80, Y: 10}})
 	got := b.RoundedBorderBox()
 	want := boxes.Radius{X: 50, Y: 6.25}
 	if got.TopLeft != want || got.TopRight != want {
@@ -123,7 +125,8 @@ func TestRoundedBoxScalesOverlappingRadii(t *testing.T) {
 }
 
 func TestRoundedBoxClampsHugeRadii(t *testing.T) {
-	b := &boxes.BoxFields{Width: units.F(10), Height: units.F(10), BorderTopLeftRadius: boxes.Radius{X: math.Inf(1), Y: -3}}
+	b := &boxes.BoxFields{Width: units.F(10), Height: units.F(10)}
+	b.SetRadii(boxes.Radii{TopLeft: boxes.Radius{X: math.Inf(1), Y: -3}})
 	got := b.RoundedBorderBox()
 	if math.IsInf(got.TopLeft.X, 0) || got.TopLeft.Y != 0 {
 		t.Errorf("radius = %+v, want a finite x and a zero y", got.TopLeft)

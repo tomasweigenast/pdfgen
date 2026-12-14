@@ -10,7 +10,9 @@ import (
 )
 
 // The sizes of the boxes are pinned on 64-bit platforms, where they decide
-// how much memory a large document keeps. The alignment of the fields is
+// how much memory a large document keeps: the fields that few boxes set are
+// kept apart, so that TextBox and BlockBox fit the 448-byte allocation size
+// class and LineBox and TableCellBox the 512-byte one. The alignment of the fields is
 // different on 32-bit platforms, so the sizes are not pinned there.
 func TestBoxSizes(t *testing.T) {
 	if unsafe.Sizeof(uintptr(0)) != 8 {
@@ -21,13 +23,14 @@ func TestBoxSizes(t *testing.T) {
 		size uintptr
 		want uintptr
 	}{
-		{"BoxFields", unsafe.Sizeof(boxes.BoxFields{}), 664},
-		{"ParentFields", unsafe.Sizeof(boxes.ParentFields{}), 688},
-		{"BlockBox", unsafe.Sizeof(boxes.BlockBox{}), 696},
-		{"LineBox", unsafe.Sizeof(boxes.LineBox{}), 760},
-		{"InlineBox", unsafe.Sizeof(boxes.InlineBox{}), 688},
-		{"InlineBlockBox", unsafe.Sizeof(boxes.InlineBlockBox{}), 688},
-		{"TextBox", unsafe.Sizeof(boxes.TextBox{}), 696},
+		{"BoxFields", unsafe.Sizeof(boxes.BoxFields{}), 416},
+		{"ParentFields", unsafe.Sizeof(boxes.ParentFields{}), 440},
+		{"BlockBox", unsafe.Sizeof(boxes.BlockBox{}), 448},
+		{"LineBox", unsafe.Sizeof(boxes.LineBox{}), 512},
+		{"InlineBox", unsafe.Sizeof(boxes.InlineBox{}), 440},
+		{"InlineBlockBox", unsafe.Sizeof(boxes.InlineBlockBox{}), 440},
+		{"TextBox", unsafe.Sizeof(boxes.TextBox{}), 448},
+		{"TableCellBox", unsafe.Sizeof(boxes.TableCellBox{}), 512},
 	} {
 		if tt.size != tt.want {
 			t.Errorf("%s size = %d bytes, want %d", tt.name, tt.size, tt.want)

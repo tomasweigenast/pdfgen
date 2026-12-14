@@ -58,13 +58,17 @@ func layoutBoxBackgrounds(page *boxes.PageBox, box boxes.Box, getImage images.Ge
 	}
 	var err error
 	if source := style.BorderImageSource(); source.Type != "none" {
-		b.BorderImage, err = loadBackgroundImage(source, getImage, images.OrientationFromImage)
+		var img images.Image
+		img, err = loadBackgroundImage(source, getImage, images.OrientationFromImage)
+		b.SetBorderImage(img)
 		if err != nil {
 			return err
 		}
 	}
 	if source := style.MaskBorderSource(); source.Type != "none" {
-		b.MaskBorderImage, err = loadBackgroundImage(source, getImage, images.OrientationFromImage)
+		var img images.Image
+		img, err = loadBackgroundImage(source, getImage, images.OrientationFromImage)
+		b.SetMaskBorderImage(img)
 		if err != nil {
 			return err
 		}

@@ -94,10 +94,11 @@ func clampRadius(r float64) float64 {
 // the border box. Radii that overlap are scaled down (CSS Backgrounds 3
 // §5.5).
 func (b *BoxFields) RoundedBox(bt, br, bb, bl float64) RoundedBox {
-	tl := Radius{clampRadius(b.BorderTopLeftRadius.X - bl), clampRadius(b.BorderTopLeftRadius.Y - bt)}
-	tr := Radius{clampRadius(b.BorderTopRightRadius.X - br), clampRadius(b.BorderTopRightRadius.Y - bt)}
-	brr := Radius{clampRadius(b.BorderBottomRightRadius.X - br), clampRadius(b.BorderBottomRightRadius.Y - bb)}
-	blr := Radius{clampRadius(b.BorderBottomLeftRadius.X - bl), clampRadius(b.BorderBottomLeftRadius.Y - bb)}
+	r := b.Radii()
+	tl := Radius{clampRadius(r.TopLeft.X - bl), clampRadius(r.TopLeft.Y - bt)}
+	tr := Radius{clampRadius(r.TopRight.X - br), clampRadius(r.TopRight.Y - bt)}
+	brr := Radius{clampRadius(r.BottomRight.X - br), clampRadius(r.BottomRight.Y - bb)}
+	blr := Radius{clampRadius(r.BottomLeft.X - bl), clampRadius(r.BottomLeft.Y - bb)}
 
 	x := b.BorderBoxX() + bl
 	y := b.BorderBoxY() + bt

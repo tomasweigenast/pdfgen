@@ -283,7 +283,7 @@ func collectPageContent(ctx *Context, pages []*boxes.PageBox) {
 
 		for child := range boxes.Descendants(page, false) {
 			base := child.Base()
-			if base.BookmarkLabel != "" {
+			if base.BookmarkLabel() != "" {
 				checklist := &seen
 				switch {
 				case strings.HasSuffix(base.ElementTag, "::before"):
@@ -292,17 +292,17 @@ func collectPageContent(ctx *Context, pages []*boxes.PageBox) {
 					checklist = &seenAfter
 				}
 				if slices.Contains(*checklist, base.Element) {
-					base.BookmarkLabel = ""
+					base.SetBookmarkLabel("")
 				} else {
 					*checklist = append(*checklist, base.Element)
 				}
 			}
 
-			if link := base.MissingLinkBox; link != nil {
+			if link := base.MissingLinkBox(); link != nil {
 				refreshContentLists(ctx, child, link, pageCounters)
 			}
 
-			for _, item := range base.StringSet {
+			for _, item := range base.StringSet() {
 				if ctx.StringSet[item.Name] == nil {
 					ctx.StringSet[item.Name] = make(map[int][]string)
 				}
@@ -328,18 +328,18 @@ func refreshContentLists(ctx *Context, child, link boxes.Box, pageCounters targe
 		if item == nil {
 			continue
 		}
-		if token == "bookmark-label" && base.BookmarkLabel == "" {
+		if token == "bookmark-label" && base.BookmarkLabel() == "" {
 			// A label removed as a repetition stays removed.
 			continue
 		}
 		item.ParseAgain(pageCounters)
 		if token == "bookmark-label" {
-			base.BookmarkLabel = original.BookmarkLabel
+			base.SetBookmarkLabel(original.BookmarkLabel())
 		}
 	}
 	// Computing a string again replaces the list of the original box, which
 	// its fragments do not follow.
 	if base != original {
-		base.StringSet = slices.Clone(original.StringSet)
+		base.SetStringSet(slices.Clone(original.StringSet()))
 	}
 }

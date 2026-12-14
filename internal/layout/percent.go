@@ -322,15 +322,16 @@ func hasIntrinsicSizing(box boxes.Box) bool {
 func resolveRadiiPercentages(box boxes.Box) {
 	b := box.Base()
 	style := b.Style
+	var radii boxes.Radii
 	corners := [...]struct {
 		sides boxes.DecorationSides
 		value props.LengthPair
 		dst   *boxes.Radius
 	}{
-		{boxes.SideTop | boxes.SideLeft, style.BorderTopLeftRadius(), &b.BorderTopLeftRadius},
-		{boxes.SideTop | boxes.SideRight, style.BorderTopRightRadius(), &b.BorderTopRightRadius},
-		{boxes.SideBottom | boxes.SideRight, style.BorderBottomRightRadius(), &b.BorderBottomRightRadius},
-		{boxes.SideBottom | boxes.SideLeft, style.BorderBottomLeftRadius(), &b.BorderBottomLeftRadius},
+		{boxes.SideTop | boxes.SideLeft, style.BorderTopLeftRadius(), &radii.TopLeft},
+		{boxes.SideTop | boxes.SideRight, style.BorderTopRightRadius(), &radii.TopRight},
+		{boxes.SideBottom | boxes.SideRight, style.BorderBottomRightRadius(), &radii.BottomRight},
+		{boxes.SideBottom | boxes.SideLeft, style.BorderBottomLeftRadius(), &radii.BottomLeft},
 	}
 	for _, c := range corners {
 		rx, ry := c.value.X, c.value.Y
@@ -343,6 +344,7 @@ func resolveRadiiPercentages(box boxes.Box) {
 			Y: percentage(ry, style, units.F(b.BorderHeight())).Or(0),
 		}
 	}
+	b.SetRadii(radii)
 }
 
 func isZeroPixels(l props.Length) bool {
