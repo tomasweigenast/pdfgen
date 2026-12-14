@@ -92,6 +92,11 @@ func newFootprintFromLoader(ld *ot.Loader, isUserProvided bool, buffer scanBuffe
 		return Footprint{}, buffer, err
 	}
 
+	// the face must also be accepted by font.NewFont
+	if err := font.ValidateMetrics(ld); err != nil {
+		return Footprint{}, buffer, err
+	}
+
 	out.Runes, out.Scripts, buffer.cmapBuffer = newCoveragesFromCmap(cmap, buffer.cmapBuffer) // ... and build the corresponding rune set
 
 	out.Langs = newLangsetFromCoverage(out.Runes)
