@@ -10,9 +10,9 @@
 // A *File is reference counted. Open returns a file holding one reference;
 // Retain adds one and Release drops one. When the last reference is released
 // the mapping is unmapped and the file leaves the cache. Every Open or Retain
-// must be paired with exactly one Release. Misuse fails loudly: Bytes, Table,
-// Retain or Release on a fully released file panic instead of touching
-// unmapped memory. Slices returned by Bytes and Table alias the mapping and
+// must be paired with exactly one Release. Misuse is harmless: Bytes and Table
+// on a fully released file return nil, and Retain and Release do nothing.
+// Under go test the same misuse panics so tests catch it. Slices returned by Bytes and Table alias the mapping and
 // must not be used after the final Release; copy anything that must outlive
 // it.
 //
@@ -38,11 +38,17 @@ package fontfile
 import (
 	"encoding/binary"
 	"fmt"
-	"os"
 	"path/filepath"
 	"sync"
+	"testing"
 	"time"
 )
+
+// strict makes lifetime misuse panic. It is on under go test only.
+var strict = testing.Testing()
+
+// afterStat, when set by a test, runs after Open has stated the file.
+var afterStat func()
 
 type key struct {
 	path  string
@@ -69,14 +75,26 @@ var (
 // done.
 func Open(path string) (*File, error) {
 	path = filepath.Clean(path)
-	st, err := os.Stat(path)
+	// The type is checked on the open descriptor below; openFile never
+	// blocks on a FIFO.
+	fd, err := openFile(path)
+	if err != nil {
+		return nil, err
+	}
+	defer fd.Close()
+	// One stat of the open descriptor gives the key, the size and the
+	// mapping, so they always describe the same file revision.
+	st, err := fd.Stat()
 	if err != nil {
 		return nil, err
 	}
 	if !st.Mode().IsRegular() {
 		return nil, fmt.Errorf("fontfile: %s is not a regular file", path)
 	}
-	dev, ino := fileID(path, st)
+	if afterStat != nil {
+		afterStat()
+	}
+	dev, ino := fileID(fd, st)
 	k := key{path, st.Size(), st.ModTime(), dev, ino}
 	mu.Lock()
 	if f := cache[k]; f != nil {
@@ -86,7 +104,7 @@ func Open(path string) (*File, error) {
 	}
 	mu.Unlock()
 
-	data, unmap, err := load(path)
+	data, unmap, err := load(fd, st.Size())
 	if err != nil {
 		return nil, err
 	}
@@ -104,11 +122,17 @@ func Open(path string) (*File, error) {
 	return f, nil
 }
 
+// Mapped reports whether the bytes of f are a read-only memory mapping, and
+// not a private copy in the Go heap.
+func (f *File) Mapped() bool { return f.unmap != nil }
+
 // Retain adds a reference and returns f.
 func (f *File) Retain() *File {
 	mu.Lock()
 	defer mu.Unlock()
-	f.check()
+	if !f.check() {
+		return f
+	}
 	f.refs++
 	return f
 }
@@ -117,7 +141,9 @@ func (f *File) Retain() *File {
 func (f *File) Release() {
 	mu.Lock()
 	defer mu.Unlock()
-	f.check()
+	if !f.check() {
+		return
+	}
 	f.refs--
 	if f.refs > 0 {
 		return
@@ -132,17 +158,25 @@ func (f *File) Release() {
 	}
 }
 
-func (f *File) check() {
-	if f.refs <= 0 {
+// check reports whether f is still live. A released file panics under go
+// test and is otherwise reported to the caller, who must not touch it.
+func (f *File) check() bool {
+	if f.refs > 0 {
+		return true
+	}
+	if strict {
 		panic("fontfile: use of " + f.key.path + " after final Release")
 	}
+	return false
 }
 
 // Bytes returns the whole file. The slice is valid until the final Release.
 func (f *File) Bytes() []byte {
 	mu.Lock()
 	defer mu.Unlock()
-	f.check()
+	if !f.check() {
+		return nil
+	}
 	return f.data
 }
 
@@ -156,15 +190,28 @@ func (f *File) Version() string {
 	return fmt.Sprintf("%d %d %d %d", k.size, k.mtime.UnixNano(), k.dev, k.ino)
 }
 
+// isSfnt reports whether tag is a known sfnt version.
+func isSfnt(tag []byte) bool {
+	switch string(tag) {
+	case "\x00\x01\x00\x00", "OTTO", "true", "typ1":
+		return true
+	}
+	return false
+}
+
 // NumFaces returns the number of faces: the count of a TrueType collection,
-// 1 for a single font, and 0 when the data is too short to tell.
+// 1 for a single sfnt font, and 0 when the data is too short or is not a
+// font.
 func (f *File) NumFaces() int {
 	b := f.Bytes()
 	if len(b) < 12 {
 		return 0
 	}
 	if string(b[:4]) != "ttcf" {
-		return 1
+		if isSfnt(b[:4]) {
+			return 1
+		}
+		return 0
 	}
 	n := binary.BigEndian.Uint32(b[8:])
 	if uint64(n) > uint64(len(b)-12)/4 {
@@ -173,7 +220,8 @@ func (f *File) NumFaces() int {
 	return int(n)
 }
 
-// FaceOffset returns the offset of the table directory of face i.
+// FaceOffset returns the offset of the table directory of face i. The
+// directory header must lie inside the file.
 func (f *File) FaceOffset(i int) (uint32, bool) {
 	b := f.Bytes()
 	if i < 0 || i >= f.NumFaces() {
@@ -182,7 +230,11 @@ func (f *File) FaceOffset(i int) (uint32, bool) {
 	if string(b[:4]) != "ttcf" {
 		return 0, true
 	}
-	return binary.BigEndian.Uint32(b[12+4*i:]), true
+	off := binary.BigEndian.Uint32(b[12+4*i:])
+	if uint64(off)+12 > uint64(len(b)) {
+		return 0, false
+	}
+	return off, true
 }
 
 // Table returns the table tag of face i, or nil when the face or table is
