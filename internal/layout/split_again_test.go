@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -65,7 +66,7 @@ func TestReusedLineSplitsGiveTheSamePDF(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			baseURL := urls.PathToURL(filepath.Join(root, "testdata", filepath.Dir(name)) + string(filepath.Separator))
 			reused, again := renderPDF(t, source, baseURL, false), renderPDF(t, source, baseURL, true)
-			if !bytes.Equal(reused, again) {
+			if !bytes.Equal(withoutClock(reused), withoutClock(again)) {
 				t.Fatalf("reusing splits changes the PDF: %d bytes, %d when split again", len(reused), len(again))
 			}
 			if strings.Contains(source, `src="chart.svg"`) {
@@ -77,6 +78,17 @@ func TestReusedLineSplitsGiveTheSamePDF(t *testing.T) {
 			}
 		})
 	}
+}
+
+// clockBytes matches what depends on when a PDF is written: the dates of
+// attached files, which are taken from the clock, and the document ID,
+// computed over the whole file.
+var clockBytes = regexp.MustCompile(`\(D:\d{14}Z\)|/ID \[\([0-9a-f]+\) \([0-9a-f]+\)\]`)
+
+// withoutClock returns pdf with the bytes that depend on the clock blanked,
+// so that two renders a second apart compare equal.
+func withoutClock(pdf []byte) []byte {
+	return clockBytes.ReplaceAllFunc(pdf, func(b []byte) []byte { return bytes.Repeat([]byte{'x'}, len(b)) })
 }
 
 func repeat(s string, n int) string { return string(bytes.Repeat([]byte(s), n)) }

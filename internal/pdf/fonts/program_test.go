@@ -422,7 +422,7 @@ func TestCFFTheOwnSubsetterRejectsIsSubset(t *testing.T) {
 }
 
 // TestVariableFontNeitherInstancedNorParsedWarnsOnce checks that a variable
-// TrueType font whose variations and cmap the own subsetter cannot read,
+// TrueType font whose variations and glyphs the own subsetter cannot read,
 // embedded whole, gets one warning.
 func TestVariableFontNeitherInstancedNorParsedWarnsOnce(t *testing.T) {
 	p := programFixtures[4]
@@ -434,7 +434,7 @@ func TestVariableFontNeitherInstancedNorParsedWarnsOnce(t *testing.T) {
 	for i := 4; i < len(gvar); i++ {
 		gvar[i] = 0xFF
 	}
-	data = addCmapFormat2(t, withTable(t, data, "gvar", gvar))
+	data = addCompositeCycle(t, withTable(t, data, "gvar", gvar))
 	if _, err := subset.ParseInstance(data, 0, []subset.Coord{{Tag: "wght", Value: 700}}); !errors.Is(err, subset.ErrVariations) {
 		t.Fatalf("instancing the fixture: %v", err)
 	}
@@ -470,38 +470,51 @@ func TestVariableFontNeitherInstancedNorParsedWarnsOnce(t *testing.T) {
 	}
 }
 
-// withCmapFormat2 returns dejavu.ttf with a cmap subtable of format 2 added,
-// which the own subsetter does not read.
-func withCmapFormat2(t *testing.T) []byte {
+// withCompositeCycle returns dejavu.ttf with a composite glyph that uses
+// itself, which the own subsetter rejects.
+func withCompositeCycle(t *testing.T) []byte {
 	t.Helper()
 	data, err := os.ReadFile(programFixtures[0].path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return addCmapFormat2(t, data)
+	return addCompositeCycle(t, data)
 }
 
-// addCmapFormat2 returns the sfnt data with a cmap subtable of format 2
-// added.
-func addCmapFormat2(t *testing.T, data []byte) []byte {
+// addCompositeCycle returns the sfnt data with its last outline glyph that
+// the tests do not draw turned into a composite glyph that uses itself.
+// Only the own subsetter, which checks every glyph, sees the cycle.
+func addCompositeCycle(t *testing.T, data []byte) []byte {
 	t.Helper()
-	cmap := sfntTable(t, data, "cmap")
-	count := int(binary.BigEndian.Uint16(cmap[2:]))
-	// The records grow by 8 bytes: the subtables move.
-	out := binary.BigEndian.AppendUint16(nil, 0)
-	out = binary.BigEndian.AppendUint16(out, uint16(count+1))
-	out = append(out, 1, 0, 0, 0, 0, 0, 0, 0) // Macintosh Roman, offset set below
-	for i := range count {
-		rec := cmap[4+8*i:]
-		out = append(out, rec[:4]...)
-		out = binary.BigEndian.AppendUint32(out, binary.BigEndian.Uint32(rec[4:])+8)
+	long := binary.BigEndian.Uint16(sfntTable(t, data, "head")[50:]) == 1
+	loca := sfntTable(t, data, "loca")
+	glyf := bytes.Clone(sfntTable(t, data, "glyf"))
+	offset := func(g int) int {
+		if long {
+			return int(binary.BigEndian.Uint32(loca[4*g:]))
+		}
+		return 2 * int(binary.BigEndian.Uint16(loca[2*g:]))
 	}
-	out = append(out, cmap[4+8*count:]...)
-	binary.BigEndian.PutUint32(out[8:], uint32(len(out)))
-	format2 := make([]byte, 6+512+8)
-	binary.BigEndian.PutUint16(format2, 2)
-	binary.BigEndian.PutUint16(format2[2:], uint16(len(format2)))
-	return withTable(t, data, "cmap", append(out, format2...))
+	count := len(loca)/2 - 1
+	if long {
+		count = len(loca)/4 - 1
+	}
+	drawn := map[int]bool{0: true, 1: true, 2: true, 3: true, 36: true, 37: true}
+	for g := count - 1; g > 0; g-- {
+		start, end := offset(g), offset(g+1)
+		if drawn[g] || end-start < 16 {
+			continue
+		}
+		// numberOfContours -1, the bounding box kept, then one component:
+		// flags 0 (byte arguments), glyph g, arguments 0, 0.
+		binary.BigEndian.PutUint16(glyf[start:], 0xFFFF)
+		binary.BigEndian.PutUint16(glyf[start+10:], 0)
+		binary.BigEndian.PutUint16(glyf[start+12:], uint16(g))
+		binary.BigEndian.PutUint16(glyf[start+14:], 0)
+		return withTable(t, data, "glyf", glyf)
+	}
+	t.Fatal("no glyph to turn into a composite")
+	return nil
 }
 
 // sfntTable returns the table tag of the sfnt data.
@@ -593,7 +606,7 @@ func TestMalformedCmapIsReadInBoundedTime(t *testing.T) {
 }
 
 func TestTrueTypeTheOwnSubsetterRejectsIsSubsetWithHarfBuzz(t *testing.T) {
-	data := withCmapFormat2(t)
+	data := withCompositeCycle(t)
 	if _, err := subset.Parse(data, 0); err == nil {
 		t.Fatal("the own subsetter reads the fixture")
 	}
