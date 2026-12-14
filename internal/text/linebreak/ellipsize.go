@@ -16,7 +16,7 @@ import (
 func (l *Layout) EllipsizeEnd(maxWidth float64) {
 	l.ellipsize = true
 	l.ellipsizeWidth = int(max(0, maxWidth) * fonts.UnitsPerPx)
-	l.lines, l.built = nil, false
+	l.line, l.built = nil, false
 }
 
 // Wrap sets the width in px that lines wrap at. A negative width turns
@@ -68,15 +68,24 @@ func (l *Layout) ellipsizeLine(line *Line) {
 	var last *Run // font of the ellipsis when nothing is kept
 	removedAt := -1
 	var ellipsis *Run
+	var ellipsisLike *Run
+	var ew int
 	for {
-		var ew int
-		face := last
+		like := last
 		if len(runs) > 0 {
-			face = atEnd()
+			like = atEnd()
 		}
-		ellipsis = l.ellipsisRun(face, line)
-		ew = ellipsis.Width()
+		// Cutting a cluster changes the run's glyphs and bounds, but the
+		// ellipsis only depends on its face and size.
+		if ellipsis == nil || ellipsisLike != like {
+			ellipsis = l.ellipsisRun(like, line)
+			ellipsisLike = like
+			ew = ellipsis.Width()
+		}
 		if width+ew <= l.ellipsizeWidth || len(runs) == 0 {
+			if like != nil {
+				ellipsis.Start, ellipsis.End = like.End, like.End
+			}
 			break
 		}
 		r := atEnd()
@@ -170,9 +179,6 @@ func (l *Layout) ellipsisRun(like *Run, line *Line) *Run {
 	}
 	for _, g := range glyphs {
 		run.Glyphs = append(run.Glyphs, Glyph{Glyph: g})
-	}
-	if like != nil {
-		run.Start, run.End = like.End, like.End
 	}
 	return run
 }

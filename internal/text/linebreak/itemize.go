@@ -130,6 +130,22 @@ func scriptRuns(text []rune) []language.Script {
 	return out
 }
 
+// printableASCIIScript identifies paragraphs with only Common and Latin
+// script characters, and no characters that can change bidi levels in LTR
+// text. With Latin letters present, Common characters take their script.
+func printableASCIIScript(text []rune) (language.Script, bool) {
+	script := language.Common
+	for _, r := range text {
+		if r < ' ' || r > '~' {
+			return 0, false
+		}
+		if lower := r | 0x20; lower >= 'a' && lower <= 'z' {
+			script = language.Latin
+		}
+	}
+	return script, true
+}
+
 // itemize splits the paragraph text[start:end] into items.
 func (l *Layout) itemize(start, end int) []*item {
 	if start == end {
@@ -140,25 +156,34 @@ func (l *Layout) itemize(start, end int) []*item {
 	if l.Style.rtl() {
 		dir = bidi.RightToLeft
 	}
-	var local bidi.Paragraph
-	paragraph := &local
-	if len(para) <= maxBidiScratchRunes {
-		paragraph = &l.ctx.bidiParagraph
+	uniformScript, ascii := printableASCIIScript(para)
+	var runs bidi.Runs
+	if !ascii || dir == bidi.RightToLeft {
+		var local bidi.Paragraph
+		paragraph := &local
+		if len(para) <= maxBidiScratchRunes {
+			paragraph = &l.ctx.bidiParagraph
+		}
+		// Segment lends its run view until the next segmentation. Each
+		// item keeps its level by value.
+		runs = paragraph.Segment(para, dir)
 	}
-	// Segment lends its run view to itemize until the next segmentation on
-	// this paragraph object. Each item keeps its own level by value.
-	runs := paragraph.Segment(para, dir)
-	scripts := scriptRuns(para)
+	var scripts []language.Script
+	if !ascii {
+		scripts = scriptRuns(para)
+	}
 
 	desc := l.description()
 	lang := l.Style.shapingLanguage()
-	query := l.ctx.Fonts.Resolver(desc, lang)
-	spaceFace := query(' ')
+	resolver := l.ctx.Fonts.Resolver(desc, lang)
+	spaceFace := resolver.Face(' ')
 
 	var items []*item
 	var cur *item
 	var run bidi.Run
 	nextRun := 0
+	prevScript := uniformScript
+	prevSpacing, prevSpaced := 0, false
 	firstSpace := -1
 	lastWasForcedBreak := false
 	for i := range para {
@@ -177,8 +202,17 @@ func (l *Layout) itemize(start, end int) []*item {
 			}
 			levelChanged = run.Level != previousLevel
 		}
-		newRun := i == 0 || levelChanged || scripts[i] != scripts[i-1] ||
-			l.spacing[pos] != l.spacing[pos-1] || l.spaced[pos] != l.spaced[pos-1]
+		script := uniformScript
+		if !ascii {
+			script = scripts[i]
+		}
+		spacing, spaced := 0, false
+		if len(l.spacing) != 0 {
+			spacing, spaced = l.spacing[pos], l.spaced[pos]
+		}
+		newRun := i == 0 || levelChanged || script != prevScript || spacing != prevSpacing || spaced != prevSpaced
+		prevScript = script
+		prevSpacing, prevSpaced = spacing, spaced
 		if newRun {
 			if cur != nil && cur.face == nil {
 				fillFace(items, spaceFace, 0)
@@ -192,9 +226,9 @@ func (l *Layout) itemize(start, end int) []*item {
 
 		var face *fonts.Face
 		position := 0xffff
-		isSpace := considerAsSpace(r)
+		isSpace := r == ' ' || !ascii && considerAsSpace(r)
 		if !isSpace {
-			face = query(r)
+			face = resolver.Face(r)
 			position = 1
 			if face == spaceFace {
 				position = 0
@@ -227,12 +261,12 @@ func (l *Layout) itemize(start, end int) []*item {
 			}
 			cur.end = startAt
 			cur = &item{start: startAt, end: pos + 1, face: face, fontPosition: position,
-				level: run.Level, script: scripts[i], spacing: l.spacing[pos], spaced: l.spaced[pos]}
+				level: run.Level, script: script, spacing: spacing, spaced: spaced}
 			items = append(items, cur)
 			continue
 		}
 		cur = &item{start: pos, end: pos + 1, face: face, fontPosition: position,
-			level: run.Level, script: scripts[i], spacing: l.spacing[pos], spaced: l.spaced[pos]}
+			level: run.Level, script: script, spacing: spacing, spaced: spaced}
 		items = append(items, cur)
 	}
 	if cur != nil && cur.face == nil {

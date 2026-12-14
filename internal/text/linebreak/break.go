@@ -37,37 +37,22 @@ type breakState struct {
 	logWidthsOffset int
 	startOffset     int // first character of items[0]
 
-	lineStartIndex  int // in bytes
-	lineStartOffset int
-	lineOfPar       int
-
 	lineWidth      int
 	remainingWidth int // negative when lines do not wrap
 	hyphenWidth    int // negative until needed
 
 	lastTab tabState
-	baseRTL bool
 }
 
-func (l *Layout) breakParagraph(start int, items []*item) {
-	st := &breakState{
-		items:           items,
-		startOffset:     start,
-		lineStartIndex:  l.offsets[start],
-		lineStartOffset: start,
-		lineOfPar:       1,
-		lineWidth:       -1,
-		remainingWidth:  -1,
-		hyphenWidth:     -1,
-		baseRTL:         l.Style.rtl(),
-	}
+// breakParagraph lays out only the first line. The next line's offset is
+// known as soon as the first line has consumed its text.
+func (l *Layout) breakParagraph(items []*item) (*Line, bool) {
 	if len(items) == 0 {
-		l.lines = append(l.lines, &Line{layout: l, Start: st.lineStartIndex, RTL: st.baseRTL, paragraphStart: true})
-		return
+		return &Line{layout: l, RTL: l.Style.rtl(), paragraphStart: true}, false
 	}
-	for len(st.items) > 0 && len(l.lines) < 2 {
-		l.lines = append(l.lines, l.processLine(st))
-	}
+	st := breakState{items: items, hyphenWidth: -1}
+	line := l.processLine(&st)
+	return line, len(st.items) > 0
 }
 
 func (l *Layout) canBreakAt(offset int, wrap wrapMode) bool {
@@ -208,8 +193,8 @@ func (l *Layout) insertRun(line *Line, st *breakState, it *item, glyphs []Glyph,
 	run := &Run{
 		Face:    it.face,
 		Size:    fonts.FromUnits(fonts.ToUnits(l.Style.Font.Size)),
-		Start:   l.offsets[it.start],
-		End:     l.offsets[it.end],
+		Start:   l.byteOffset(it.start),
+		End:     l.byteOffset(it.end),
 		Level:   it.level,
 		Script:  it.script,
 		Glyphs:  glyphs,
@@ -285,7 +270,11 @@ func (l *Layout) processItem(line *Line, st *breakState, forceFit, noBreakAtEnd,
 	}
 
 	if (width+extra <= st.remainingWidth || (n == 1 && len(line.Runs) == 0)) && !noBreakAtEnd {
-		glyphs := l.shapeRun(line, st, it)
+		glyphs := st.glyphs
+		if st.logWidthsOffset != 0 {
+			// The preceding line consumed part of this item.
+			glyphs = l.shapeRun(line, st, it)
+		}
 		width = glyphsWidth(glyphs)
 		if width+extra <= st.remainingWidth || (n == 1 && len(line.Runs) == 0) {
 			l.insertRun(line, st, it, glyphs, true)
@@ -331,7 +320,10 @@ func (l *Layout) processItem(line *Line, st *breakState, forceFit, noBreakAtEnd,
 					head.needHyphen = l.breakNeedsHyphen(st, numChars)
 					candidate = &head
 				}
-				glyphs := l.shapeRun(line, st, candidate)
+				glyphs := st.glyphs
+				if candidate != it || st.logWidthsOffset != 0 {
+					glyphs = l.shapeRun(line, st, candidate)
+				}
 				newWidth := glyphsWidth(glyphs)
 				switch {
 				case numChars > 0 && (candidate != it || !isLastItem) && l.attrs[st.startOffset+numChars-1].white:
@@ -378,11 +370,64 @@ func (l *Layout) processItem(line *Line, st *breakState, forceFit, noBreakAtEnd,
 	}
 }
 
+// unwrappedBatch holds a bounded group of complete items whose shaping
+// does not depend on earlier widths. Tabs and line separators are handled
+// in order, before shaping any subsequent group.
+type unwrappedBatch struct {
+	runs   [16]shape.Run
+	glyphs [16][]shape.Glyph
+}
+
+func (l *Layout) processUnwrappedLine(line *Line, st *breakState) {
+	if l.ctx.unwrappedBatch == nil {
+		l.ctx.unwrappedBatch = new(unwrappedBatch)
+	}
+	batch := l.ctx.unwrappedBatch
+	for len(st.items) > 0 {
+		n := 0
+		for _, it := range st.items[:min(len(st.items), len(batch.runs))] {
+			r := l.runes[it.start]
+			if r == '\t' || r == '\u2028' {
+				break
+			}
+			n++
+		}
+		if n < 2 {
+			it := st.items[0]
+			l.insertRun(line, st, it, nil, true)
+			st.items = st.items[1:]
+			st.startOffset += it.numChars()
+			if l.runes[it.start] == '\u2028' {
+				l.postprocess(line, st, true)
+				return
+			}
+			continue
+		}
+		for i, it := range st.items[:n] {
+			batch.runs[i] = l.itemShapeRun(it)
+		}
+		shape.ShapeBatch(l.ctx.Shaper, batch.runs[:n], batch.glyphs[:n])
+		for i, it := range st.items[:n] {
+			glyphs := l.positionItemGlyphs(it, batch.glyphs[i])
+			l.insertRun(line, st, it, glyphs, true)
+			st.startOffset += it.numChars()
+		}
+		clear(batch.runs[:n])
+		clear(batch.glyphs[:n])
+		st.items = st.items[n:]
+	}
+	l.postprocess(line, st, false)
+}
+
 func (l *Layout) processLine(st *breakState) *Line {
-	line := &Line{layout: l, Start: st.lineStartIndex, RTL: st.baseRTL, paragraphStart: st.lineOfPar == 1}
+	line := &Line{layout: l, RTL: l.Style.rtl(), paragraphStart: true}
 	st.lineWidth = l.width
 	st.remainingWidth = st.lineWidth
 	st.lastTab = tabState{}
+	if l.width < 0 && len(st.items) > 1 && shape.CanBatch(l.ctx.Shaper) {
+		l.processUnwrappedLine(line, st)
+		return line
+	}
 
 	haveBreak := false
 	breakRemaining, breakStartOffset, breakRunCount := 0, 0, 0
@@ -398,7 +443,7 @@ loop:
 
 		switch l.processItem(line, st, !haveBreak, false, lastItemInLine) {
 		case breakAllFit:
-			if l.runes[it.start] != '\t' && l.canBreakIn(st.startOffset, oldNumChars, !firstItemInLine) {
+			if l.width >= 0 && l.runes[it.start] != '\t' && l.canBreakIn(st.startOffset, oldNumChars, !firstItemInLine) {
 				haveBreak = true
 				breakRemaining = oldRemaining
 				breakStartOffset = st.startOffset
@@ -454,9 +499,6 @@ loop:
 	}
 
 	l.postprocess(line, st, wrapped)
-	st.lineOfPar++
-	st.lineStartIndex += line.Length
-	st.lineStartOffset = st.startOffset
 	return line
 }
 
@@ -468,6 +510,9 @@ func (l *Layout) postprocess(line *Line, st *breakState, wrapped bool) {
 			l.zeroLineFinalSpace(st, last)
 		}
 	}
+	for _, run := range line.Runs {
+		run.item = nil
+	}
 	line.Runs = reorderRuns(line.Runs)
 	adjustLineLetterSpacing(line)
 }
@@ -475,11 +520,14 @@ func (l *Layout) postprocess(line *Line, st *breakState, wrapped bool) {
 // addMissingHyphen shows a hyphen at the end of a line that ends where a
 // break inserts one, when the last run fit without being broken.
 func (l *Layout) addMissingHyphen(line *Line, st *breakState, run *Run) {
+	if len(l.attrs) == 0 {
+		return
+	}
 	chars := 0
 	for _, r := range line.Runs {
 		chars += r.item.numChars()
 	}
-	if run.item.needHyphen || !l.attrs[st.lineStartOffset+chars].insertsHyphen {
+	if run.item.needHyphen || !l.attrs[chars].insertsHyphen {
 		return
 	}
 	run.item.needHyphen = true

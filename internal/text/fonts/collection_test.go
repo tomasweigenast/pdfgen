@@ -92,7 +92,7 @@ func TestInstalledCollectionSnapshotSurvivesFileReplacement(t *testing.T) {
 	query := func(config *FontConfiguration, index int) *Face {
 		// Only the first face is requested by name. Later faces are
 		// selected by the scanner's script fallback.
-		return config.Resolver(desc, "")('a' + rune(index))
+		return config.Resolver(desc, "").Face('a' + rune(index))
 	}
 	fc := newConfig()
 	first := query(fc, 0)

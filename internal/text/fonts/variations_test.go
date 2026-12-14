@@ -135,7 +135,7 @@ func TestFontStyleSelectsVariableAxes(t *testing.T) {
 				t.Fatal(err)
 			}
 			d := Description{Families: []string{"var"}, Weight: tc.weight, Style: tc.style, Size: 20, Variations: tc.settings}
-			f := fc.Resolver(d, "en")('A')
+			f := fc.Resolver(d, "en").Face('A')
 			if f == nil {
 				t.Fatal("no face")
 			}

@@ -29,6 +29,10 @@ func TestEllipsizeEndKeepsWhatFitsWithTheEllipsis(t *testing.T) {
 	if line.Length != 2 {
 		t.Errorf("length = %d, want 2", line.Length)
 	}
+	ellipsis := line.Runs[len(line.Runs)-1]
+	if ellipsis.Start != 2 || ellipsis.End != 2 {
+		t.Errorf("ellipsis range = [%d, %d), want [2, 2)", ellipsis.Start, ellipsis.End)
+	}
 }
 
 func TestEllipsizeEndLeavesShortLinesAlone(t *testing.T) {
@@ -45,8 +49,13 @@ func TestEllipsizeEndWithNoRoomKeepsOnlyTheEllipsis(t *testing.T) {
 	ctx := newTestContext(t)
 	l := layoutOf(t, ctx, testStyle(), "abcde", -1)
 	l.EllipsizeEnd(4)
-	if total, ellipsis := glyphCount(l.FirstLine()); total != ellipsis || total == 0 {
-		t.Errorf("glyphs = %d (ellipsis %d), want only the ellipsis", total, ellipsis)
+	line := l.FirstLine()
+	if total, ellipsis := glyphCount(line); total != ellipsis || total == 0 {
+		t.Fatalf("glyphs = %d (ellipsis %d), want only the ellipsis", total, ellipsis)
+	}
+	ellipsis := line.Runs[0]
+	if ellipsis.Start != 0 || ellipsis.End != 0 {
+		t.Errorf("ellipsis range = [%d, %d), want [0, 0)", ellipsis.Start, ellipsis.End)
 	}
 }
 

@@ -1,6 +1,7 @@
 package linebreak
 
 import (
+	"iter"
 	"math"
 	"slices"
 	"sort"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/tomasweigenast/pdfgen/internal/gotext/bidi"
 	"github.com/tomasweigenast/pdfgen/internal/gotext/language"
+	"github.com/tomasweigenast/pdfgen/internal/gotext/segmenter"
 
 	"github.com/tomasweigenast/pdfgen/internal/text/fonts"
 	"github.com/tomasweigenast/pdfgen/internal/text/shape"
@@ -122,6 +124,18 @@ const (
 	wrapChar
 )
 
+type textBuffers struct {
+	runes   []rune
+	offsets []int // byte offsets including the end, empty for ASCII
+	// spacing is the letter-spacing of each character, word-spacing
+	// included for separators, in 1/1024 px.
+	spacing []int
+	// spaced marks the characters given a letter-spacing, which may be
+	// zero for separators.
+	spaced []bool
+	attrs  []logAttr
+}
+
 // Layout holds text set in one style and broken into lines. Only the first
 // line and the start of the second one are computed: that is all line
 // breaking needs.
@@ -138,14 +152,7 @@ type Layout struct {
 	width int // in 1/1024 px, negative when lines do not wrap
 	wrap  wrapMode
 
-	runes   []rune
-	offsets []int // byte offset of each character, and the length
-	// spacing is the letter-spacing of each character, word-spacing
-	// included for separators, in 1/1024 px.
-	spacing []int
-	// spaced marks the characters given a letter-spacing, which may be
-	// zero for separators.
-	spaced        []bool
+	*textBuffers
 	insertHyphens bool
 	// ellipsizeWidth is the width, in 1/1024 px, the first line is cut to
 	// when ellipsize is set.
@@ -153,9 +160,9 @@ type Layout struct {
 	ellipsizeWidth int
 	tabStop        int // distance between tab stops in 1/1024 px
 
-	attrs []logAttr
-	lines []*Line
-	built bool
+	line     *Line
+	nextLine int // byte offset, or -1 when there is no second line
+	built    bool
 
 	// source and justify are the arguments of the last setText, enough to
 	// lay the text out again once released.
@@ -165,14 +172,18 @@ type Layout struct {
 	// releasedRTL keeps the direction of the first line meanwhile.
 	released    bool
 	releasedRTL bool
+	// Reactivated layouts draw once in most boxes. Drop input buffers when
+	// handing off the line and keep only a bounded number of recent lines.
+	reactivated bool
 	// reuse lets setText and build write over the buffers of the previous
 	// text, which is only safe while no line of that text is used any
 	// more: SplitFirstLine sets it on the layouts it alone works on.
 	reuse bool
+	// glyphScratch lends mutable glyph storage to SplitFirstLine drafts.
+	// Those drafts are released before the storage is reused.
+	glyphScratch *[]Glyph
 	// features are the font features of the style, computed once.
 	features []fonts.Feature
-	// clusterBuf is a scratch buffer for clusters.
-	clusterBuf []cluster
 }
 
 // newLayout returns an empty layout. Lines do not wrap until a width is
@@ -195,14 +206,14 @@ func (l *Layout) setWidth(width int) {
 	}
 	if width != l.width {
 		l.width = width
-		l.lines, l.built = nil, false
+		l.line, l.built = nil, false
 	}
 }
 
 func (l *Layout) setWrap(mode wrapMode) {
 	if mode != l.wrap {
 		l.wrap = mode
-		l.lines, l.built = nil, false
+		l.line, l.built = nil, false
 	}
 }
 
@@ -238,28 +249,37 @@ func (l *Layout) setText(text string, justify bool) {
 	// added after it. Letter-spacing only covers the text as given.
 	l.source, l.justify, l.released = text, justify, false
 	letterSpaced := utf8.RuneCountInString(text)
+	n := letterSpaced
 	if text == " " && wordSpacing != 0 {
 		text = " \u200b"
+		n++
 	}
 	l.Text = text
-	n := utf8.RuneCountInString(text)
-	if !l.reuse {
-		l.runes, l.offsets, l.spacing, l.spaced = nil, nil, nil, nil
+	if !l.reuse || l.textBuffers == nil {
+		l.textBuffers = new(textBuffers)
 	}
 	l.runes = resize(l.runes, n)
-	l.offsets = resize(l.offsets, n+1)
-	i := 0
-	for _, r := range text {
-		l.runes[i] = r
-		// Invalid bytes are counted as the replacement character they
-		// decode to.
-		l.offsets[i+1] = l.offsets[i] + utf8.RuneLen(r)
-		i++
+	if n == len(text) && utf8.ValidString(text) {
+		l.offsets = l.offsets[:0]
+		for i := range len(text) {
+			l.runes[i] = rune(text[i])
+		}
+	} else {
+		l.offsets = resize(l.offsets, n+1)
+		i := 0
+		for _, r := range text {
+			l.runes[i] = r
+			// Invalid bytes are counted as the replacement character they
+			// decode to.
+			l.offsets[i+1] = l.offsets[i] + utf8.RuneLen(r)
+			i++
+		}
 	}
 
-	l.spacing = resize(l.spacing, n+1)
-	l.spaced = resize(l.spaced, n+1)
+	l.spacing, l.spaced = l.spacing[:0], l.spaced[:0]
 	if text != "" && (wordSpacing != 0 || l.Style.LetterSpacing != 0) {
+		l.spacing = resize(l.spacing, n+1)
+		l.spaced = resize(l.spaced, n+1)
 		if letterSpacing != 0 {
 			for i := range letterSpaced {
 				l.spacing[i] = letterSpacing
@@ -276,7 +296,7 @@ func (l *Layout) setText(text string, justify bool) {
 				// Separators at the ends of the text lose half of their
 				// spacing, so they get twice as much.
 				factor := 1
-				if l.offsets[i] == 0 || l.offsets[i] == last {
+				if offset := l.byteOffset(i); offset == 0 || offset == last {
 					factor = 2
 				}
 				l.spacing[i] = factor * spaceSpacing
@@ -290,11 +310,8 @@ func (l *Layout) setText(text string, justify bool) {
 	if strings.ContainsRune(text, '\t') {
 		l.tabStop = l.tabWidth()
 	}
-	if !l.reuse {
-		l.attrs = nil
-	}
 	l.attrs = l.attrs[:0]
-	l.lines, l.built = nil, false
+	l.line, l.built = nil, false
 }
 
 // maxSpacing bounds letter-spacing and word-spacing, in px. Glyph
@@ -328,15 +345,15 @@ func resize[T any](s []T, n int) []T {
 // of the whole document in memory.
 func (l *Layout) release() {
 	l.releasedRTL = l.FirstLine().RTL
-	l.runes, l.offsets, l.spacing, l.spaced = nil, nil, nil, nil
-	l.attrs, l.lines, l.built = nil, nil, false
-	l.clusterBuf, l.reuse = nil, false
+	l.textBuffers = nil
+	l.line, l.built = nil, false
+	l.glyphScratch, l.reuse = nil, false
 	l.released = true
 }
 
-// restore computes again what release dropped.
+// restore rebuilds the input buffers when the last line left none behind.
 func (l *Layout) restore() {
-	if l.released {
+	if l.textBuffers == nil {
 		l.setText(l.source, l.justify)
 	}
 }
@@ -404,23 +421,34 @@ func (l *Layout) primaryFace() *fonts.Face {
 
 // FirstLine returns the first line of the layout.
 func (l *Layout) FirstLine() *Line {
-	l.build()
-	return l.lines[0]
+	line, _ := l.firstLine()
+	return line
 }
 
 // firstLine returns the first line and the byte offset where the second
 // line starts, or -1 when there is no second line.
 func (l *Layout) firstLine() (*Line, int) {
 	l.build()
-	if len(l.lines) > 1 {
-		return l.lines[0], l.lines[1].Start
+	line, next := l.line, l.nextLine
+	if l.reactivated && l.textBuffers != nil {
+		l.textBuffers = nil
+		l.ctx.keepDrawnLine(line)
 	}
-	return l.lines[0], -1
+	return line, next
 }
 
 // logAttrs returns the break attributes of every position of the text.
 func (l *Layout) logAttrs() []logAttr {
 	l.build()
+	if l.textBuffers == nil {
+		// Only the characters are needed to compute the attributes.
+		l.textBuffers = &textBuffers{runes: []rune(l.Text)}
+		defer func() { l.textBuffers = nil }()
+	}
+	if len(l.attrs) == 0 {
+		end, next := paragraphBoundary(l.runes, 0)
+		l.buildAttrs(end, next)
+	}
 	return l.attrs
 }
 
@@ -448,57 +476,83 @@ func (l *Layout) build() {
 	}
 	l.restore()
 	l.built = true
-	l.lines = nil
-	needAttrs := len(l.attrs) == 0
-	if needAttrs {
-		l.attrs = resize(l.attrs, len(l.runes)+1)
+	end, next := paragraphBoundary(l.runes, 0)
+	if len(l.attrs) == 0 && !l.canDeferBreakAttrs(end) {
+		l.buildAttrs(end, next)
 	}
-	type paragraph struct {
-		start, end int
-		items      []*item
+	line, wrapped := l.breakParagraph(l.itemize(0, end))
+	l.line, l.nextLine = line, -1
+	if wrapped {
+		l.nextLine = line.Length
+	} else if end < len(l.runes) {
+		l.nextLine = l.byteOffset(next)
 	}
-	var paragraphs []paragraph
-	for start := 0; ; {
-		end, next := paragraphBoundary(l.runes, start)
-		items := l.itemize(start, end)
-		if needAttrs {
-			l.paragraphAttrs(start, next)
-		}
-		paragraphs = append(paragraphs, paragraph{start, end, items})
-		if end == len(l.runes) {
-			break
-		}
-		start = next
-	}
-	for _, p := range paragraphs {
-		l.breakParagraph(p.start, p.items)
-		if len(l.lines) >= 2 {
-			break
-		}
-	}
-	if l.ellipsize && len(l.lines) > 0 {
-		l.ellipsizeLine(l.lines[0])
+	if l.ellipsize {
+		l.ellipsizeLine(line)
 	}
 }
+
+// canDeferBreakAttrs handles an unwrapped line with no spacing adjustment
+// or characters that can force a break or insert a hyphen at its end.
+func (l *Layout) canDeferBreakAttrs(end int) bool {
+	if l.width >= 0 || end < len(l.runes) || l.Style.LetterSpacing != 0 ||
+		l.Style.WordSpacing != 0 || (l.justify && l.JustificationSpacing != 0) {
+		return false
+	}
+	_, ascii := printableASCIIScript(l.runes)
+	return ascii
+}
+
+func (l *Layout) buildAttrs(end, next int) {
+	l.attrs = resize(l.attrs, len(l.runes)+1)
+	for start := 0; ; {
+		l.paragraphAttrs(start, next)
+		if end == len(l.runes) {
+			return
+		}
+		start = next
+		end, next = paragraphBoundary(l.runes, start)
+	}
+}
+
+// maxBreakScratchRunes bounds the paragraph scratch kept by a document.
+const maxBreakScratchRunes = 2048
 
 // paragraphAttrs computes the break attributes of text[start:end], which
 // includes the paragraph separator.
 func (l *Layout) paragraphAttrs(start, end int) {
-	attrs := computeLogAttrs(l.runes[start:end])
-	tailorCatalan(l.runes[start:end], attrs, l.Style.shapingLanguage())
+	attrs := l.attrs[start : end+1]
+	// The end of the previous paragraph stays a break.
+	before := attrs[0]
+	var local segmenter.Segmenter
+	seg := &local
+	if end-start <= maxBreakScratchRunes {
+		seg = &l.ctx.breakSegmenter
+	}
+	text := l.runes[start:end]
+	fillLogAttrs(text, attrs, seg)
+	tailorCatalan(text, attrs, l.Style.shapingLanguage())
 	if !l.insertHyphens {
 		disableHyphenInsertion(attrs)
 	}
-	// The end of the previous paragraph stays a break.
-	before := l.attrs[start]
 	attrs[0].lineBreak = attrs[0].lineBreak || before.lineBreak
 	attrs[0].mandatoryBreak = attrs[0].mandatoryBreak || before.mandatoryBreak
 	attrs[0].cursor = attrs[0].cursor || before.cursor
-	copy(l.attrs[start:], attrs)
+}
+
+// byteOffset returns the byte offset of a character or the end of the text.
+func (l *Layout) byteOffset(index int) int {
+	if len(l.offsets) == 0 {
+		return index
+	}
+	return l.offsets[index]
 }
 
 // runeIndex returns the index of the character at a byte offset.
 func (l *Layout) runeIndex(offset int) int {
+	if len(l.offsets) == 0 {
+		return max(0, min(offset, len(l.runes)+1))
+	}
 	return sort.SearchInts(l.offsets, offset)
 }
 
@@ -507,6 +561,10 @@ func (l *Layout) shapeItem(it *item) []Glyph {
 	if l.runes[it.start] == '\t' {
 		return nil
 	}
+	return l.positionItemGlyphs(it, l.ctx.Shaper.Shape(l.itemShapeRun(it)))
+}
+
+func (l *Layout) itemShapeRun(it *item) shape.Run {
 	size := fonts.FromUnits(fonts.ToUnits(l.Style.Font.Size))
 	var lang language.Language
 	if s := l.Style.shapingLanguage(); s != "" {
@@ -525,14 +583,17 @@ func (l *Layout) shapeItem(it *item) []Glyph {
 	if len(it.orientFeatures) > 0 {
 		features = append(features, it.orientFeatures...)
 	}
-	shaped := l.ctx.Shaper.Shape(shape.Run{
+	return shape.Run{
 		Text: l.runes, Start: it.start, End: it.end,
 		Face: it.face, Size: size, Features: features,
 		Lang: lang, Script: it.script, RTL: it.rtl(), Hyphen: it.needHyphen,
 		Orientation: it.orientation,
-	})
-	glyphs := make([]Glyph, len(shaped))
-	base := l.offsets[it.start]
+	}
+}
+
+func (l *Layout) positionItemGlyphs(it *item, shaped []shape.Glyph) []Glyph {
+	glyphs := l.draftGlyphs(len(shaped))
+	base := l.byteOffset(it.start)
 	for i, g := range shaped {
 		glyphs[i] = Glyph{Glyph: g}
 		if g.XAdvance == 0 && isDefaultIgnorable(l.runes[l.runeIndex(base+g.Cluster)]) {
@@ -547,6 +608,25 @@ func (l *Layout) shapeItem(it *item) []Glyph {
 		glyphs[len(glyphs)-1].XAdvance += int32(right)
 	}
 	return glyphs
+}
+
+// maxDraftGlyphs bounds glyph storage retained by a document's line splitter.
+const maxDraftGlyphs = 4096
+
+func (l *Layout) draftGlyphs(n int) []Glyph {
+	if l.glyphScratch == nil || n > maxDraftGlyphs-len(*l.glyphScratch) {
+		return make([]Glyph, n)
+	}
+	buf := *l.glyphScratch
+	start := len(buf)
+	end := start + n
+	if end > cap(buf) {
+		// Prior slices remain valid until the draft is discarded. They are
+		// never read through buf, so growing it does not require a copy.
+		buf = make([]Glyph, 0, min(maxDraftGlyphs, max(end, 2*cap(buf))))
+	}
+	*l.glyphScratch = buf[:end]
+	return buf[start:end:end]
 }
 
 // isDefaultIgnorable approximates Default_Ignorable_Code_Point: characters
@@ -579,33 +659,36 @@ type cluster struct {
 	endChar     int
 }
 
-// clusters returns the clusters of glyphs in logical order.
-func (l *Layout) clusters(it *item, glyphs []Glyph) []cluster {
-	base := l.offsets[it.start]
-	out := l.clusterBuf[:0]
-	defer func() { l.clusterBuf = out[:0] }()
-	for i := 0; i < len(glyphs); {
-		j := i + 1
-		for j < len(glyphs) && glyphs[j].Cluster == glyphs[i].Cluster {
-			j++
+// clusters visits clusters in logical order, walking the glyphs backwards
+// for RTL runs. Only the current and next character positions are needed.
+func (l *Layout) clusters(it *item, glyphs []Glyph) iter.Seq[cluster] {
+	return func(yield func(cluster) bool) {
+		if len(glyphs) == 0 {
+			return
 		}
-		c := cluster{first: i, last: j - 1, startChar: l.runeIndex(base+glyphs[i].Cluster) - it.start}
-		out = append(out, c)
-		i = j
-	}
-	if it.rtl() {
-		for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
-			out[i], out[j] = out[j], out[i]
+		i, stop, step := 0, len(glyphs), 1
+		if it.rtl() {
+			i, stop, step = len(glyphs)-1, -1, -1
+		}
+		base := l.byteOffset(it.start)
+		startChar := l.runeIndex(base+glyphs[i].Cluster) - it.start
+		for i != stop {
+			offset := glyphs[i].Cluster
+			j := i + step
+			for j != stop && glyphs[j].Cluster == offset {
+				j += step
+			}
+			last := j - step
+			endChar := it.numChars()
+			if j != stop {
+				endChar = l.runeIndex(base+glyphs[j].Cluster) - it.start
+			}
+			if !yield(cluster{min(i, last), max(i, last), startChar, endChar}) {
+				return
+			}
+			i, startChar = j, endChar
 		}
 	}
-	for i := range out {
-		if i+1 < len(out) {
-			out[i].endChar = out[i+1].startChar
-		} else {
-			out[i].endChar = it.numChars()
-		}
-	}
-	return out
 }
 
 // letterSpace adds the letter-spacing of an item between its grapheme
@@ -613,7 +696,7 @@ func (l *Layout) clusters(it *item, glyphs []Glyph) []cluster {
 func (l *Layout) letterSpace(it *item, glyphs []Glyph) {
 	left, right := distributeSpacing(it.spacing)
 	n := it.numChars()
-	for _, c := range l.clusters(it, glyphs) {
+	for c := range l.clusters(it, glyphs) {
 		if !l.attrs[it.start+c.startChar].cursor {
 			// Marks shaped apart from their base are moved with it.
 			if it.rtl() && glyphs[c.last].XAdvance == 0 {
@@ -653,7 +736,7 @@ func (l *Layout) logicalWidths(it *item, glyphs []Glyph) []int {
 		}
 		return widths
 	}
-	for _, c := range l.clusters(it, glyphs) {
+	for c := range l.clusters(it, glyphs) {
 		w := 0
 		for i := c.first; i <= c.last; i++ {
 			w += int(glyphs[i].XAdvance)
