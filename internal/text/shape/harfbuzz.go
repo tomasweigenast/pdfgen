@@ -29,9 +29,9 @@ import (
 // [HarfBuzzLimits], shared by every goroutine: a HarfBuzz is safe for
 // concurrent use. The zero value uses a cache shared by all zero values.
 //
-// A face HarfBuzz cannot open makes Shape panic with an error, which
-// [Guard] turns into missing glyphs. Without cgo, HarfBuzz shapes with
-// GoText.
+// A face HarfBuzz cannot open, such as a font in a container it does not
+// read (a dfont), is shaped with GoText, which reads what the font loader
+// accepted. Without cgo, HarfBuzz shapes with GoText.
 type HarfBuzz struct{ cache *hbCache }
 
 // HarfBuzzLimits bound the HarfBuzz faces and fonts a [HarfBuzz] keeps
@@ -146,6 +146,9 @@ type hbRunMeta struct {
 	// or after belong to last, the cluster of the last character.
 	start, end, last int
 	upright, zero    bool
+	// fallback is set for a run whose font HarfBuzz cannot open: GoText
+	// shapes it.
+	fallback bool
 	// hyphen is the hyphen appended to the run, or zero.
 	hyphen rune
 	// glyphs and count locate the glyphs of the run in the scratch space.
@@ -316,6 +319,12 @@ func (c *hbCache) shape(ctx *hbContext, runs []Run, out [][]Glyph) {
 		}
 		out[i] = dst
 	}
+	// The runs whose font HarfBuzz cannot open go to GoText.
+	for i := range runs {
+		if ctx.meta[i].fallback {
+			out[i] = GoText{}.Shape(runs[i])
+		}
+	}
 }
 
 // prepare writes the text and features of r to the scratch space and opens
@@ -331,6 +340,10 @@ func (c *hbCache) prepare(ctx *hbContext, r *Run) hbRunMeta {
 		font:    c.font(ctx, face, units, coords),
 		upright: r.Orientation == Upright,
 		zero:    units == 0,
+	}
+	if m.font == nil {
+		// HarfBuzz cannot open the face: shape wraps the run for GoText.
+		return hbRunMeta{fallback: true}
 	}
 
 	m.text = len(ctx.text)
@@ -499,7 +512,8 @@ func (c *hbCache) coordsFor(ctx *hbContext, face *fonts.Face, vars []font.Variat
 }
 
 // font returns the font of face at units and coords, opening it when it
-// is not kept, with one more reference to give back with release.
+// is not kept, with one more reference to give back with release. It is nil
+// when HarfBuzz cannot open the font.
 func (c *hbCache) font(ctx *hbContext, face *fonts.Face, units int32, coords []tables.Coord) *hbFontEntry {
 	fk := faceKey(face)
 	key := append(ctx.key[:0], fk...)
@@ -526,7 +540,7 @@ func (c *hbCache) font(ctx *hbContext, face *fonts.Face, units int32, coords []t
 	}
 	fe := c.faceLocked(fk, face)
 	if fe.err != nil {
-		panic(fe.err)
+		return nil
 	}
 	var coords32 []int32
 	if len(ctx.coords) > 0 {
@@ -534,7 +548,7 @@ func (c *hbCache) font(ctx *hbContext, face *fonts.Face, units int32, coords []t
 	}
 	hf, err := harfbuzz.NewFont(fe.face, units, units, coords32)
 	if err != nil {
-		panic(fmt.Errorf("opening the font %q with HarfBuzz: %w", face.Family, err))
+		return nil
 	}
 	e := &hbFontEntry{key: string(key), font: hf, face: fe, refs: 1}
 	e.coords = e.key[len(fk)+5:]

@@ -14,6 +14,7 @@ import (
 
 	"github.com/tomasweigenast/pdfgen/internal/logging"
 	"github.com/tomasweigenast/pdfgen/internal/text/fonts"
+	"github.com/tomasweigenast/pdfgen/internal/text/shape"
 	"github.com/tomasweigenast/pdfgen/internal/urls"
 )
 
@@ -130,7 +131,7 @@ func NewGetter(ctx context.Context, fetcher urls.Fetcher, cache *Cache, opts Opt
 		if b, ok := bound[img]; ok {
 			return b
 		}
-		env := SVGEnv{Context: ctx, Fetcher: fetcher, GetImage: getter, Logger: opts.Logger}
+		env := SVGEnv{Context: ctx, Fetcher: fetcher, GetImage: getter, Shaper: opts.Shaper, Logger: opts.Logger}
 		if opts.FontConfig != nil {
 			env.FontConfig = opts.FontConfig.Snapshot()
 		}
@@ -148,7 +149,7 @@ func NewGetter(ctx context.Context, fetcher urls.Fetcher, cache *Cache, opts Opt
 		if img, ok := cache.get(svgKey); ok {
 			return bind(img), nil
 		}
-		env := SVGEnv{Context: ctx, Fetcher: fetcher, GetImage: getter, FontConfig: opts.FontConfig, Logger: opts.Logger}
+		env := SVGEnv{Context: ctx, Fetcher: fetcher, GetImage: getter, FontConfig: opts.FontConfig, Shaper: opts.Shaper, Logger: opts.Logger}
 		img, err := load(env, cache.store, url, forcedMIME, orientation, opts)
 		if err != nil {
 			// A failing store or fetch stops the rendering and is not
@@ -241,6 +242,8 @@ type SVGEnv struct {
 	GetImage Getter
 	// FontConfig may be nil, the SVG text then using the system fonts.
 	FontConfig *fonts.FontConfiguration
+	// Shaper shapes the text; nil chooses the automatic shaper.
+	Shaper shape.Shaper
 	// Logger receives the messages of the rendering; nil means
 	// logging.Logger.
 	Logger *slog.Logger

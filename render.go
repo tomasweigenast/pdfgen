@@ -30,6 +30,10 @@ func (h *HTML) Render(opts Options) (*Document, error) {
 	if err := opts.validateRender(); err != nil {
 		return nil, err
 	}
+	shaper, err := opts.shaper()
+	if err != nil {
+		return nil, err
+	}
 	defer closeIdle(h, opts.Stylesheets)
 	fontConfig := opts.FontConfig
 	if fontConfig == nil {
@@ -98,14 +102,16 @@ func (h *HTML) Render(opts Options) (*Document, error) {
 		JPEGQuality:    opts.jpegQuality(),
 		DPI:            opts.DPI,
 		FontConfig:     fontConfig.config,
+		Shaper:         shaper,
 		Logger:         opts.Logger,
 	})
 	builder := &boxes.Builder{
 		StyleFor:     styleFor,
 		GetImage:     getImage,
-		InlineSVG:    svg.NewInlineLoader(context.Background(), h.fetcher, getImage, fontConfig.config, opts.Logger),
+		InlineSVG:    svg.NewInlineLoader(context.Background(), h.fetcher, getImage, fontConfig.config, shaper, opts.Logger),
 		Targets:      collector,
 		CounterStyle: env.CounterStyle,
+		Shaper:       shaper,
 		Logger:       opts.Logger,
 	}
 	root, err := builder.Build(h.doc)

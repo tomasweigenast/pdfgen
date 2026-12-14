@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"github.com/tomasweigenast/pdfgen/internal/pdf/variants"
+	"github.com/tomasweigenast/pdfgen/internal/text/linebreak"
+	"github.com/tomasweigenast/pdfgen/internal/text/shape"
 )
 
 // Options configure the rendering of a document and the PDF file written
@@ -105,6 +107,12 @@ type Options struct {
 	// rules, shared with other renderings. Nil gives the rendering its own.
 	// Render.
 	CounterStyle *CounterStyle
+	// Shaper chooses the text shaping engine. ShaperAuto, the default, uses
+	// HarfBuzz when this build includes it (it needs cgo) and GoText
+	// otherwise; ShaperHarfBuzz fails in a build without cgo. The two give
+	// the same layout in nearly every case, but the PDF files of builds with
+	// and without cgo may differ slightly. Render.
+	Shaper Shaper
 	// Logger receives the warnings, errors and debugging messages of the
 	// rendering, at the levels that its handler accepts, so that renderings
 	// running at the same time can keep their messages apart. Nil sends them
@@ -114,11 +122,49 @@ type Options struct {
 	Logger *slog.Logger
 }
 
+// InputError is an invalid value in the options or the input of a
+// function, such as an unknown PDF variant or shaper. Test for it with
+// errors.As.
+type InputError struct {
+	// Option names the invalid option, such as "Shaper"; it may be empty.
+	Option string
+	// Message says what is wrong and what to do about it.
+	Message string
+}
+
+func (e *InputError) Error() string { return e.Message }
+
+// shaper returns the text shaper that the options choose. The error is an
+// *InputError.
+func (o *Options) shaper() (shape.Shaper, error) {
+	s, err := linebreak.ResolveShaper(string(o.Shaper))
+	if err != nil {
+		return nil, &InputError{Option: "Shaper", Message: err.Error()}
+	}
+	return s, nil
+}
+
+// Shaper is a text shaping engine, the value of Options.Shaper.
+type Shaper string
+
+// The text shaping engines.
+const (
+	// ShaperAuto uses HarfBuzz when this build includes it, else GoText.
+	ShaperAuto Shaper = linebreak.ShaperAuto
+	// ShaperHarfBuzz shapes with HarfBuzz, which needs a build with cgo.
+	ShaperHarfBuzz Shaper = linebreak.ShaperHarfBuzz
+	// ShaperGoText shapes with the engine written in Go, in every build.
+	ShaperGoText Shaper = linebreak.ShaperGoText
+)
+
 var pdfVersionPattern = regexp.MustCompile(`^[1-9]\.[0-9]$`)
 
 // validateRender checks the options used when rendering.
 func (o *Options) validateRender() error {
 	if err := o.validateVariant(); err != nil {
+		return err
+	}
+	if _, err := o.shaper(); err != nil {
 		return err
 	}
 	if o.DPI < 0 {

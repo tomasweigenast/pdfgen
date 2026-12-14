@@ -139,6 +139,12 @@ var options = []*option{
 		metavar: "FACTOR", help: "scale the pages of the PDF by this factor",
 		set: func(c *config, v string) { c.zoom = floatValue(v) }},
 
+	{long: "shaper", kind: kindChoice, group: groupRender,
+		metavar: "SHAPER", choices: []string{"auto", "harfbuzz", "gotext"},
+		help: "text shaping engine: auto uses harfbuzz when this build has it (it needs cgo) and gotext " +
+			"otherwise; the PDF of builds with and without cgo may differ slightly",
+		set: func(c *config, v string) { c.shaper = v }},
+
 	{short: "e", long: "encoding", kind: kindString, group: groupHTML,
 		metavar: "ENCODING", help: "character encoding of the input, overriding the one it declares",
 		set: func(c *config, v string) { c.encoding = v }},

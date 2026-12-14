@@ -29,7 +29,7 @@ func (s *SVG) textContext() *linebreak.Context {
 		if fc == nil {
 			fc = fonts.NewFontConfiguration()
 		}
-		s.text = linebreak.NewContext(fc)
+		s.text = linebreak.NewContextShaper(fc, s.env.Shaper)
 	}
 	return s.text
 }

@@ -138,7 +138,7 @@ func NewContext(builder *boxes.Builder) *Context {
 	ctx.FontConfig = builder.StyleFor.Context().FontConfig
 	ctx.CounterStyle = &builder.CounterStyle
 	ctx.Targets = builder.Targets
-	ctx.Text = linebreak.NewContext(ctx.FontConfig)
+	ctx.Text = linebreak.NewContextShaper(ctx.FontConfig, builder.Shaper)
 	ctx.Footnotes = slices.Clone(builder.Footnotes)
 	return ctx
 }

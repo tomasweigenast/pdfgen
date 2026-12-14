@@ -416,43 +416,43 @@ func TestHarfBuzzAllocations(t *testing.T) {
 	}
 }
 
-// A font that go-text reads but HarfBuzz cannot open panics with an error,
-// which Guard turns into missing glyphs, without crashing.
-func TestHarfBuzzUnreadableFontPanicsWithAnError(t *testing.T) {
+// A font that go-text reads but HarfBuzz cannot open, such as one in a
+// container HarfBuzz does not read, is shaped with go-text.
+func TestHarfBuzzUnreadableFontFallsBackToGoText(t *testing.T) {
 	needHarfBuzz(t)
 	for _, raw := range [][]byte{nil, []byte("not a font"), testFace(t).Raw[:12]} {
 		face := *testFace(t)
 		face.Raw = raw
 		face.ID = "unreadable-" + hex.EncodeToString(raw[:min(len(raw), 4)])
-		runes := []rune("ab")
-		func() {
-			defer func() {
-				p := recover()
-				if _, ok := p.(error); !ok {
-					t.Errorf("Raw %q: recovered %v, want an error", raw, p)
-				}
-			}()
-			(HarfBuzz{}).Shape(Run{Text: runes, End: 2, Face: &face, Size: 16})
-		}()
+		runes := []rune("kk liga")
+		r := Run{Text: runes, End: len(runes), Face: &face, Size: 16, Hyphen: true}
+		want := GoText{}.Shape(r)
+		for range 2 {
+			if got := (HarfBuzz{}).Shape(r); !slices.Equal(got, want) || len(got) == 0 || got[0].Missing() {
+				t.Errorf("Raw %q: got %v, want %v", raw, got, want)
+			}
+		}
+		// In a batch with a font HarfBuzz opens.
+		good := Run{Text: runes, End: len(runes), Face: testFace(t), Size: 16}
+		out := make([][]Glyph, 3)
+		(HarfBuzz{}).ShapeBatch([]Run{good, r, good}, out)
+		if !slices.Equal(out[1], want) || len(out[0]) == 0 || !slices.Equal(out[0], out[2]) {
+			t.Errorf("Raw %q: batch gave %v", raw, out)
+		}
 	}
 }
 
-// Through Guard, a font HarfBuzz cannot open, or whose tables are cut
-// short, gives one glyph per character and at most a warning, never a
-// crash: the run is shown as missing glyphs.
+// Through Guard, a font whose tables are cut short gives one glyph per
+// character and never a crash.
 func TestHarfBuzzCorruptFontThroughGuard(t *testing.T) {
 	needHarfBuzz(t)
 	good := testFace(t).Raw
 	for _, c := range []struct {
-		name    string
-		raw     []byte
-		missing bool
+		name string
+		raw  []byte
 	}{
-		{"empty", nil, true},
-		{"not a font", []byte("not a font"), true},
-		{"header only", good[:12], true},
-		{"cut tables", good[:len(good)/3], false},
-		{"zeroed tables", append(slices.Clone(good[:256]), make([]byte, len(good)-256)...), false},
+		{"cut tables", good[:len(good)/3]},
+		{"zeroed tables", append(slices.Clone(good[:256]), make([]byte, len(good)-256)...)},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			logs := logging.StartCapture()
@@ -467,14 +467,6 @@ func TestHarfBuzzCorruptFontThroughGuard(t *testing.T) {
 				if len(glyphs) != len(text)+1 {
 					t.Fatalf("got %d glyphs, want %d", len(glyphs), len(text)+1)
 				}
-				for i, gl := range glyphs {
-					if c.missing && !gl.Missing() {
-						t.Errorf("glyph %d = %+v, want .notdef", i, gl)
-					}
-				}
-			}
-			if w := logs.Warnings(); c.missing && (len(w) != 1 || !strings.Contains(w[0], "HarfBuzz")) {
-				t.Errorf("warnings = %q, want one about HarfBuzz", w)
 			}
 		})
 	}

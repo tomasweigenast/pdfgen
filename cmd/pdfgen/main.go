@@ -98,6 +98,7 @@ func buildOptions(cfg *config) pdfgen.Options {
 		FullFonts:               cfg.fullFonts,
 		Hinting:                 cfg.hinting,
 		Zoom:                    cfg.zoom,
+		Shaper:                  pdfgen.Shaper(shaperOption(cfg.shaper)),
 	}
 	if cfg.pdfIdentifier != "" {
 		opts.PDFIdentifier = []byte(cfg.pdfIdentifier)
@@ -110,6 +111,14 @@ func buildOptions(cfg *config) pdfgen.Options {
 		opts.DPI = *cfg.dpi
 	}
 	return opts
+}
+
+// shaperOption maps the value of --shaper to Options.Shaper.
+func shaperOption(v string) string {
+	if v == "auto" {
+		return string(pdfgen.ShaperAuto)
+	}
+	return v
 }
 
 // convert renders the input and writes the PDF file.
