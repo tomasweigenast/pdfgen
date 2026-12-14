@@ -363,6 +363,9 @@ func (f *Font) Subset(glyphs []uint16, opts Options) ([]byte, error) {
 	if cidTable != nil {
 		tables["CFF "] = cidTable
 	}
+	if sub.IsTrueType && !opts.Hinting {
+		tables["maxp"] = unhintedMaxp(tables["maxp"])
+	}
 	version := uint32(0x00010000)
 	if sub.IsCFF {
 		version = tagOTTO
