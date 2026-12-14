@@ -105,3 +105,10 @@ const (
 	DesubroutinizeCFF
 	KeepNotdefOutline
 )
+
+// AxisValue sets a variation axis, by its four-byte tag, to a value in the
+// axis's design units, as fvar gives them.
+type AxisValue struct {
+	Tag   uint32
+	Value float32
+}

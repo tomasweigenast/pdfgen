@@ -479,6 +479,17 @@ func CIDs(data []byte, index int) ([]uint16, error) {
 	return cidCharset(table)
 }
 
+// IsCIDKeyed reports whether the outlines of the face at index are
+// CID-keyed CFF.
+func IsCIDKeyed(data []byte, index int) bool {
+	tables, _, err := readTables(data, index)
+	if err != nil {
+		return false
+	}
+	table, ok := tables["CFF "]
+	return ok && isCIDKeyed(table)
+}
+
 // cidCharset returns the CIDs of the glyphs of a CID-keyed CFF table.
 func cidCharset(table []byte) ([]uint16, error) {
 	var l cffLayout
