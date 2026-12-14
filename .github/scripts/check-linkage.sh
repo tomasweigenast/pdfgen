@@ -22,7 +22,7 @@ for arch in amd64 arm64; do
   want "pdfgen_linux_${arch}_*/pdfgen" 'statically linked' >/dev/null || true
   want "pdfgen_darwin_${arch}_*/pdfgen" 'Mach-O' >/dev/null || true
 done
-want "pdfgen_windows_arm64_*/pdfgen.exe" 'PE32\+.*Aarch64' >/dev/null || true
+want "pdfgen_windows_arm64_*/pdfgen.exe" 'PE32\+.*(Aarch64|ARM64)' >/dev/null || true
 
 win=$(want "pdfgen_windows_amd64_*/pdfgen.exe" 'PE32\+.*x86-64' || true)
 if [ -n "$win" ]; then
