@@ -83,13 +83,15 @@ func TestGuardWarnsOncePerFaceAndReason(t *testing.T) {
 }
 
 func TestGuardPassesThroughWithoutPanic(t *testing.T) {
-	face := testFace(t)
-	text := []rune("hello")
-	r := Run{Text: text, Start: 0, End: 5, Face: face, Size: 16}
-	got, want := Guard(GoText{}).Shape(r), GoText{}.Shape(r)
-	if len(got) != len(want) || got[0] != want[0] {
-		t.Errorf("guard changed the glyphs: %v vs %v", got, want)
-	}
+	eachShaper(t, func(t *testing.T, s Shaper) {
+		face := testFace(t)
+		text := []rune("hello")
+		r := Run{Text: text, Start: 0, End: 5, Face: face, Size: 16}
+		got, want := Guard(s).Shape(r), s.Shape(r)
+		if len(got) != len(want) || got[0] != want[0] {
+			t.Errorf("guard changed the glyphs: %v vs %v", got, want)
+		}
+	})
 }
 
 func TestCacheOverGuardKeepsNotdefRun(t *testing.T) {

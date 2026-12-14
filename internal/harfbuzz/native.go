@@ -8,11 +8,14 @@ package harfbuzz
 #cgo linux windows LDFLAGS: -static-libgcc
 #cgo noescape pdf_hb_shape
 #cgo nocallback pdf_hb_shape
+#cgo noescape pdf_hb_add_v_origins
+#cgo nocallback pdf_hb_add_v_origins
 #include "bridge.h"
 */
 import "C"
 
 import (
+	"cmp"
 	"math"
 	"runtime"
 	"slices"
@@ -116,6 +119,22 @@ func (f *Face) AxisCount() uint32 {
 		return 0
 	}
 	return f.handle.state.axes
+}
+
+// HasGlyph reports whether the face's cmap maps r to a glyph. It is false
+// for a closed face.
+func (f *Face) HasGlyph(r rune) bool {
+	if f == nil || f.handle == nil || r < 0 || r > utf8.MaxRune {
+		return false
+	}
+	defer runtime.KeepAlive(f.handle)
+	s := f.handle.state
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.closed || s.ptr == nil {
+		return false
+	}
+	return C.pdf_hb_face_has_glyph(s.ptr, C.uint32_t(r)) != 0
 }
 
 // Close releases the face's reference to its backing font. It is idempotent.
@@ -227,6 +246,8 @@ type Shaper struct{ handle *managed[shaperState] }
 type shaperState struct {
 	ptr      *C.hb_buffer_t
 	runs     []C.pdf_hb_run
+	fonts    []*C.hb_font_t
+	locked   []*fontState
 	data     []byte
 	features []C.hb_feature_t
 }
@@ -260,20 +281,78 @@ func closeShaper(state *shaperState) {
 // length and retry. Glyph contents are only valid on success. Scratch storage
 // grows as needed and can be reused without Go allocations on later calls.
 func (s *Shaper) Shape(font *Font, runs []Run, dst []Glyph, counts []int) (int, error) {
-	if s == nil || s.handle == nil || font == nil || font.handle == nil {
+	if font == nil || font.handle == nil {
+		return 0, ErrClosed
+	}
+	return s.shape(font, nil, true, runs, dst, counts)
+}
+
+// ShapeEach works like Shape, and shapes runs[i] with fonts[i], all in one
+// native call.
+func (s *Shaper) ShapeEach(fonts []*Font, runs []Run, dst []Glyph, counts []int) (int, error) {
+	if len(fonts) != len(runs) {
+		return 0, ErrInvalidInput
+	}
+	for _, font := range fonts {
+		if font == nil || font.handle == nil {
+			return 0, ErrClosed
+		}
+	}
+	return s.shape(nil, fonts, false, runs, dst, counts)
+}
+
+// shape shapes runs[i] with font when single is set, or with fonts[i].
+func (s *Shaper) shape(font *Font, fonts []*Font, single bool, runs []Run, dst []Glyph, counts []int) (int, error) {
+	if s == nil || s.handle == nil {
 		return 0, ErrClosed
 	}
 	defer runtime.KeepAlive(s.handle)
-	defer runtime.KeepAlive(font.handle)
+	defer runtime.KeepAlive(font)
+	defer runtime.KeepAlive(fonts)
 	state := s.handle.state
-	f := font.handle.state
-	f.mu.RLock()
-	defer f.mu.RUnlock()
-	if state.ptr == nil || f.ptr == nil {
+	if state.ptr == nil {
 		return 0, ErrClosed
 	}
 	if len(counts) < len(runs) || len(runs) > math.MaxInt32 || len(dst) > math.MaxInt32 {
 		return 0, ErrInvalidInput
+	}
+
+	// Each font is read-locked once, in address order, so that two batches
+	// never wait on each other behind a pending Close.
+	state.fonts = slices.Grow(state.fonts[:0], len(runs))[:len(runs)]
+	state.locked = state.locked[:0]
+	if single {
+		state.locked = append(state.locked, font.handle.state)
+	} else {
+		for _, f := range fonts {
+			state.locked = append(state.locked, f.handle.state)
+		}
+		slices.SortFunc(state.locked, func(a, b *fontState) int {
+			return cmp.Compare(uintptr(unsafe.Pointer(a)), uintptr(unsafe.Pointer(b)))
+		})
+		state.locked = slices.Compact(state.locked)
+	}
+	for _, f := range state.locked {
+		f.mu.RLock()
+	}
+	defer func() {
+		for _, f := range state.locked {
+			f.mu.RUnlock()
+		}
+		clear(state.locked)
+		clear(state.fonts)
+	}()
+	for _, f := range state.locked {
+		if f.ptr == nil {
+			return 0, ErrClosed
+		}
+	}
+	for i := range runs {
+		if single {
+			state.fonts[i] = font.handle.state.ptr
+		} else {
+			state.fonts[i] = fonts[i].handle.state.ptr
+		}
 	}
 
 	state.runs = slices.Grow(state.runs[:0], len(runs))[:len(runs)]
@@ -319,9 +398,12 @@ func (s *Shaper) Shape(font *Font, runs []Run, dst []Glyph, counts []int) (int, 
 			direction: C.uint32_t(run.Direction), script: C.uint32_t(run.Script),
 			flags: C.uint32_t(run.Flags), cluster_level: C.uint32_t(run.ClusterLevel),
 		}
+		if run.VerticalOrigins {
+			state.runs[i].v_origins = 1
+		}
 	}
 
-	n := int(C.pdf_hb_shape(f.ptr, state.ptr,
+	n := int(C.pdf_hb_shape(unsafe.SliceData(state.fonts), state.ptr,
 		(*C.char)(unsafe.Pointer(unsafe.SliceData(state.data))), unsafe.SliceData(state.features),
 		unsafe.SliceData(state.runs), C.uint32_t(len(runs)),
 		(*C.pdf_hb_glyph)(unsafe.Pointer(unsafe.SliceData(dst))), C.uint32_t(len(dst))))
@@ -335,6 +417,32 @@ func (s *Shaper) Shape(font *Font, runs []Run, dst []Glyph, counts []int) (int, 
 		return n, ErrShortBuffer
 	}
 	return n, nil
+}
+
+// AddVerticalOrigins adds the top-to-bottom origin of each glyph, at the
+// font's scale and coordinates, to its offsets. Shaping in the TTB or BTT
+// direction subtracts that origin, so the offsets that remain are only the
+// font's own adjustments. Glyph IDs outside the face get HarfBuzz's empty
+// metrics.
+func (f *Font) AddVerticalOrigins(glyphs []Glyph) error {
+	if f == nil || f.handle == nil {
+		return ErrClosed
+	}
+	defer runtime.KeepAlive(f.handle)
+	s := f.handle.state
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.ptr == nil {
+		return ErrClosed
+	}
+	if len(glyphs) > math.MaxInt32 {
+		return ErrInvalidInput
+	}
+	if len(glyphs) == 0 {
+		return nil
+	}
+	C.pdf_hb_add_v_origins(s.ptr, (*C.pdf_hb_glyph)(unsafe.Pointer(unsafe.SliceData(glyphs))), C.uint32_t(len(glyphs)))
+	return nil
 }
 
 func validRun(run *Run) bool {

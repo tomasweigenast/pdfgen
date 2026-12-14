@@ -24,4 +24,13 @@ func TestUnavailable(t *testing.T) {
 	if subset != nil || err != ErrUnavailable {
 		t.Fatalf("NewSubset() = (%v, %v)", subset, err)
 	}
+	if _, err := (*Shaper)(nil).ShapeEach(nil, nil, nil, nil); err != ErrUnavailable {
+		t.Fatalf("ShapeEach() = %v", err)
+	}
+	if (*Face)(nil).HasGlyph('a') {
+		t.Fatal("HasGlyph() = true")
+	}
+	if err := (*Font)(nil).AddVerticalOrigins(nil); err != ErrUnavailable {
+		t.Fatalf("AddVerticalOrigins() = %v", err)
+	}
 }

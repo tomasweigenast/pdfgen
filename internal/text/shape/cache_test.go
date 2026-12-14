@@ -60,41 +60,47 @@ func cacheRuns(t *testing.T) []Run {
 }
 
 func TestCacheShapesLikeItsShaper(t *testing.T) {
-	runs := cacheRuns(t)
-	for _, limit := range []int{1 << 20, 40} {
-		c := NewCache(GoText{})
-		c.limit = limit
-		for round := range 2 {
-			for i, r := range runs {
-				// The same text in a new slice gives the same glyphs.
-				r.Text = slices.Clone(r.Text)
-				if got, want := c.Shape(r), (GoText{}).Shape(r); !slices.Equal(got, want) {
-					t.Fatalf("limit %d, round %d, run %d (%d:%d %+v): got %v, want %v",
-						limit, round, i, r.Start, r.End, r, got, want)
+	eachShaper(t, func(t *testing.T, s Shaper) {
+		runs := cacheRuns(t)
+		for _, limit := range []int{1 << 20, 40} {
+			c := NewCache(s)
+			c.limit = limit
+			for round := range 2 {
+				for i, r := range runs {
+					// The same text in a new slice gives the same glyphs.
+					r.Text = slices.Clone(r.Text)
+					if got, want := c.Shape(r), s.Shape(r); !slices.Equal(got, want) {
+						t.Fatalf("limit %d, round %d, run %d (%d:%d %+v): got %v, want %v",
+							limit, round, i, r.Start, r.End, r, got, want)
+					}
 				}
 			}
 		}
-	}
+	})
 }
 
 func TestCacheKeepsItsSize(t *testing.T) {
-	c := NewCache(GoText{})
-	c.limit = 40
-	for _, r := range cacheRuns(t) {
-		c.Shape(r)
-		if c.runes > c.limit {
-			t.Fatalf("%d characters kept, limit %d", c.runes, c.limit)
+	eachShaper(t, func(t *testing.T, s Shaper) {
+		c := NewCache(s)
+		c.limit = 40
+		for _, r := range cacheRuns(t) {
+			c.Shape(r)
+			if c.runes > c.limit {
+				t.Fatalf("%d characters kept, limit %d", c.runes, c.limit)
+			}
 		}
-	}
+	})
 }
 
 func TestCacheTellsInvalidCharactersApart(t *testing.T) {
-	c := NewCache(GoText{})
-	face := testFace(t)
-	for _, text := range [][]rune{{'a', 0xd800, 'b'}, {'a', 0x110000, 'b'}, {'a', 0xfffd, 'b'}} {
-		c.Shape(Run{Text: text, End: len(text), Face: face, Size: 16})
-	}
-	if len(c.runs) != 3 {
-		t.Errorf("%d runs kept for 3 texts", len(c.runs))
-	}
+	eachShaper(t, func(t *testing.T, s Shaper) {
+		c := NewCache(s)
+		face := testFace(t)
+		for _, text := range [][]rune{{'a', 0xd800, 'b'}, {'a', 0x110000, 'b'}, {'a', 0xfffd, 'b'}} {
+			c.Shape(Run{Text: text, End: len(text), Face: face, Size: 16})
+		}
+		if len(c.runs) != 3 {
+			t.Errorf("%d runs kept for 3 texts", len(c.runs))
+		}
+	})
 }
