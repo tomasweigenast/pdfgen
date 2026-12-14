@@ -1,12 +1,14 @@
 package fonts
 
 import (
+	"bytes"
 	"crypto/md5"
 	"errors"
 	"fmt"
 	"log/slog"
 	"math"
 	"regexp"
+	"runtime"
 	"strings"
 
 	gtfont "github.com/tomasweigenast/pdfgen/internal/gotext/font"
@@ -152,6 +154,7 @@ func newFont(face *textfonts.Face, full bool, logger *slog.Logger) *Font {
 
 func (f *Font) prepareSubset() {
 	face := f.Face
+	defer runtime.KeepAlive(face)
 	parsed, err := subset.ParseInstance(face.Raw, face.Index, f.coords)
 	if errors.Is(err, subset.ErrVariations) {
 		f.warnStatic(err)
@@ -171,9 +174,17 @@ func (f *Font) warnStatic(err error) {
 
 // wholeFont returns the whole font program: the instance of a variable font,
 // or the font as it is.
-func (f *Font) wholeFont() ([]byte, error) {
+func (f *Font) wholeFont() (data []byte, err error) {
+	face := f.Face
+	defer func() {
+		if face.RawIsMapped() && len(data) != 0 && len(face.Raw) != 0 && &data[0] == &face.Raw[0] {
+			// A standalone font can be returned as-is. The PDF stream can
+			// outlive the registry that keeps the mapping alive.
+			data = bytes.Clone(data)
+		}
+	}()
 	if !f.static {
-		data, err := subset.FullInstance(f.Face.Raw, f.Face.Index, f.coords)
+		data, err = subset.FullInstance(face.Raw, face.Index, f.coords)
 		if err == nil {
 			return data, nil
 		}
@@ -183,13 +194,15 @@ func (f *Font) wholeFont() ([]byte, error) {
 			f.warnStatic(err)
 		}
 	}
-	return subset.Full(f.Face.Raw, f.Face.Index)
+	return subset.Full(face.Raw, face.Index)
 }
 
 // setFullCIDs reads the CIDs of a whole CFF font, which a CIDFontType0 font
 // selects its glyphs by.
 func (f *Font) setFullCIDs() {
-	cids, err := subset.CIDs(f.Face.Raw, f.Face.Index)
+	face := f.Face
+	cids, err := subset.CIDs(face.Raw, face.Index)
+	runtime.KeepAlive(face)
 	if err != nil {
 		f.err = fmt.Errorf("reading the CIDs of %q: %w", f.Family, err)
 		return

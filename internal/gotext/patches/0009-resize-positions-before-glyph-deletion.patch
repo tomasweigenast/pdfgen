@@ -1,0 +1,58 @@
+diff --git a/harfbuzz/buffer.go b/harfbuzz/buffer.go
+--- a/harfbuzz/buffer.go
++++ b/harfbuzz/buffer.go
+@@ -509,6 +509,13 @@
+ func (b *Buffer) deleteGlyphsInplace(filter func(*GlyphInfo) bool) {
+ 	// Merge clusters and delete filtered glyphs.
+ 	// NOTE! We can't use out-buffer as we have positioning data.
++	// Before positioning, Pos is not kept in step with Info: glyphs
++	// inserted during substitution (as by a morx insertion) leave it
++	// shorter. Its content is not meaningful yet, so give it the length of
++	// Info to compact both slices together.
++	if len(b.Pos) < len(b.Info) {
++		b.Pos = append(b.Pos, make([]GlyphPosition, len(b.Info)-len(b.Pos))...)
++	}
+ 	var (
+ 		j    int
+ 		info = b.Info
+diff --git a/harfbuzz/buffer_delete_test.go b/harfbuzz/buffer_delete_test.go
+--- /dev/null
++++ b/harfbuzz/buffer_delete_test.go
+@@ -0,0 +1,37 @@
++package harfbuzz
++
++import "testing"
++
++// TestDeleteGlyphsInplaceShortPositions checks that deleting glyphs before
++// positioning works when glyphs were inserted during substitution, so that
++// Pos is shorter than Info, as with the morx table of Khmer Sangam MN.
++func TestDeleteGlyphsInplaceShortPositions(t *testing.T) {
++	var b Buffer
++	b.Info = []GlyphInfo{
++		{Glyph: 1, Cluster: 0},
++		{Glyph: 2, Cluster: 1},
++		{Glyph: 0xFFFF, Cluster: 1},
++		{Glyph: 3, Cluster: 2},
++		{Glyph: 0xFFFF, Cluster: 3},
++	}
++	b.Pos = make([]GlyphPosition, 3)
++
++	b.deleteGlyphsInplace(func(info *GlyphInfo) bool { return info.Glyph == 0xFFFF })
++
++	want := []GlyphInfo{
++		{Glyph: 1, Cluster: 0},
++		{Glyph: 2, Cluster: 1},
++		{Glyph: 3, Cluster: 2},
++	}
++	if len(b.Info) != len(want) {
++		t.Fatalf("got %d glyphs, want %d", len(b.Info), len(want))
++	}
++	for i, w := range want {
++		if g := b.Info[i]; g.Glyph != w.Glyph || g.Cluster != w.Cluster {
++			t.Errorf("glyph %d: got %d in cluster %d, want %d in cluster %d", i, g.Glyph, g.Cluster, w.Glyph, w.Cluster)
++		}
++	}
++	if len(b.Pos) != len(b.Info) {
++		t.Errorf("got %d positions for %d glyphs", len(b.Pos), len(b.Info))
++	}
++}

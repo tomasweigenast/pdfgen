@@ -27,6 +27,7 @@ type CFF struct {
 	// It has a length of numGlyphs and is indexed by glyph ID.
 	// See `LoadGlyph` for a way to intepret the glyph data.
 	Charstrings [][]byte
+	charstrings indexView
 
 	fontName    []byte // name from the Name INDEX
 	globalSubrs [][]byte
@@ -42,6 +43,18 @@ type CFF struct {
 // shall consist of exactly one font or CIDFont. Thus, this function
 // returns an error if the file contains more than one font.
 func Parse(file []byte) (*CFF, error) {
+	f, err := ParseLazy(file)
+	if err != nil {
+		return nil, err
+	}
+	f.Charstrings = f.charstrings.entries()
+	f.charstrings = indexView{}
+	return f, nil
+}
+
+// ParseLazy parses a CFF font and retains its charstring INDEX in encoded form.
+// Use LoadGlyph to access the individual glyphs. The input must remain immutable.
+func ParseLazy(file []byte) (*CFF, error) {
 	// read 4 bytes to check if its a supported CFF file
 	if L := len(file); L < 4 {
 		return nil, fmt.Errorf("EOF: expected length: %d, got %d", 4, L)
@@ -189,11 +202,11 @@ func (p *cffParser) parse() ([]CFF, error) {
 		if err = p.seek(topDict.charStringsOffset); err != nil {
 			return nil, err
 		}
-		out[i].Charstrings, err = p.parseIndex()
+		out[i].charstrings, err = p.parseIndexView()
 		if err != nil {
 			return nil, err
 		}
-		numGlyphs := uint16(len(out[i].Charstrings))
+		numGlyphs := uint16(out[i].NumGlyphs())
 
 		out[i].charset, err = p.parseCharset(topDict.charsetOffset, numGlyphs)
 		if err != nil {
@@ -274,73 +287,99 @@ func (p *cffParser) parseTopDicts() ([]topDict, error) {
 	return out, nil
 }
 
-// src does NOT includes header, but starts at the array offset
-// also returns the length read from 'src'
-func parseIndexContent(src []byte, header indexStart) ([][]byte, int, error) {
-	if header.count == 0 {
-		return nil, 0, nil
-	}
-	oSize := int(header.offSize)
-	// offSize must be 1..4 (CFF spec, 5176 §5). The CFF2 INDEX header parser
-	// (indexStart.mustParse) does not validate it the way the CFF1 path does,
-	// so a malformed font can present offSize 0, which would zero the offset
-	// array size below and let the length check pass while
-	// make([][]byte, count) still allocates gigabytes.
-	if oSize < 1 || oSize > 4 {
-		return nil, 0, fmt.Errorf("reading INDEX: invalid offSize %d", oSize)
-	}
-	// The offset array holds count+1 offsets of oSize bytes each. Compute in
-	// uint64 so that a 32-bit count near 0xFFFFFFFF cannot wrap, on 64- or
-	// 32-bit platforms alike. Passing this check implies the size fits in an
-	// int (it is <= len(src)) and bounds count, so the make below is safe.
-	size := (uint64(header.count) + 1) * uint64(oSize)
-	if uint64(len(src)) < size {
-		return nil, 0, fmt.Errorf("reading INDEX offsets: EOF: expected length: %d, got %d", size, len(src))
-	}
-	offsetArraySize := int(size)
-	out := make([][]byte, header.count)
-	data := src[offsetArraySize:]
-
-	prev := 0
-	for i := range out {
-		// In the same paragraph, "Therefore the first element of the offset
-		// array is always 1" before correcting for the off-by-1.
-		loc := int(bigEndian(src[(i+1)*oSize : (i+2)*oSize]))
-
-		// Locations are off by 1 byte. 5176.CFF.pdf section 5 "INDEX Data"
-		// says that "Offsets in the offset array are relative to the byte that
-		// precedes the object data... This ensures that every object has a
-		// corresponding offset which is always nonzero".
-		if loc == 0 {
-			return nil, 0, errors.New("invalid INDEX locations (0)")
-		}
-		loc--
-
-		if loc < prev { // Check that locations are increasing
-			return nil, 0, errors.New("invalid INDEX locations (not increasing)")
-		}
-
-		// Check that locations are in bounds, that is offsetsLength + loc <= len(src)
-		if int(loc) > len(data) {
-			return nil, 0, errors.New("invalid INDEX locations (out of bounds)")
-		}
-
-		out[i] = data[prev:loc]
-		prev = loc
-	}
-	return out, offsetArraySize + prev, nil
+// indexView keeps the validated one-based offsets in their wire format.
+type indexView struct {
+	offsets, data []byte
+	offSize       int
 }
 
-// parse the general form of an index
+func (v indexView) len() int {
+	if v.offSize == 0 {
+		return 0
+	}
+	return len(v.offsets)/v.offSize - 1
+}
+
+func (v indexView) entry(i int) []byte {
+	// The first offset is implicitly 1, as in the materialized parser.
+	start := 0
+	if i != 0 {
+		start = int(bigEndian(v.offsets[i*v.offSize:(i+1)*v.offSize])) - 1
+	}
+	end := int(bigEndian(v.offsets[(i+1)*v.offSize:(i+2)*v.offSize])) - 1
+	return v.data[start:end]
+}
+
+func (v indexView) entries() [][]byte {
+	count := v.len()
+	if count == 0 {
+		return nil
+	}
+	out := make([][]byte, count)
+	for i := range out {
+		out[i] = v.entry(i)
+	}
+	return out
+}
+
+// parseIndexView validates an INDEX whose header has already been read.
+func parseIndexView(src []byte, header indexStart) (indexView, int, error) {
+	if header.count == 0 {
+		return indexView{}, 0, nil
+	}
+	oSize := int(header.offSize)
+	if oSize < 1 || oSize > 4 {
+		return indexView{}, 0, fmt.Errorf("reading INDEX: invalid offSize %d", oSize)
+	}
+	// Use uint64 so a 32-bit count near 0xFFFFFFFF cannot wrap.
+	size := (uint64(header.count) + 1) * uint64(oSize)
+	if uint64(len(src)) < size {
+		return indexView{}, 0, fmt.Errorf("reading INDEX offsets: EOF: expected length: %d, got %d", size, len(src))
+	}
+	offsets, data := src[:size], src[size:]
+	var prev uint32
+	for off := oSize; off < len(offsets); off += oSize {
+		loc := bigEndian(offsets[off : off+oSize])
+		if loc == 0 {
+			return indexView{}, 0, errors.New("invalid INDEX locations (0)")
+		}
+		loc--
+		if loc < prev {
+			return indexView{}, 0, errors.New("invalid INDEX locations (not increasing)")
+		}
+		if uint64(loc) > uint64(len(data)) {
+			return indexView{}, 0, errors.New("invalid INDEX locations (out of bounds)")
+		}
+		prev = loc
+	}
+	return indexView{offsets: offsets, data: data, offSize: oSize}, int(size) + int(prev), nil
+}
+
+func parseIndexContent(src []byte, header indexStart) ([][]byte, int, error) {
+	index, read, err := parseIndexView(src, header)
+	if err != nil {
+		return nil, 0, err
+	}
+	return index.entries(), read, nil
+}
+
+func (p *cffParser) parseIndexView() (indexView, error) {
+	count, offSize, err := p.parseIndexHeader()
+	if err != nil {
+		return indexView{}, err
+	}
+	out, read, err := parseIndexView(p.src[p.offset:], indexStart{count: uint32(count), offSize: offSize})
+	p.offset += read
+	return out, err
+}
+
 func (p *cffParser) parseIndex() ([][]byte, error) {
 	count, offSize, err := p.parseIndexHeader()
 	if err != nil {
 		return nil, err
 	}
-
 	out, read, err := parseIndexContent(p.src[p.offset:], indexStart{count: uint32(count), offSize: offSize})
 	p.offset += read
-
 	return out, err
 }
 

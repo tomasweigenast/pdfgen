@@ -23,6 +23,7 @@ import (
 	"github.com/tomasweigenast/pdfgen/internal/gotext/language"
 
 	"github.com/tomasweigenast/pdfgen/internal/logging"
+	"github.com/tomasweigenast/pdfgen/internal/text/fontfile"
 )
 
 // Fetcher returns the content of a URL.
@@ -86,8 +87,8 @@ type FontConfiguration struct {
 	// resolved keeps the faces that resolve found, by description and
 	// language and then by character.
 	resolved map[resolveKey]map[rune]*Face
-	// files holds one snapshot per installed font path read. All faces of
-	// a collection and all document snapshots share its bytes and digest.
+	// files pins one file revision per installed font path for all faces
+	// and document snapshots, even when Trim evicts a parsed face.
 	files map[string]fontData
 	// fallbacks keeps the installed faces tried for characters that the
 	// requested families lack (see fallbackCandidates).
@@ -383,30 +384,38 @@ func (fc *FontConfiguration) loadLocal(name string) ([]byte, error) {
 		if !strings.HasPrefix(squashed, squash(fp.Family)) {
 			continue
 		}
-		data, err := os.ReadFile(fp.Location.File)
-		if err != nil {
-			continue
-		}
-		loaders, err := opentype.NewLoaders(bytes.NewReader(data))
-		if err != nil || int(fp.Location.Index) >= len(loaders) {
-			continue
-		}
-		raw, err := loaders[fp.Location.Index].RawTable(opentype.MustNewTag("name"))
-		if err != nil {
-			continue
-		}
-		names, _, err := tables.ParseName(raw)
-		if err != nil {
-			continue
-		}
-		const fullName, postscriptName = tables.NameID(4), tables.NameID(6)
-		for _, id := range []tables.NameID{fullName, postscriptName} {
-			if strings.ToLower(names.Name(id)) == want {
-				return data, nil
-			}
+		if data := localFontBytes(fp.Location, want); data != nil {
+			return data, nil
 		}
 	}
 	return nil, fmt.Errorf("no local font named %q", name)
+}
+
+func localFontBytes(loc fontscan.Location, want string) []byte {
+	file, err := fontfile.Open(loc.File)
+	if err != nil {
+		return nil
+	}
+	defer file.Release()
+	data := file.Bytes()
+	loaders, err := opentype.NewLoaders(bytes.NewReader(data))
+	if err != nil || int(loc.Index) >= len(loaders) {
+		return nil
+	}
+	raw, err := loaders[loc.Index].RawTable(opentype.MustNewTag("name"))
+	if err != nil {
+		return nil
+	}
+	names, _, err := tables.ParseName(raw)
+	if err != nil {
+		return nil
+	}
+	const fullName, postscriptName = tables.NameID(4), tables.NameID(6)
+	if strings.ToLower(names.Name(fullName)) == want || strings.ToLower(names.Name(postscriptName)) == want {
+		// The @font-face rule owns its bytes like a fetched font.
+		return bytes.Clone(data)
+	}
+	return nil
 }
 
 func squash(s string) string {
@@ -601,16 +610,15 @@ func (fc *FontConfiguration) loadSystemForScan(loc fontscan.Location) (*font.Fac
 	return face.GoText, nil
 }
 
-// fileData returns the snapshot of an installed font, read and hashed once.
+// fileData returns the mapped snapshot of an installed font.
 func (fc *FontConfiguration) fileData(path string) (fontData, error) {
 	if data, ok := fc.files[path]; ok {
 		return data, nil
 	}
-	raw, err := os.ReadFile(path)
+	data, err := openFontData(path)
 	if err != nil {
 		return fontData{}, err
 	}
-	data := newFontData(raw)
 	fc.files[path] = data
 	return data, nil
 }

@@ -509,6 +509,13 @@ done:
 func (b *Buffer) deleteGlyphsInplace(filter func(*GlyphInfo) bool) {
 	// Merge clusters and delete filtered glyphs.
 	// NOTE! We can't use out-buffer as we have positioning data.
+	// Before positioning, Pos is not kept in step with Info: glyphs
+	// inserted during substitution (as by a morx insertion) leave it
+	// shorter. Its content is not meaningful yet, so give it the length of
+	// Info to compact both slices together.
+	if len(b.Pos) < len(b.Info) {
+		b.Pos = append(b.Pos, make([]GlyphPosition, len(b.Info)-len(b.Pos))...)
+	}
 	var (
 		j    int
 		info = b.Info

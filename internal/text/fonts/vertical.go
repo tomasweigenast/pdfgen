@@ -2,6 +2,7 @@ package fonts
 
 import (
 	"encoding/binary"
+	"runtime"
 
 	"github.com/tomasweigenast/pdfgen/internal/gotext/font"
 	"github.com/tomasweigenast/pdfgen/internal/gotext/font/opentype"
@@ -31,6 +32,7 @@ var (
 // glyph by its own extents, which makes the glyphs of a line jump; the
 // ascender keeps their baselines aligned.
 func (f *Face) VerticalOrigin(gid uint16) (x, y float32) {
+	defer runtime.KeepAlive(f)
 	g := f.GoText
 	x = g.HorizontalAdvance(font.GID(gid)) / 2
 	hasVORG := f.loader.HasTable(vorgTag)

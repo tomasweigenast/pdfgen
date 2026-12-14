@@ -30,7 +30,15 @@
     "0005-read-color-bitmaps-by-glyph.patch",
     "0006-round-scaled-and-varied-metrics.patch",
     "0007-normalize-variation-coordinates.patch",
-    "0008-retry-index-open-on-windows.patch"
+    "0008-retry-index-open-on-windows.patch",
+    "0009-resize-positions-before-glyph-deletion.patch",
+    "0010-keep-unreplaced-variation-features.patch",
+    "0011-validate-font-index-with-required-tables.patch",
+    "0012-read-morx-ligatures-by-index.patch",
+    "0013-read-cff-charstrings-by-index.patch",
+    "0014-decode-metrics-on-demand.patch",
+    "0015-decode-cmap4-glyph-ids-on-demand.patch",
+    "0016-reject-conflicting-metric-counts.patch"
   ],
   "local": [
     "generate.go",

@@ -1,0 +1,171 @@
+--- a/font/font.go
++++ b/font/font.go
+@@ -193,49 +193,58 @@
+ 	nGlyphs int
+ }
+ 
+-// NewFont loads all the font tables, sanitizing them.
+-// An error is returned only when required tables 'cmap', 'head', 'maxp' are invalid (or missing).
+-// More control on errors is available by using package [tables].
+-func NewFont(ld *ot.Loader) (*Font, error) {
+-	var (
+-		out Font
+-		err error
+-	)
+-	out.Flavor = ld.Type
+-
++// ValidateFont checks the required OpenType tables without loading optional data.
++func ValidateFont(ld *ot.Loader) error {
++	var f Font
++	return f.loadRequiredTables(ld)
++}
++
++func (out *Font) loadRequiredTables(ld *ot.Loader) error {
+ 	// 'cmap' handling depend on os2
+ 	raw, _ := ld.RawTable(ot.MustNewTag("OS/2"))
+ 	os2, _, _ := tables.ParseOs2(raw)
+ 	fontPage := os2.FontPage()
+ 	out.os2, _ = newOs2(os2)
+ 
+-	raw, err = ld.RawTable(ot.MustNewTag("cmap"))
+-	if err != nil {
+-		return nil, err
++	raw, err := ld.RawTable(ot.MustNewTag("cmap"))
++	if err != nil {
++		return err
+ 	}
+ 	tb, _, err := tables.ParseCmap(raw)
+ 	if err != nil {
+-		return nil, err
++		return err
+ 	}
+ 	out.Cmap, out.cmapVar, err = ProcessCmap(tb, fontPage)
+ 	if err != nil {
+-		return nil, err
++		return err
+ 	}
+ 
+ 	out.head, _, err = LoadHeadTable(ld, nil)
+ 	if err != nil {
+-		return nil, err
++		return err
+ 	}
+ 
+ 	raw, err = ld.RawTable(ot.MustNewTag("maxp"))
+ 	if err != nil {
+-		return nil, err
++		return err
+ 	}
+ 	maxp, _, err := tables.ParseMaxp(raw)
+ 	if err != nil {
+-		return nil, err
++		return err
+ 	}
+ 	out.nGlyphs = int(maxp.NumGlyphs)
++
++	return nil
++}
++
++// NewFont loads all the font tables, sanitizing them.
++// An error is returned only when required tables 'cmap', 'head', 'maxp' are invalid (or missing).
++// More control on errors is available by using package [tables].
++func NewFont(ld *ot.Loader) (*Font, error) {
++	out := Font{Flavor: ld.Type}
++	if err := out.loadRequiredTables(ld); err != nil {
++		return nil, err
++	}
+ 
+ 	// We considerer all the following tables as optional,
+ 	// since, in practice, users won't have much control on the
+@@ -244,7 +253,7 @@
+ 	// Ignoring the errors on `RawTable` is OK : it will trigger an error on the next tables.ParseXXX,
+ 	// which in turn will return a zero value
+ 
+-	raw, _ = ld.RawTable(ot.MustNewTag("fvar"))
++	raw, _ := ld.RawTable(ot.MustNewTag("fvar"))
+ 	fvar, _, _ := tables.ParseFvar(raw)
+ 	out.fvar = newFvar(fvar)
+ 
+--- a/fontscan/footprint.go
++++ b/fontscan/footprint.go
+@@ -122,30 +122,46 @@
+ 	return strings.Contains(fp.Family, "mono")
+ }
+ 
+-// loadFromDisk assume the footprint location refers to the file system
++// openFontLoader opens the selected font. The caller must close the file.
++func (fp *Footprint) openFontLoader() (*ot.Loader, *os.File, error) {
++	file, err := os.Open(fp.Location.File)
++	if err != nil {
++		return nil, nil, err
++	}
++	loaders, err := ot.NewLoaders(file)
++	if err != nil {
++		_ = file.Close()
++		return nil, nil, err
++	}
++	index := int(fp.Location.Index)
++	if index >= len(loaders) {
++		_ = file.Close()
++		// The file may have changed since the last scan.
++		return nil, nil, fmt.Errorf("invalid font index in collection: %d >= %d", index, len(loaders))
++	}
++	return loaders[index], file, nil
++}
++
++func (fp *Footprint) validateOnDisk() error {
++	loader, file, err := fp.openFontLoader()
++	if err != nil {
++		return err
++	}
++	defer func() { _ = file.Close() }()
++	return font.ValidateFont(loader)
++}
++
++// loadFromDisk assumes the footprint location refers to the file system.
+ func (fp *Footprint) loadFromDisk() (*font.Face, error) {
+-	location := fp.Location
+-
+-	file, err := os.Open(location.File)
++	loader, file, err := fp.openFontLoader()
+ 	if err != nil {
+ 		return nil, err
+ 	}
+-	defer file.Close()
++	defer func() { _ = file.Close() }()
+ 
+-	loaders, err := ot.NewLoaders(file)
++	ft, err := font.NewFont(loader)
+ 	if err != nil {
+-		return nil, err
+-	}
+-
+-	if index := int(location.Index); len(loaders) <= index {
+-		// this should only happen if the font file as changed
+-		// since the last scan (very unlikely)
+-		return nil, fmt.Errorf("invalid font index in collection: %d >= %d", index, len(loaders))
+-	}
+-
+-	ft, err := font.NewFont(loaders[location.Index])
+-	if err != nil {
+-		return nil, fmt.Errorf("reading font at %s: %s", location.File, err)
++		return nil, fmt.Errorf("reading font at %s: %s", fp.Location.File, err)
+ 	}
+ 
+ 	return font.NewFace(ft), nil
+--- a/fontscan/scan.go
++++ b/fontscan/scan.go
+@@ -188,11 +188,11 @@
+ 	})
+ }
+ 
+-// assertValid makes sur at least one face is valid
++// assertValid checks that at least one face has valid required tables.
+ func (sfi systemFontsIndex) assertValid() error {
+ 	for _, file := range sfi {
+ 		for _, fp := range file.footprints {
+-			_, err := fp.loadFromDisk()
++			err := fp.validateOnDisk()
+ 			if err == nil {
+ 				return nil
+ 			}
