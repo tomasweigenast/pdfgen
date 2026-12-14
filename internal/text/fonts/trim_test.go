@@ -42,7 +42,7 @@ func TestTrimForgetsWhatWasResolved(t *testing.T) {
 	addTestFont(t, fc, FontFaceRule{Family: "kept"})
 	defer fc.Hold()()
 	for i := range maxKeptEntries / 4 {
-		fc.Resolver(Description{Families: []string{fmt.Sprint("missing", i), "kept"}, Size: 10}, "")('a')
+		fc.Resolver(Description{Families: []string{fmt.Sprint("missing", i), "kept"}, Size: 10}, "").Face('a')
 	}
 	face := fc.Query(Description{Families: []string{"kept"}, Size: 10}, "", 'a')
 	if fc.Trim() {
@@ -66,7 +66,7 @@ func TestTrimForgetsWhatWasResolved(t *testing.T) {
 func TestTrimCountsResolvedDescriptions(t *testing.T) {
 	fc := newTestConfiguration(t)
 	for i := range maxKeptEntries/2 + 1 {
-		fc.Resolver(Description{Families: []string{fmt.Sprint("missing", i)}, Size: 10}, "")('a')
+		fc.Resolver(Description{Families: []string{fmt.Sprint("missing", i)}, Size: 10}, "").Face('a')
 	}
 	if !fc.Trim() || len(fc.resolved) != 0 {
 		t.Errorf("%d resolved descriptions kept past the limit", len(fc.resolved))

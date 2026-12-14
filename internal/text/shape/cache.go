@@ -2,6 +2,7 @@ package shape
 
 import (
 	"encoding/binary"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -24,6 +25,7 @@ const cacheLimit = 1 << 16
 type Cache struct {
 	shaper Shaper
 	runs   map[cacheKey][]Glyph
+	batch  *cacheBatch
 	// runes counts the characters of the runs kept, and limit bounds it.
 	runes, limit int
 }
@@ -55,8 +57,21 @@ func NewCache(s Shaper) *Cache {
 // Shape returns the glyphs of r, shaping it only when a run with the same
 // characters and settings was not shaped before.
 func (c *Cache) Shape(r Run) []Glyph {
-	if r.Face == nil || r.Start >= r.End || r.End > len(r.Text) || len(r.Variations) > 0 {
+	key, ok := keyForRun(r)
+	if !ok {
 		return c.shaper.Shape(r)
+	}
+	if glyphs, ok := c.runs[key]; ok {
+		return glyphs
+	}
+	glyphs := c.shaper.Shape(r)
+	c.store(key, glyphs)
+	return glyphs
+}
+
+func keyForRun(r Run) (cacheKey, bool) {
+	if r.Face == nil || r.Start < 0 || r.Start >= r.End || r.End > len(r.Text) || len(r.Variations) > 0 {
+		return cacheKey{}, false
 	}
 	from, to := max(r.Start-contextLength, 0), min(r.End+contextLength, len(r.Text))
 	key := cacheKey{
@@ -65,10 +80,10 @@ func (c *Cache) Shape(r Run) []Glyph {
 		before: r.Start - from, count: r.End - r.Start,
 	}
 	key.text, key.raw = runesKey(r.Text[from:to])
-	if glyphs, ok := c.runs[key]; ok {
-		return glyphs
-	}
-	glyphs := c.shaper.Shape(r)
+	return key, true
+}
+
+func (c *Cache) store(key cacheKey, glyphs []Glyph) {
 	if c.runes+key.count > c.limit {
 		clear(c.runs)
 		c.runes = 0
@@ -77,7 +92,78 @@ func (c *Cache) Shape(r Run) []Glyph {
 		c.runs[key] = glyphs
 		c.runes += key.count
 	}
-	return glyphs
+}
+
+const cacheBatchSize = 16
+
+type cacheBatch struct {
+	keys    [cacheBatchSize]cacheKey
+	runs    [cacheBatchSize]Run
+	glyphs  [cacheBatchSize][]Glyph
+	indices [cacheBatchSize]int
+	n, size int
+}
+
+func (c *Cache) flush(batch *cacheBatch, shaper BatchShaper, out [][]Glyph) {
+	if batch.n == 0 {
+		return
+	}
+	shaper.ShapeBatch(batch.runs[:batch.n], batch.glyphs[:batch.n])
+	for i, key := range batch.keys[:batch.n] {
+		glyphs := batch.glyphs[i]
+		out[batch.indices[i]] = glyphs
+		c.store(key, glyphs)
+	}
+	*batch = cacheBatch{}
+}
+
+// ShapeBatch shapes consecutive cache misses together. It publishes them
+// before a dependent lookup or eviction so the cache has the same contents
+// as after a sequence of Shape calls.
+func (c *Cache) ShapeBatch(runs []Run, out [][]Glyph) {
+	out = out[:len(runs)]
+	shaper, ok := c.shaper.(BatchShaper)
+	if !ok || len(runs) < 2 {
+		for i, run := range runs {
+			out[i] = c.Shape(run)
+		}
+		return
+	}
+	if c.batch == nil {
+		c.batch = new(cacheBatch)
+	}
+	batch := c.batch
+	defer func() { *batch = cacheBatch{} }()
+	for i, run := range runs {
+		key, cacheable := keyForRun(run)
+		if !cacheable {
+			c.flush(batch, shaper, out)
+			out[i] = c.shaper.Shape(run)
+			continue
+		}
+		if glyphs, found := c.runs[key]; found {
+			out[i] = glyphs
+			continue
+		}
+		if slices.Contains(batch.keys[:batch.n], key) {
+			c.flush(batch, shaper, out)
+			out[i] = c.runs[key]
+			continue
+		}
+		if c.runes+batch.size+key.count > c.limit {
+			c.flush(batch, shaper, out)
+			out[i] = c.shaper.Shape(run)
+			c.store(key, out[i])
+			continue
+		}
+		batch.keys[batch.n], batch.runs[batch.n], batch.indices[batch.n] = key, run, i
+		batch.n++
+		batch.size += key.count
+		if batch.n == len(batch.runs) {
+			c.flush(batch, shaper, out)
+		}
+	}
+	c.flush(batch, shaper, out)
 }
 
 func runesKey(text []rune) (key string, raw bool) {

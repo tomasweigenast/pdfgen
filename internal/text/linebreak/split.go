@@ -58,16 +58,16 @@ const maxWholeText = 1024
 // wrap when maxWidth is nil. The justification spacing is added to
 // word-spacing when the layout is drawn, see Reactivate.
 func NewLayout(ctx *Context, text string, style *Style, maxWidth *float64, justificationSpacing float64) *Layout {
-	return createLayout(ctx, text, style, maxWidth, justificationSpacing)
+	l := newWrappingLayout(ctx, style, maxWidth, justificationSpacing)
+	l.SetText(text)
+	return l
 }
 
-// createLayout returns a layout of text wrapping at maxWidth.
-func createLayout(ctx *Context, text string, style *Style, maxWidth *float64, justificationSpacing float64) *Layout {
+func newWrappingLayout(ctx *Context, style *Style, maxWidth *float64, justificationSpacing float64) *Layout {
 	l := newLayout(ctx, style, justificationSpacing, maxWidth)
 	if maxWidth != nil && style.textWrap() && *maxWidth < maxWrapWidth {
 		l.setWidth(int(math.Max(0, *maxWidth) * fonts.UnitsPerPx))
 	}
-	l.SetText(text)
 	return l
 }
 
@@ -78,6 +78,7 @@ func (l *Layout) Reactivate(style *Style) {
 	l.features = nil
 	l.width = -1
 	l.wrap = wrapWord
+	l.reactivated = true
 	l.setText(l.Text, true)
 }
 
@@ -125,8 +126,9 @@ func SplitFirstLine(ctx *Context, text string, style *Style, maxWidth *float64, 
 		// back in the bytes of text.
 		valid = toValidUTF8Bytes(text)
 	}
-	r := splitFirstLine(ctx, valid, style, maxWidth, justificationSpacing, isLineStart, minimum)
+	r := splitFirstLine(ctx, valid, style, maxWidth, justificationSpacing, isLineStart, minimum, &ctx.splitScratch)
 	r.Layout.release()
+	ctx.splitScratch.glyphs = ctx.splitScratch.glyphs[:0]
 	// A lone space is laid out with a zero-width space after it, which
 	// the length must not count.
 	r.Length = min(r.Length, len(valid))
@@ -172,7 +174,46 @@ func longerDraft(text, draft string) string {
 	return text[:byteOffset(text, 2*utf8.RuneCountInString(draft))]
 }
 
-func splitFirstLine(ctx *Context, text string, style *Style, maxWidth *float64, justificationSpacing float64, isLineStart, minimum bool) SplitResult {
+// splitScratch is lent to transient drafts. A returned layout is released
+// before the next SplitFirstLine call can overwrite the buffers.
+type splitScratch struct {
+	text   *textBuffers
+	glyphs []Glyph
+}
+
+func retainDraftBuffer[T any](s []T) []T {
+	const maxDraftBuffer = 2048
+	if cap(s) > maxDraftBuffer {
+		return nil
+	}
+	return s[:0]
+}
+
+func splitFirstLine(ctx *Context, text string, style *Style, maxWidth *float64, justificationSpacing float64, isLineStart, minimum bool, scratch *splitScratch) SplitResult {
+	var primary *Layout
+	defer func() {
+		if primary != nil {
+			*primary.textBuffers = textBuffers{
+				runes: retainDraftBuffer(primary.runes), offsets: retainDraftBuffer(primary.offsets),
+				spacing: retainDraftBuffer(primary.spacing), spaced: retainDraftBuffer(primary.spaced),
+				attrs: retainDraftBuffer(primary.attrs),
+			}
+			scratch.text = primary.textBuffers
+		}
+	}()
+	newDraft := func(text string, width *float64) *Layout {
+		layout := newWrappingLayout(ctx, style, width, justificationSpacing)
+		if scratch != nil {
+			layout.glyphScratch = &scratch.glyphs
+			if primary == nil {
+				primary = layout
+				layout.textBuffers = scratch.text
+			}
+		}
+		layout.reuse = true
+		layout.SetText(text)
+		return layout
+	}
 	textWrap := style.textWrap()
 	spaceCollapse := style.spaceCollapse()
 
@@ -214,10 +255,7 @@ func splitFirstLine(ctx *Context, text string, style *Style, maxWidth *float64, 
 		} else {
 			shortText = text[:byteOffset(text, int(*maxWidth/fontSize*ratio))]
 		}
-		layout = createLayout(ctx, shortText, style, maxWidth, justificationSpacing)
-		// The text of this layout changes as the line is tried with more
-		// or fewer words, and only its last line is used.
-		layout.reuse = true
+		layout = newDraft(shortText, maxWidth)
 		line, resumeIndex = layout.firstLine()
 		for shortText != text {
 			if resumeIndex < 0 {
@@ -258,8 +296,7 @@ func splitFirstLine(ctx *Context, text string, style *Style, maxWidth *float64, 
 			line, resumeIndex = layout.firstLine()
 		}
 	} else {
-		layout = createLayout(ctx, text, style, originalMaxWidth, justificationSpacing)
-		layout.reuse = true
+		layout = newDraft(text, originalMaxWidth)
 		line, resumeIndex = layout.firstLine()
 	}
 
@@ -384,7 +421,7 @@ func splitFirstLine(ctx *Context, text string, style *Style, maxWidth *float64, 
 		for _, part := range attempts {
 			newFirstLineText = firstLineText + part
 			hyphenatedText = newFirstLineText + hyphenChar
-			newLayout := createLayout(ctx, hyphenatedText, style, maxWidth, justificationSpacing)
+			newLayout := newDraft(hyphenatedText, maxWidth)
 			newLine, index := newLayout.firstLine()
 			newWidth, _ := LineSize(newLine, style)
 			// The shortest attempt is kept even when it overflows.

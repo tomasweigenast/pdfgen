@@ -67,9 +67,9 @@ func TestSplitLayoutDropsItsLinesUntilUsed(t *testing.T) {
 	style := testStyle()
 	style.LetterSpacing = 1
 	for _, text := range []string{"short", longParagraph, "tab\tstop and more words"} {
-		kept := splitFirstLine(ctx, text, style, width(200), 0, true, false)
+		kept := splitFirstLine(ctx, text, style, width(200), 0, true, false, nil)
 		r := SplitFirstLine(ctx, text, style, width(200), 0, true, false)
-		if r.Layout.runes != nil || r.Layout.lines != nil || r.Layout.attrs != nil {
+		if r.Layout.textBuffers != nil || r.Layout.line != nil {
 			t.Errorf("%.10q: the split layout keeps its shaped text", text)
 		}
 		if r.Length != kept.Length || r.ResumeIndex != kept.ResumeIndex || r.Width != kept.Width || r.Baseline != kept.Baseline {
@@ -93,11 +93,56 @@ func TestSplitLayoutKnowsItsDirectionWithoutLayingOut(t *testing.T) {
 		if got := r.Layout.FirstLineRTL(); got != (direction == "rtl") {
 			t.Errorf("%s: FirstLineRTL() = %v", direction, got)
 		}
-		if r.Layout.lines != nil {
+		if r.Layout.line != nil {
 			t.Errorf("%s: the direction was found by laying the text out again", direction)
 		}
 		if got := r.Layout.FirstLine().RTL; got != (direction == "rtl") {
 			t.Errorf("%s: FirstLine().RTL = %v", direction, got)
 		}
 	}
+}
+
+func TestDraftResetsOffsetsAndSpacingBetweenTexts(t *testing.T) {
+	ctx := newTestContext(t)
+	style := testStyle()
+	l := newLayout(ctx, style, 0, nil)
+	l.reuse = true
+	style.WordSpacing = 2
+	l.SetText("café au lait")
+	if l.byteOffset(4) != 5 || l.runeIndex(5) != 4 || len(l.spacing) == 0 {
+		t.Fatal("multibyte text did not record its byte offsets and word spacing")
+	}
+
+	style.WordSpacing = 0
+	l.SetText("plain text")
+	if len(l.offsets) != 0 || len(l.spacing) != 0 || len(l.spaced) != 0 {
+		t.Fatal("unspaced ASCII text kept explicit offsets or spacing")
+	}
+	sameLines(t, l.FirstLine(), NewLayout(ctx, "plain text", style, nil, 0).FirstLine())
+
+	l.SetText("\xffx")
+	if l.byteOffset(1) != 3 || l.runeIndex(3) != 1 {
+		t.Fatal("invalid UTF-8 did not use offsets in the replacement-character encoding")
+	}
+}
+
+func TestReactivatedLayoutReusesARecentLineAndRebuildsAnEvictedOne(t *testing.T) {
+	ctx := newTestContext(t)
+	style := testStyle()
+	style.WordSpacing = 2
+	l := SplitFirstLine(ctx, "recent line", style, width(200), 1, true, false).Layout
+	l.Reactivate(style)
+	first := l.FirstLine()
+	if l.Released() || l.textBuffers != nil || l.line != first || l.FirstLine() != first {
+		t.Fatal("reactivated layout did not keep its recent line and discard the input buffers")
+	}
+	for range len(ctx.drawnLines.lines) {
+		other := NewLayout(ctx, "other text", style, nil, 0)
+		other.Reactivate(style)
+		other.FirstLine()
+	}
+	if l.line != nil {
+		t.Fatal("reactivated layout kept an evicted line")
+	}
+	sameLines(t, l.FirstLine(), first)
 }

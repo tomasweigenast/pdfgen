@@ -35,12 +35,17 @@ const paragraphSeparator = '\u2029'
 // separator.
 func computeLogAttrs(text []rune) []logAttr {
 	attrs := make([]logAttr, len(text)+1)
+	var seg segmenter.Segmenter
+	fillLogAttrs(text, attrs, &seg)
+	return attrs
+}
+
+func fillLogAttrs(text []rune, attrs []logAttr, seg *segmenter.Segmenter) {
+	clear(attrs)
 	if len(text) == 0 {
 		attrs[0] = logAttr{lineBreak: true, mandatoryBreak: true, charBreak: true, cursor: true, wordBoundary: true}
-		return attrs
+		return
 	}
-
-	var seg segmenter.Segmenter
 	seg.Init(text)
 	lines := seg.LineIterator()
 	for lines.Next() {
@@ -62,10 +67,10 @@ func computeLogAttrs(text []rune) []logAttr {
 			attrs[i].white = isWhite(text[i])
 		}
 	}
-	initial := wordBoundaries(text, attrs)
+	wordBoundaries(text, attrs)
 	wordStartsAndEnds(text, attrs)
 	dictionaryBreaks(text, attrs)
-	hyphenInsertions(text, attrs, initial)
+	hyphenInsertions(text, attrs)
 
 	// UAX #14 LB2 and LB3, UAX #29 GB1, GB2, WB1 and WB2.
 	n := len(text)
@@ -75,7 +80,6 @@ func computeLogAttrs(text []rune) []logAttr {
 	attrs[0].cursor, attrs[n].cursor = true, true
 	attrs[0].charBreak, attrs[n].charBreak = true, true
 	attrs[0].wordBoundary, attrs[n].wordBoundary = true, true
-	return attrs
 }
 
 // dictionaryBreaks adds the line breaks and word boundaries that UAX #14
@@ -280,10 +284,12 @@ func isRegionalIndicator(r rune) bool { return r >= 0x1f1e6 && r <= 0x1f1ff }
 // at grapheme cluster boundaries (WB3, WB4).
 //
 // WB6 and WB12 remove a boundary once the character after it is known. The
-// returned slice holds the boundaries as they were before that, which is
-// what decides where hyphens are shown.
-func wordBoundaries(text []rune, attrs []logAttr) (initial []bool) {
-	initial = make([]bool, len(attrs))
+// insertsHyphen field is used to record where there was no initial
+// boundary. hyphenInsertions then filters those positions by script.
+func wordBoundaries(text []rune, attrs []logAttr) {
+	for i := range attrs {
+		attrs[i].insertsHyphen = true
+	}
 	prevPrev, prev := wbOther, wbOther
 	prevIndex := -1
 	var prevRune rune
@@ -340,13 +346,12 @@ func wordBoundaries(text []rune, attrs []logAttr) (initial []bool) {
 			boundary = false // WB15, WB16
 		}
 		attrs[i].wordBoundary = boundary
-		initial[i] = boundary
+		attrs[i].insertsHyphen = !boundary
 		if class != wbExtendFormat {
 			prevPrev, prev = prev, class
 			prevIndex = i
 		}
 	}
-	return initial
 }
 
 func isExtendedPictographic(r rune) bool {
@@ -427,7 +432,7 @@ func isHyphenCharacter(r rune) bool {
 
 // hyphenInsertions marks the positions where breaking a line shows a
 // hyphen: inside words of scripts that hyphenate, and after soft hyphens.
-func hyphenInsertions(text []rune, attrs []logAttr, boundary []bool) {
+func hyphenInsertions(text []rune, attrs []logAttr) {
 	prevSpaceOrHyphen := false
 	var prevRune rune
 	prevScript := language.Common
@@ -447,7 +452,7 @@ func hyphenInsertions(text []rune, attrs []logAttr, boundary []bool) {
 		}
 		spaceOrHyphen := isWhite(r) || isHyphenCharacter(r)
 		a := &attrs[i]
-		a.insertsHyphen = !boundary[i] && !prevSpaceOrHyphen && !spaceOrHyphen && insert
+		a.insertsHyphen = a.insertsHyphen && !prevSpaceOrHyphen && !spaceOrHyphen && insert
 		if prevRune == 0x2027 {
 			a.insertsHyphen = true
 			a.removesPreceding = true
