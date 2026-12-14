@@ -84,13 +84,13 @@ func (ctx *Context) addRunningElement(box boxes.Box) {
 			}
 		}
 		b.Style.Set(props.PropAnchor, props.String(fmt.Sprintf("note-%d", index)))
-		if b.NoteCall != nil {
-			call := b.NoteCall.Base()
+		if b.NoteCall() != nil {
+			call := b.NoteCall().Base()
 			call.Style.Set(props.PropAnchor, props.String(fmt.Sprintf("call-%d", index)))
 			call.Link = urls.GetLink(b.Style.Logger(), fmt.Sprintf("#note-%d", index), b.Style.BaseURL())
 		}
-		if b.NoteCallback != nil {
-			b.NoteCallback.Base().Link = urls.GetLink(b.Style.Logger(), fmt.Sprintf("#call-%d", index), b.Style.BaseURL())
+		if b.NoteCallback() != nil {
+			b.NoteCallback().Base().Link = urls.GetLink(b.Style.Logger(), fmt.Sprintf("#call-%d", index), b.Style.BaseURL())
 		}
 	}
 	if slices.Contains(ctx.RenderedNotes, box) {

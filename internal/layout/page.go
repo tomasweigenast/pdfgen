@@ -547,7 +547,7 @@ func updatePageCounters(ctx *Context, page *boxes.PageBox, style *computed.Style
 
 		// String-set and bookmark-label make no boxes, so only content asks
 		// for a new page.
-		link := child.Base().MissingLinkBox
+		link := child.Base().MissingLinkBox()
 		if link == nil {
 			continue
 		}
@@ -776,6 +776,10 @@ func blankPageRoot(root boxes.Parent) boxes.Box {
 // end of this one. Pages are made again one by one when what they show
 // changes, which is why the margin boxes are not part of the result.
 func remakePage(index int, ctx *Context, root boxes.Box) pageResult {
+	// The same lines are mostly split again within a page: the splits and
+	// measures of the previous pages would only hold their layouts longer.
+	clear(ctx.textSplits)
+	clear(ctx.textWidths)
 	entry := ctx.PageMaker[index]
 	resume, next, rightPage := entry.ResumeAt, entry.NextPage, entry.RightPage
 

@@ -105,7 +105,7 @@ func linesFootnotes(lines []boxes.Box, among []boxes.Box) []boxes.Box {
 	var footnotes []boxes.Box
 	for _, line := range lines {
 		for descendant := range boxes.Descendants(line, false) {
-			if footnote := descendant.Base().Footnote; footnote != nil && slices.Contains(among, footnote) {
+			if footnote := descendant.Base().Footnote(); footnote != nil && slices.Contains(among, footnote) {
 				footnotes = append(footnotes, footnote)
 			}
 		}

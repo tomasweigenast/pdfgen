@@ -72,7 +72,7 @@ func TestEquivalentNotesOnOneLineKeepTheirAnchors(t *testing.T) {
 			t.Errorf("anchor %s is given to two calls", anchor)
 		}
 		seen[anchor] = true
-		note := call.Base().Note
+		note := call.Base().Note()
 		if note == nil {
 			t.Fatalf("call %d has no note", i+1)
 		}

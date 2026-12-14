@@ -117,6 +117,9 @@ func descend(b Box, placeholders bool, yield func(Box) bool) bool {
 
 func copyBox[T any](b *T) *T {
 	c := *b
+	if r, ok := any(&c).(interface{ copyRare() }); ok {
+		r.copyRare()
+	}
 	return &c
 }
 

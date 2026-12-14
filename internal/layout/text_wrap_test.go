@@ -264,11 +264,11 @@ func TestTextWrapBalanceLeavesFirstLetterToAuto(t *testing.T) {
 	f := newLineFixture(t,
 		`<style>p::first-letter { font-size: 20px }</style>`+
 			`<p style="font: 10px testfont; width: 100px; text-wrap: balance">aaaa bbbb cc`, "p", 100)
-	if f.block.Base().FirstLetterStyle == nil {
+	if f.block.Base().FirstLetterStyle() == nil {
 		t.Fatal("the paragraph has no first-letter style")
 	}
 	var lines []string
-	for _, result := range f.layout(t, blockOptions{FirstLetterStyle: f.block.Base().FirstLetterStyle}, 0, 0) {
+	for _, result := range f.layout(t, blockOptions{FirstLetterStyle: f.block.Base().FirstLetterStyle()}, 0, 0) {
 		lines = append(lines, strings.TrimSpace(allText(result.Line)))
 	}
 	// Without a first-letter style the same text balances to "aaaa" and

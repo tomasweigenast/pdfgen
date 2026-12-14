@@ -39,6 +39,13 @@ type Context struct {
 	// the layout used.
 	flexGridWork     *flexGridCount
 	flexGridBaseUsed int
+	// textSplits are the first lines split by splitFirstLine and
+	// textWidths the line widths of the texts measured by textLineWidths.
+	// splitAgain makes both work every split and measure out again, which
+	// tests compare with the reused ones.
+	textSplits map[textSplitKey]linebreak.SplitResult
+	textWidths map[textKey]textLines
+	splitAgain bool
 	// footnoteAreaLayouts is the number of times the footnote area of the
 	// current page was laid out, see maxFootnoteAreaLayouts, and
 	// footnoteWorkWarned is set once the warning about the limit is given.

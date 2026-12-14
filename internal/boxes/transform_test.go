@@ -23,7 +23,7 @@ func matrixOf(t *testing.T, declarations string) *matrix.Matrix {
 	boxes.SetTransformationMatrices(pages[0])
 	for b := range boxes.Descendants(pages[0], true) {
 		if b.Base().ElementTag == "div" {
-			return b.Base().TransformationMatrix
+			return b.Base().TransformationMatrix()
 		}
 	}
 	t.Fatal("no div in the page")
@@ -78,7 +78,7 @@ func TestInlineBoxesAreNotTransformed(t *testing.T) {
 	boxes.SetTransformationMatrices(pages[0])
 	var inline, atomic int
 	for b := range boxes.Descendants(pages[0], true) {
-		if b.Base().TransformationMatrix == nil {
+		if b.Base().TransformationMatrix() == nil {
 			continue
 		}
 		switch b.(type) {
@@ -98,7 +98,7 @@ func TestTransformationMatricesAreIdempotent(t *testing.T) {
 	first := func() (out [6]float64) {
 		boxes.SetTransformationMatrices(pages[0])
 		for b := range boxes.Descendants(pages[0], true) {
-			if m := b.Base().TransformationMatrix; m != nil {
+			if m := b.Base().TransformationMatrix(); m != nil {
 				a, b, c, d, e, f := m.Values()
 				return [6]float64{a, b, c, d, e, f}
 			}
