@@ -21,3 +21,12 @@ func ShapeBatch(s Shaper, runs []Run, out [][]Glyph) {
 		out[i] = s.Shape(r)
 	}
 }
+
+// CanBatch reports whether s can shape multiple runs in one backend call.
+func CanBatch(s Shaper) bool {
+	if cache, ok := s.(*Cache); ok {
+		s = cache.shaper
+	}
+	_, ok := s.(BatchShaper)
+	return ok
+}

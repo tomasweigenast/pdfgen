@@ -445,10 +445,17 @@ type resolveKey struct {
 	style, stretch, lang string
 }
 
-// Resolver returns a function that gives the same faces as Query for a
-// description and a language, and remembers them. It must not be used once
-// a font face is added.
-func (fc *FontConfiguration) Resolver(d Description, lang string) func(r rune) *Face {
+// Resolver looks up faces for one description and language.
+type Resolver struct {
+	config      *FontConfiguration
+	description Description
+	lang        string
+	faces       map[rune]*Face
+}
+
+// Resolver returns a cached lookup with the same results as Query. Create
+// a new resolver after adding a font face or trimming the configuration.
+func (fc *FontConfiguration) Resolver(d Description, lang string) Resolver {
 	key := resolveKey{
 		families: strings.Join(d.Families, "\x00"),
 		weight:   d.Weight, style: d.Style, stretch: d.Stretch, lang: lang,
@@ -458,17 +465,20 @@ func (fc *FontConfiguration) Resolver(d Description, lang string) func(r rune) *
 		faces = map[rune]*Face{}
 		fc.resolved[key] = faces
 	}
-	return func(r rune) *Face {
-		base, ok := faces[r]
-		if !ok {
-			base = fc.resolve(d, lang, r)
-			faces[r] = base
-		}
-		if base == nil {
-			return nil
-		}
-		return fc.instance(base, d)
+	return Resolver{config: fc, description: d, lang: lang, faces: faces}
+}
+
+// Face returns the face for r, with the description's variations applied.
+func (res Resolver) Face(r rune) *Face {
+	base, ok := res.faces[r]
+	if !ok {
+		base = res.config.resolve(res.description, res.lang, r)
+		res.faces[r] = base
 	}
+	if base == nil {
+		return nil
+	}
+	return res.config.instance(base, res.description)
 }
 
 func (fc *FontConfiguration) instance(base *Face, d Description) *Face {

@@ -200,6 +200,7 @@ func (f *Font) prepareSubset() {
 // read.
 func (f *Font) parseSubset() (*subset.Font, error) {
 	face := f.Face
+	defer runtime.KeepAlive(face)
 	parsed, err := subset.ParseInstance(face.Raw, face.Index, f.coords)
 	if errors.Is(err, subset.ErrVariations) {
 		f.warnStatic(err)
