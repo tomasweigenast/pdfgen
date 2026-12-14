@@ -16,11 +16,14 @@ printf '<html><body><p>Bundled fonts: Hello PDF</p></body></html>' > "$smoke_dir
 docker run --rm -v "$smoke_dir:/work" "$image" input.html default-user.pdf
 docker run --rm --user "$(id -u):$(id -g)" -v "$smoke_dir:/work" "$image" input.html output.pdf
 
+# HarfBuzz is linked statically; an explicit request fails if it is missing.
+docker run --rm -v "$smoke_dir:/work" "$image" --shaper harfbuzz input.html harfbuzz.pdf
+
 # Keep PDF bytes on stdout so pipelines can redirect them on the host.
 docker run --rm -i "$image" - - < "$smoke_dir/input.html" > "$smoke_dir/stdout.pdf"
 
 # This is a basic runtime check; rendering correctness is covered by the Go tests.
-for file in default-user output stdout; do
+for file in default-user output harfbuzz stdout; do
   test "$(head -c 5 "$smoke_dir/$file.pdf")" = '%PDF-'
   test "$(wc -c < "$smoke_dir/$file.pdf")" -gt 1000
 done
