@@ -33,4 +33,8 @@ func TestUnavailable(t *testing.T) {
 	if err := (*Font)(nil).AddVerticalOrigins(nil); err != ErrUnavailable {
 		t.Fatalf("AddVerticalOrigins() = %v", err)
 	}
+	instance, err := NewSubsetInstance(nil, nil, 0, nil)
+	if instance != nil || err != ErrUnavailable {
+		t.Fatalf("NewSubsetInstance() = (%v, %v)", instance, err)
+	}
 }

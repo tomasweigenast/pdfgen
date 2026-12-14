@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/tomasweigenast/pdfgen"
+	"github.com/tomasweigenast/pdfgen/internal/harfbuzz"
 	"github.com/tomasweigenast/pdfgen/internal/testutil"
 )
 
@@ -215,6 +216,13 @@ func TestFontsThatCannotBeFlattenedAreStillEmbedded(t *testing.T) {
 		t.Error("the font is not embedded")
 	}
 	messages := logs.Messages()
+	if harfbuzz.Available() {
+		// hb-subset keeps the subroutines: nothing is flattened.
+		if len(messages) != 0 {
+			t.Errorf("logs: %q", messages)
+		}
+		return
+	}
 	if len(messages) != 1 || !strings.Contains(messages[0], "subrs") {
 		t.Errorf("logs: %q", messages)
 	}

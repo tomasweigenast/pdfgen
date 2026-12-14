@@ -482,6 +482,19 @@ type subsetState struct {
 // .notdef at zero. HarfBuzz appends any glyphs needed for closure. With
 // RetainGIDs the original IDs determine order. Duplicate IDs are invalid.
 func NewSubset(face *Face, glyphs []uint32, flags SubsetFlags) (*Subset, error) {
+	return newSubset(face, glyphs, flags, false, nil)
+}
+
+// NewSubsetInstance works like NewSubset and also instances a variable face:
+// every axis is pinned to its default, then each of axes to its value, so
+// that the result is a static font without variation tables. Values are
+// clamped to the axis range, and axes the face does not have are ignored.
+// Values must be finite.
+func NewSubsetInstance(face *Face, glyphs []uint32, flags SubsetFlags, axes []AxisValue) (*Subset, error) {
+	return newSubset(face, glyphs, flags, true, axes)
+}
+
+func newSubset(face *Face, glyphs []uint32, flags SubsetFlags, instance bool, axes []AxisValue) (*Subset, error) {
 	if face == nil || face.handle == nil {
 		return nil, ErrClosed
 	}
@@ -493,7 +506,7 @@ func NewSubset(face *Face, glyphs []uint32, flags SubsetFlags) (*Subset, error) 
 		return nil, ErrClosed
 	}
 	const validFlags = KeepHinting | DropLayout | RetainGIDs | DesubroutinizeCFF | KeepNotdefOutline
-	if flags & ^validFlags != 0 || len(glyphs) > int(f.glyphs) {
+	if flags & ^validFlags != 0 || len(glyphs) > int(f.glyphs) || len(axes) > math.MaxUint16 {
 		return nil, ErrInvalidInput
 	}
 	seen := make([]bool, f.glyphs)
@@ -503,9 +516,24 @@ func NewSubset(face *Face, glyphs []uint32, flags SubsetFlags) (*Subset, error) 
 		}
 		seen[id] = true
 	}
+	tags := make([]uint32, len(axes))
+	values := make([]float32, len(axes))
+	for i, a := range axes {
+		v := float64(a.Value)
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			return nil, ErrInvalidInput
+		}
+		tags[i], values[i] = a.Tag, a.Value
+	}
+	var pin C.int
+	if instance {
+		pin = 1
+	}
 
 	ptr := C.pdf_hb_subset(f.ptr, (*C.uint32_t)(unsafe.Pointer(unsafe.SliceData(glyphs))),
-		C.uint32_t(len(glyphs)), C.uint32_t(flags))
+		C.uint32_t(len(glyphs)), C.uint32_t(flags), pin,
+		(*C.uint32_t)(unsafe.Pointer(unsafe.SliceData(tags))),
+		(*C.float)(unsafe.Pointer(unsafe.SliceData(values))), C.uint32_t(len(axes)))
 	if ptr == nil {
 		return nil, ErrNative
 	}

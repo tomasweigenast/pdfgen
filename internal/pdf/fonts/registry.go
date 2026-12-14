@@ -14,6 +14,8 @@ type Registry struct {
 	byID  map[string]*Font
 	// whole holds the IDs of the faces that form fields use.
 	whole map[string]bool
+	// writers are given to the fonts added; nil means defaultWriters.
+	writers []programWriter
 	// Logger receives the warnings about the fonts; nil means
 	// logging.Logger.
 	Logger *slog.Logger
@@ -34,6 +36,7 @@ func (r *Registry) Add(face *textfonts.Face) *Font {
 	}
 	f := newFont(face, r.full || r.whole[face.ID], r.Logger)
 	f.forms = r.whole[face.ID]
+	f.writers = r.writers
 	r.byID[face.ID] = f
 	r.fonts = append(r.fonts, f)
 	return f

@@ -97,6 +97,7 @@ var (
 	tagEBDT = opentype.MustNewTag("EBDT")
 	tagEBLC = opentype.MustNewTag("EBLC")
 	tagGlyf = opentype.MustNewTag("glyf")
+	tagCFF2 = opentype.MustNewTag("CFF2")
 )
 
 func tableLoader(raw []byte, index int) (*opentype.Loader, error) {
