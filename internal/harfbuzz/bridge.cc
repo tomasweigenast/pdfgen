@@ -59,8 +59,18 @@ pdf_hb_buffer_create()
   return buffer;
 }
 
+int
+pdf_hb_face_has_glyph(hb_face_t *face, uint32_t codepoint)
+{
+  hb_font_t *font = hb_font_create(face);
+  hb_codepoint_t glyph = 0;
+  int ok = hb_font_get_nominal_glyph(font, codepoint, &glyph);
+  hb_font_destroy(font);
+  return ok;
+}
+
 int64_t
-pdf_hb_shape(hb_font_t *font, hb_buffer_t *buffer,
+pdf_hb_shape(hb_font_t *const *fonts, hb_buffer_t *buffer,
              const char *data, const hb_feature_t *features,
              pdf_hb_run *runs, uint32_t run_count,
              pdf_hb_glyph *dst, uint32_t capacity)
@@ -72,6 +82,7 @@ pdf_hb_shape(hb_font_t *font, hb_buffer_t *buffer,
   for (uint32_t i = 0; i < run_count; ++i)
   {
     pdf_hb_run &run = runs[i];
+    hb_font_t *font = fonts[i];
     hb_buffer_clear_contents(buffer);
     hb_buffer_set_direction(buffer, static_cast<hb_direction_t>(run.direction));
     hb_buffer_set_script(buffer, hb_script_from_iso15924_tag(run.script));
@@ -101,12 +112,26 @@ pdf_hb_shape(hb_font_t *font, hb_buffer_t *buffer,
         dst[total + g] = {info[g].codepoint, info[g].cluster,
                          pos[g].x_advance, pos[g].y_advance,
                          pos[g].x_offset, pos[g].y_offset};
+      if (run.v_origins)
+        pdf_hb_add_v_origins(font, dst + total, count);
     }
     total += count;
     if (total > INT32_MAX)
       return -1;
   }
   return static_cast<int64_t>(total);
+}
+
+void
+pdf_hb_add_v_origins(hb_font_t *font, pdf_hb_glyph *glyphs, uint32_t count)
+{
+  for (uint32_t i = 0; i < count; ++i)
+  {
+    hb_position_t x = 0, y = 0;
+    hb_font_get_glyph_origin_for_direction(font, glyphs[i].id, HB_DIRECTION_TTB, &x, &y);
+    glyphs[i].x_offset += x;
+    glyphs[i].y_offset += y;
+  }
 }
 
 hb_blob_t *

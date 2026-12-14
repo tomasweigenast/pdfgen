@@ -81,6 +81,10 @@ type Run struct {
 	Features       []Feature
 	Flags          BufferFlags
 	ClusterLevel   ClusterLevel
+	// VerticalOrigins adds each glyph's top-to-bottom origin back to its
+	// offsets, as Font.AddVerticalOrigins does, so that TTB runs keep only
+	// the font's own adjustments.
+	VerticalOrigins bool
 }
 
 // Glyph holds the ID, UTF-8 byte cluster in Run.Text, and scaled positions of

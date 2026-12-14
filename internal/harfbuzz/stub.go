@@ -58,3 +58,12 @@ func (*Shaper) Shape(*Font, []Run, []Glyph, []int) (int, error) { return 0, ErrU
 
 // Bytes returns ErrUnavailable.
 func (*Subset) Bytes() ([]byte, error) { return nil, ErrUnavailable }
+
+// HasGlyph returns false.
+func (*Face) HasGlyph(rune) bool { return false }
+
+// ShapeEach returns ErrUnavailable.
+func (*Shaper) ShapeEach([]*Font, []Run, []Glyph, []int) (int, error) { return 0, ErrUnavailable }
+
+// AddVerticalOrigins returns ErrUnavailable.
+func (*Font) AddVerticalOrigins([]Glyph) error { return ErrUnavailable }

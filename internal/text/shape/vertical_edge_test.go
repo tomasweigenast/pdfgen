@@ -32,59 +32,65 @@ func TestVerticalOrientationBoundaries(t *testing.T) {
 // the cluster of the character before it, so it keeps its orientation even
 // when it would have another one on its own.
 func TestOrientKeepsClusters(t *testing.T) {
-	face := verticalFace(t, "verttt.ttf")
-	up := func(start, end int) Segment { return Segment{Start: start, End: end, Orientation: Upright} }
-	side := func(start, end int) Segment { return Segment{Start: start, End: end, Orientation: Sideways} }
-	for _, c := range []struct {
-		name, text string
-		want       []Segment
-	}{
-		{"combining mark", "あ\u0301", []Segment{up(0, 2)}},
-		{"variation selector", "あ\uFE0F", []Segment{up(0, 2)}},
-		{"joiner", "\U0001F469\u200D\U0001F469", []Segment{up(0, 3)}},
-		{"skin tone", "\U0001F44B\U0001F3FD", []Segment{up(0, 2)}},
-		{"cluster then Latin", "あ\u0301A", []Segment{up(0, 2), side(2, 3)}},
-	} {
-		got := orient(face, c.text, false)
-		if !slices.EqualFunc(got, c.want, sameSegment) {
-			t.Errorf("%s: segments = %+v, want %+v", c.name, got, c.want)
+	eachShaper(t, func(t *testing.T, s Shaper) {
+		face := verticalFace(t, "verttt.ttf")
+		up := func(start, end int) Segment { return Segment{Start: start, End: end, Orientation: Upright} }
+		side := func(start, end int) Segment { return Segment{Start: start, End: end, Orientation: Sideways} }
+		for _, c := range []struct {
+			name, text string
+			want       []Segment
+		}{
+			{"combining mark", "あ\u0301", []Segment{up(0, 2)}},
+			{"variation selector", "あ\uFE0F", []Segment{up(0, 2)}},
+			{"joiner", "\U0001F469\u200D\U0001F469", []Segment{up(0, 3)}},
+			{"skin tone", "\U0001F44B\U0001F3FD", []Segment{up(0, 2)}},
+			{"cluster then Latin", "あ\u0301A", []Segment{up(0, 2), side(2, 3)}},
+		} {
+			got := orient(s, face, c.text, false)
+			if !slices.EqualFunc(got, c.want, sameSegment) {
+				t.Errorf("%s: segments = %+v, want %+v", c.name, got, c.want)
+			}
 		}
-	}
+	})
 }
 
 // Without a face nothing can have a vertical form, so Transformed characters
 // are sideways; Upright ones stay upright.
 func TestOrientWithoutFace(t *testing.T) {
-	up := func(start, end int) Segment { return Segment{Start: start, End: end, Orientation: Upright} }
-	side := func(start, end int) Segment { return Segment{Start: start, End: end, Orientation: Sideways} }
-	got := orient(nil, "、「", false)
-	if want := []Segment{up(0, 1), side(1, 2)}; !slices.EqualFunc(got, want, sameSegment) {
-		t.Errorf("segments = %+v, want %+v", got, want)
-	}
-	if got := orient(nil, "「A", true); len(got) != 1 || got[0].Orientation != Upright {
-		t.Errorf("upright segments = %+v, want one upright segment", got)
-	}
+	eachShaper(t, func(t *testing.T, s Shaper) {
+		up := func(start, end int) Segment { return Segment{Start: start, End: end, Orientation: Upright} }
+		side := func(start, end int) Segment { return Segment{Start: start, End: end, Orientation: Sideways} }
+		got := orient(s, nil, "、「", false)
+		if want := []Segment{up(0, 1), side(1, 2)}; !slices.EqualFunc(got, want, sameSegment) {
+			t.Errorf("segments = %+v, want %+v", got, want)
+		}
+		if got := orient(s, nil, "「A", true); len(got) != 1 || got[0].Orientation != Upright {
+			t.Errorf("upright segments = %+v, want one upright segment", got)
+		}
+	})
 }
 
 // Runs that cannot be split have no segments, and the segments of a sub-run
 // keep its bounds.
 func TestOrientBounds(t *testing.T) {
-	face := verticalFace(t, "verttt.ttf")
-	text := []rune("AあA")
-	if got := Orient(GoText{}, Run{Text: text, Start: 1, End: 1, Face: face, Size: 10}, false); got != nil {
-		t.Errorf("Orient of an empty run = %+v, want nil", got)
-	}
-	if got := Orient(GoText{}, Run{Text: text, Start: 1, End: len(text) + 1, Face: face, Size: 10}, false); got != nil {
-		t.Errorf("Orient past the end = %+v, want nil", got)
-	}
-	got := Orient(GoText{}, Run{Text: text, Start: 1, End: 2, Face: face, Size: 10}, false)
-	if want := []Segment{{Start: 1, End: 2, Orientation: Upright}}; !slices.EqualFunc(got, want, sameSegment) {
-		t.Errorf("segments of a sub-run = %+v, want %+v", got, want)
-	}
-	got = Orient(GoText{}, Run{Text: text, Start: 1, End: 2, Face: face, Size: 10}, true)
-	if want := []Segment{{Start: 1, End: 2, Orientation: Upright}}; !slices.EqualFunc(got, want, sameSegment) {
-		t.Errorf("upright segments of a sub-run = %+v, want %+v", got, want)
-	}
+	eachShaper(t, func(t *testing.T, s Shaper) {
+		face := verticalFace(t, "verttt.ttf")
+		text := []rune("AあA")
+		if got := Orient(s, Run{Text: text, Start: 1, End: 1, Face: face, Size: 10}, false); got != nil {
+			t.Errorf("Orient of an empty run = %+v, want nil", got)
+		}
+		if got := Orient(s, Run{Text: text, Start: 1, End: len(text) + 1, Face: face, Size: 10}, false); got != nil {
+			t.Errorf("Orient past the end = %+v, want nil", got)
+		}
+		got := Orient(s, Run{Text: text, Start: 1, End: 2, Face: face, Size: 10}, false)
+		if want := []Segment{{Start: 1, End: 2, Orientation: Upright}}; !slices.EqualFunc(got, want, sameSegment) {
+			t.Errorf("segments of a sub-run = %+v, want %+v", got, want)
+		}
+		got = Orient(s, Run{Text: text, Start: 1, End: 2, Face: face, Size: 10}, true)
+		if want := []Segment{{Start: 1, End: 2, Orientation: Upright}}; !slices.EqualFunc(got, want, sameSegment) {
+			t.Errorf("upright segments of a sub-run = %+v, want %+v", got, want)
+		}
+	})
 }
 
 func sameSegment(a, b Segment) bool {
