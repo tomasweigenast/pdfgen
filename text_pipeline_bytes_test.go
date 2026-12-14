@@ -17,9 +17,10 @@ import (
 	"github.com/tomasweigenast/pdfgen/internal/testutil"
 )
 
-// These digests were recorded from 8edc20f using only the bundled fonts.
-// HarfBuzz font subsetting can change the PDF bytes in a cgo build even
-// when shaping uses GoText.
+// These digests were recorded using only the bundled fonts: the HarfBuzz one
+// from 8edc20f, the other after unhinted subsets cleared their maxp hinting
+// limits. HarfBuzz font subsetting can change the PDF bytes in a cgo build
+// even when shaping uses GoText.
 func TestTextPipelinePDFGolden(t *testing.T) {
 	const fixture = "testdata/text-pipeline/edges.html"
 	const origin = "https://fixtures.invalid/"
@@ -46,7 +47,7 @@ func TestTextPipelinePDFGolden(t *testing.T) {
 		return &pdfgen.Response{URL: url, Status: http.StatusOK, Body: body}, nil
 	})
 	for _, shaper := range []pdfgen.Shaper{pdfgen.ShaperGoText, pdfgen.ShaperHarfBuzz} {
-		want := "81f207410e2af4b172d0ce49c785cd4dd58b2054880bcf887a654c7bfeff2331"
+		want := "277048fa8b5b2fe00de33474dc542417ffd83e22eb09c8b8175b70f16a0d0c4c"
 		if harfbuzz.Available() {
 			want = "477e981c9d9f8aebc322f22d6653cc44fb74dff02a18d8d24b448802031ca17f"
 		} else if shaper == pdfgen.ShaperHarfBuzz {
