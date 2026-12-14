@@ -1,10 +1,12 @@
 package shape
 
 import (
+	"math"
 	"strings"
 	"testing"
 
 	"github.com/tomasweigenast/pdfgen/internal/logging"
+	"github.com/tomasweigenast/pdfgen/internal/text/fonts"
 )
 
 type panicShaper struct {
@@ -28,7 +30,7 @@ func TestGuardTurnsAPanicIntoNotdefGlyphs(t *testing.T) {
 	if len(glyphs) != 3 {
 		t.Fatalf("got %d glyphs, want 3", len(glyphs))
 	}
-	for i, want := range []int{0, 1, 3} {
+	for i, want := range []int32{0, 1, 3} {
 		if !glyphs[i].Missing() || glyphs[i].Cluster != want {
 			t.Errorf("glyph %d = %+v, want .notdef in cluster %d", i, glyphs[i], want)
 		}
@@ -142,5 +144,37 @@ func TestGuardIsolatesPanicsInBatches(t *testing.T) {
 	}
 	if warnings := capture.Warnings(); len(warnings) != 1 || !strings.Contains(warnings[0], "invalid run") {
 		t.Errorf("warnings = %q, want one for the invalid run", warnings)
+	}
+}
+
+// Byte offsets past 2 GiB give the last cluster that fits, never a negative
+// one.
+func TestClusterOffsetSaturates(t *testing.T) {
+	for _, tc := range []struct {
+		in   int
+		want int32
+	}{{0, 0}, {7, 7}, {math.MaxInt32, math.MaxInt32}, {math.MaxInt, math.MaxInt32}} {
+		if got := clusterOffset(tc.in); got != tc.want {
+			t.Errorf("clusterOffset(%d) = %d, want %d", tc.in, got, tc.want)
+		}
+	}
+}
+
+// A batch is cut before the run that would take its text over the limit,
+// and always holds at least one run.
+func TestBatchLength(t *testing.T) {
+	text := []rune("abcdefghijklmnopqrstuvwxyz")
+	run := func(n int) Run { return Run{Text: text, End: n, Face: &fonts.Face{}} }
+	size := func(n int) int { return (n + 2*contextLength + 1) * 4 }
+	runs := []Run{run(2), run(3), {}, run(4)}
+	for _, tc := range []struct{ limit, want int }{
+		{size(2) + size(3) + size(4), 4},
+		{size(2) + size(3), 3},
+		{size(2) + size(3) - 1, 1},
+		{1, 1},
+	} {
+		if got := batchLength(runs, tc.limit); got != tc.want {
+			t.Errorf("batchLength(limit %d) = %d, want %d", tc.limit, got, tc.want)
+		}
 	}
 }

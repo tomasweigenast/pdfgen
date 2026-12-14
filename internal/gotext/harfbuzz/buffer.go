@@ -109,6 +109,23 @@ type Buffer struct {
 	planCache map[Face][]*shapePlan
 
 	digest setDigest
+
+	// The contexts used by kerning and the AAT tables are large. They are
+	// kept between shapings instead of allocated for each one; see
+	// kernContext and newAatApplyContext.
+	kernScratch *otApplyContext
+	aatScratch  *aatApplyContext
+}
+
+// kernContext returns a zero otApplyContext owned by b, for the duration of
+// one kerning pass.
+func (b *Buffer) kernContext() *otApplyContext {
+	if b.kernScratch == nil {
+		b.kernScratch = new(otApplyContext)
+	} else {
+		*b.kernScratch = otApplyContext{}
+	}
+	return b.kernScratch
 }
 
 // NewBuffer allocate a storage with default options.

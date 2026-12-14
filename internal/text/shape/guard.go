@@ -84,10 +84,11 @@ func notdefGlyphs(r Run) []Glyph {
 	}
 	advance := notdefAdvance(r)
 	glyphs := make([]Glyph, 0, r.End-r.Start+1)
-	offset, last := 0, 0
+	var offset int
+	var last int32
 	for _, c := range r.Text[r.Start:r.End] {
-		glyphs = append(glyphs, Glyph{Cluster: offset, XAdvance: advance})
-		last = offset
+		last = clusterOffset(offset)
+		glyphs = append(glyphs, Glyph{Cluster: last, XAdvance: advance})
 		offset += utf8.RuneLen(c)
 	}
 	if r.Hyphen {

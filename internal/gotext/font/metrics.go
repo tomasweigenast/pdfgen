@@ -4,6 +4,7 @@ package font
 
 import (
 	"math"
+	"runtime"
 
 	ot "github.com/tomasweigenast/pdfgen/internal/gotext/font/opentype"
 	"github.com/tomasweigenast/pdfgen/internal/gotext/font/opentype/tables"
@@ -19,6 +20,9 @@ func (f *Font) GetGlyphContourPoint(glyph GID, pointIndex uint16) (x, y int32, o
 // GlyphName returns the name of the given glyph, or an empty
 // string if the glyph is invalid or has no name.
 func (f *Font) GlyphName(glyph GID) string {
+	// The outline tables may be views of a file that is released when the
+	// font is collected: keep the font alive until they are read.
+	defer runtime.KeepAlive(f)
 	if postNames := f.post.names; postNames != nil {
 		if name := postNames.glyphName(glyph); name != "" {
 			return name
@@ -338,6 +342,9 @@ func (f *Face) getVOriginWithVar(gid gID) float32 {
 }
 
 func (f *Face) getExtentsFromGlyf(glyph gID) (GlyphExtents, bool) {
+	// The outline tables may be views of a file that is released when the
+	// font is collected: keep the font alive until they are read.
+	defer runtime.KeepAlive(f)
 	if int(glyph) >= f.glyf.len() {
 		return GlyphExtents{}, false
 	}
@@ -399,6 +406,9 @@ func (f *Font) getExtentsFromSbix(glyph gID, xPpem, yPpem uint16) (GlyphExtents,
 }
 
 func (f *Font) getExtentsFromCff1(glyph gID) (GlyphExtents, bool) {
+	// The outline tables may be views of a file that is released when the
+	// font is collected: keep the font alive until they are read.
+	defer runtime.KeepAlive(f)
 	if f.cff == nil {
 		return GlyphExtents{}, false
 	}
@@ -410,6 +420,9 @@ func (f *Font) getExtentsFromCff1(glyph gID) (GlyphExtents, bool) {
 }
 
 func (f *Face) getExtentsFromCff2(glyph gID) (GlyphExtents, bool) {
+	// The outline tables may be views of a file that is released when the
+	// font is collected: keep the font alive until they are read.
+	defer runtime.KeepAlive(f)
 	if f.cff2 == nil {
 		return GlyphExtents{}, false
 	}

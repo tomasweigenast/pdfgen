@@ -171,7 +171,7 @@ func TestClustersAreByteOffsets(t *testing.T) {
 		got := shapeText(s, face, 16, "aéb")
 		var clusters []int
 		for _, g := range got {
-			clusters = append(clusters, g.Cluster)
+			clusters = append(clusters, int(g.Cluster))
 		}
 		if want := []int{0, 1, 3}; !slices.Equal(clusters, want) {
 			t.Errorf("clusters = %v, want %v", clusters, want)
@@ -204,7 +204,7 @@ func TestRTLRunIsInVisualOrder(t *testing.T) {
 		got := s.Shape(Run{Text: runes, End: 3, Face: face, Size: 16, RTL: true})
 		var clusters []int
 		for _, g := range got {
-			clusters = append(clusters, g.Cluster)
+			clusters = append(clusters, int(g.Cluster))
 		}
 		if want := []int{2, 1, 0}; !slices.Equal(clusters, want) {
 			t.Errorf("clusters = %v, want %v", clusters, want)

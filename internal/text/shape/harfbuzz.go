@@ -107,7 +107,34 @@ func (h HarfBuzz) ShapeBatch(runs []Run, out [][]Glyph) {
 	}
 	ctx := getHBContext()
 	defer putHBContext(ctx)
-	h.c().shape(ctx, runs, out)
+	for len(runs) > 0 {
+		n := batchLength(runs, maxBatchText)
+		h.c().shape(ctx, runs[:n], out[:n])
+		runs, out = runs[n:], out[n:]
+	}
+}
+
+// maxBatchText bounds the UTF-8 text of the runs shaped in one call, which
+// HarfBuzz takes up to 2 GiB with the languages of the runs.
+const maxBatchText = 1 << 30
+
+// batchLength returns how many of the first runs to shape in one call: at
+// least one, and no more than fit in limit bytes of text with their context,
+// counting 4 bytes a character.
+func batchLength(runs []Run, limit int) int {
+	total := 0
+	for i := range runs {
+		r := &runs[i]
+		size := 0
+		if shapeable(r) {
+			size = (r.End - r.Start + 2*contextLength + 1) * utf8.UTFMax
+		}
+		if i > 0 && size > limit-total {
+			return i
+		}
+		total += size
+	}
+	return len(runs)
 }
 
 func shapeable(r *Run) bool {
@@ -303,7 +330,7 @@ func (c *hbCache) shape(ctx *hbContext, runs []Run, out [][]Glyph) {
 			} else {
 				cluster = max(cluster-m.start, 0)
 			}
-			out := Glyph{ID: g.ID, Cluster: cluster}
+			out := Glyph{ID: g.ID, Cluster: clusterOffset(cluster)}
 			switch {
 			case m.zero:
 			case m.upright:

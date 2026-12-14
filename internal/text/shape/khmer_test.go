@@ -50,7 +50,7 @@ func TestKhmerMorxDeletedGlyphs(t *testing.T) {
 				})
 				got := make([]idCluster, len(glyphs))
 				for i, g := range glyphs {
-					got[i] = idCluster{g.ID, g.Cluster}
+					got[i] = idCluster{g.ID, int(g.Cluster)}
 				}
 				if !slices.Equal(got, c.want) {
 					t.Errorf("glyphs differ\n got %v\nwant %v", got, c.want)

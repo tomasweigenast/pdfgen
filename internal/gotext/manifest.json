@@ -39,7 +39,12 @@
     "0014-decode-metrics-on-demand.patch",
     "0015-decode-cmap4-glyph-ids-on-demand.patch",
     "0016-reject-conflicting-metric-counts.patch",
-    "0017-reject-missing-long-metrics.patch"
+    "0017-reject-missing-long-metrics.patch",
+    "0018-check-glyf-glyphs-on-use.patch",
+    "0019-share-outline-tables-with-snapshot.patch",
+    "0020-reuse-kern-and-aat-contexts.patch",
+    "0021-keep-font-alive-while-reading-outlines.patch",
+    "0022-probe-the-start-of-large-compressed-tables.patch"
   ],
   "local": [
     "generate.go",

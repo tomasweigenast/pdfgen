@@ -45,7 +45,7 @@ func keyCorpus() []Spec {
 			func(s *Spec) { s.Font.Weight = 0 },
 			func(s *Spec) { s.Font.Weight = 700 },
 			func(s *Spec) { s.Font.Weight = -1 },
-			func(s *Spec) { s.Font.Weight = 1 << 40 },
+			func(s *Spec) { s.Font.Weight = math.MaxInt },
 		},
 		{
 			func(s *Spec) { s.Font.Style = "italic" },

@@ -3,6 +3,7 @@ package fonts
 import (
 	"bytes"
 	"encoding/binary"
+	"reflect"
 	"testing"
 
 	"github.com/tomasweigenast/pdfgen/internal/gotext/font"
@@ -24,9 +25,9 @@ func sfntTableRange(t *testing.T, data []byte, tag string) (off, length int) {
 	return 0, 0
 }
 
-// glyfAccepted reports whether the eager parser accepts the 'glyf' table of a
-// font. The lazy table must accept exactly the same tables.
-func glyfAccepted(t *testing.T, face *Face) bool {
+// glyfOffsets returns the 'glyf' table and loca offsets of a font, or false
+// when its loca table does not parse.
+func glyfOffsets(t *testing.T, face *Face) ([]byte, []uint32, bool) {
 	t.Helper()
 	raw := func(tag string) []byte {
 		b, err := face.loader.RawTable(opentype.MustNewTag(tag))
@@ -38,10 +39,18 @@ func glyfAccepted(t *testing.T, face *Face) bool {
 	head, maxp, loca, glyf := raw("head"), raw("maxp"), raw("loca"), raw("glyf")
 	count := int(binary.BigEndian.Uint16(maxp[4:]))
 	offsets, err := tables.ParseLoca(loca, count, binary.BigEndian.Uint16(head[50:]) != 0)
-	if err != nil {
+	return glyf, offsets, err == nil
+}
+
+// glyfAccepted reports whether the eager parser accepts the whole 'glyf'
+// table of a font.
+func glyfAccepted(t *testing.T, face *Face) bool {
+	t.Helper()
+	glyf, offsets, ok := glyfOffsets(t, face)
+	if !ok {
 		return false
 	}
-	_, err = tables.ParseGlyf(glyf, offsets)
+	_, err := tables.ParseGlyf(glyf, offsets)
 	return err == nil
 }
 
@@ -65,19 +74,22 @@ func TestGlyphOutOfRangeWithoutOutline(t *testing.T) {
 	}
 }
 
-// A 'glyf' table the eager parser rejects must leave every glyph without an
-// outline in the lazy table, and a table it accepts must leave every glyph with
-// one. Single bytes of real tables are corrupted so both outcomes and the
-// simple and composite parsing branches are covered.
-func TestGlyfLazyAcceptsLikeEagerParse(t *testing.T) {
+// A malformed glyph has an empty outline, and every other simple glyph keeps
+// its outline. Single bytes of real tables are corrupted so both malformed and
+// well-formed glyphs, simple and composite, are covered.
+func TestGlyfMalformedGlyphOnlyEmptiesItself(t *testing.T) {
 	for _, tc := range []struct{ name, file string }{
 		{"caps", "caps/testcaps.ttf"},
 		{"emoji", "testemoji-colr.ttf"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			base := readResource(t, tc.file)
+			ref, err := NewFace(base, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
 			off, length := sfntTableRange(t, base, "glyf")
-			var accepted, rejected int
+			var malformed, kept int
 			const cases = 40
 			for i := 0; i < cases; i++ {
 				at := off + i*length/cases
@@ -88,21 +100,41 @@ func TestGlyfLazyAcceptsLikeEagerParse(t *testing.T) {
 					if err != nil {
 						t.Fatalf("byte %d ^ %#x: NewFace: %v", at-off, xor, err)
 					}
-					eager := glyfAccepted(t, face)
-					if eager {
-						accepted++
-					} else {
-						rejected++
+					glyf, loca, ok := glyfOffsets(t, face)
+					if !ok {
+						t.Fatalf("byte %d ^ %#x: loca does not parse", at-off, xor)
 					}
-					for gid := 0; gid < numGlyphs(t, face); gid++ {
-						if _, ok := face.GoText.GlyphDataOutline(font.GID(gid)); ok != eager {
-							t.Fatalf("byte %d ^ %#x: glyph %d has outline %v, eager parser accepts the table: %v", at-off, xor, gid, ok, eager)
+					for gid := 0; gid+1 < len(loca); gid++ {
+						start, end := loca[gid], loca[gid+1]
+						got, ok := face.GoText.GlyphDataOutline(font.GID(gid))
+						if !ok {
+							t.Fatalf("byte %d ^ %#x: glyph %d has no outline", at-off, xor, gid)
+						}
+						if start == end {
+							continue
+						}
+						if _, _, err := tables.ParseGlyph(glyf[start:end]); err != nil {
+							malformed++
+							if len(got.Segments) != 0 {
+								t.Fatalf("byte %d ^ %#x: malformed glyph %d has %d segments", at-off, xor, gid, len(got.Segments))
+							}
+							continue
+						}
+						inside := at-off >= int(start) && at-off < int(end)
+						simple := int16(binary.BigEndian.Uint16(glyf[start:])) >= 0
+						if inside || !simple {
+							continue
+						}
+						kept++
+						want, _ := ref.GoText.GlyphDataOutline(font.GID(gid))
+						if !reflect.DeepEqual(got, want) {
+							t.Fatalf("byte %d ^ %#x: untouched glyph %d changed", at-off, xor, gid)
 						}
 					}
 				}
 			}
-			if accepted == 0 || rejected == 0 {
-				t.Errorf("mutations: %d accepted, %d rejected; want both", accepted, rejected)
+			if malformed == 0 || kept == 0 {
+				t.Errorf("mutations: %d malformed glyphs, %d untouched glyphs; want both", malformed, kept)
 			}
 		})
 	}
