@@ -1,6 +1,9 @@
 package shape
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"os"
 	"slices"
 	"testing"
 
@@ -12,6 +15,25 @@ import (
 // substitution and then shrinks again.
 const khmerSangam = "/System/Library/Fonts/Supplemental/Khmer Sangam MN.ttf"
 
+// khmerSangamSHA256 fingerprints the build of the font the expected glyph
+// identifiers below were taken from. Other builds renumber glyphs, so the
+// test skips on them instead of failing.
+const khmerSangamSHA256 = "6f569e63e469f45100b7de715d749753586a2401d79c3f1ae85048ac9b52a008"
+
+// requireKhmerSangamBuild skips unless the installed font is the build the
+// expected glyphs belong to.
+func requireKhmerSangamBuild(t *testing.T) {
+	t.Helper()
+	data, err := os.ReadFile(khmerSangam)
+	if err != nil {
+		t.Skipf("%s is not readable: %v", khmerSangam, err)
+	}
+	sum := sha256.Sum256(data)
+	if got := hex.EncodeToString(sum[:]); got != khmerSangamSHA256 {
+		t.Skipf("%s is another build (SHA-256 %s); the expected glyph IDs belong to %s", khmerSangam, got, khmerSangamSHA256)
+	}
+}
+
 type idCluster struct {
 	ID      uint32
 	Cluster int
@@ -22,6 +44,7 @@ type idCluster struct {
 // of HarfBuzz (hb-shape --script=khmr --language=km --utf8-clusters
 // --cluster-level=1 --font-size=16384 --bot --eot).
 func TestKhmerMorxDeletedGlyphs(t *testing.T) {
+	requireKhmerSangamBuild(t)
 	eachShaper(t, func(t *testing.T, s Shaper) {
 		face := systemFace(t, khmerSangam)
 		cases := []struct {
