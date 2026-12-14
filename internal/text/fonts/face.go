@@ -159,8 +159,10 @@ func newFace(data fontData, index int, ld *opentype.Loader, gt *font.Font) *Face
 	return f
 }
 
-// RawIsMapped reports whether Raw is backed by a system font file snapshot.
-func (f *Face) RawIsMapped() bool { return f.mapping != nil }
+// RawIsMapped reports whether Raw is a read-only memory mapping of a system
+// font file. It is false for a private copy, including the copy made on
+// targets without mmap.
+func (f *Face) RawIsMapped() bool { return f.mapping != nil && f.mapping.file.Mapped() }
 
 func readAxes(ld *opentype.Loader) []Axis {
 	table, err := ld.RawTable(opentype.MustNewTag("fvar"))

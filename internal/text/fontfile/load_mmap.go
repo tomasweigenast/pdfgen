@@ -7,17 +7,8 @@ import (
 	"syscall"
 )
 
-func load(path string) ([]byte, func([]byte) error, error) {
-	fd, err := os.Open(path)
-	if err != nil {
-		return nil, nil, err
-	}
-	defer fd.Close()
-	st, err := fd.Stat()
-	if err != nil {
-		return nil, nil, err
-	}
-	size := st.Size()
+// load maps size bytes of fd read-only.
+func load(fd *os.File, size int64) ([]byte, func([]byte) error, error) {
 	if size == 0 {
 		return []byte{}, nil, nil
 	}
@@ -26,7 +17,7 @@ func load(path string) ([]byte, func([]byte) error, error) {
 	}
 	data, err := syscall.Mmap(int(fd.Fd()), 0, int(size), syscall.PROT_READ, syscall.MAP_SHARED)
 	if err != nil {
-		return nil, nil, &os.PathError{Op: "mmap", Path: path, Err: err}
+		return nil, nil, &os.PathError{Op: "mmap", Path: fd.Name(), Err: err}
 	}
 	return data, syscall.Munmap, nil
 }
