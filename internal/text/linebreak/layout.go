@@ -596,7 +596,7 @@ func (l *Layout) positionItemGlyphs(it *item, shaped []shape.Glyph) []Glyph {
 	base := l.byteOffset(it.start)
 	for i, g := range shaped {
 		glyphs[i] = Glyph{Glyph: g}
-		if g.XAdvance == 0 && isDefaultIgnorable(l.runes[l.runeIndex(base+g.Cluster)]) {
+		if g.XAdvance == 0 && isDefaultIgnorable(l.runes[l.runeIndex(base+int(g.Cluster))]) {
 			glyphs[i].Empty = true
 		}
 	}
@@ -671,7 +671,7 @@ func (l *Layout) clusters(it *item, glyphs []Glyph) iter.Seq[cluster] {
 			i, stop, step = len(glyphs)-1, -1, -1
 		}
 		base := l.byteOffset(it.start)
-		startChar := l.runeIndex(base+glyphs[i].Cluster) - it.start
+		startChar := l.runeIndex(base+int(glyphs[i].Cluster)) - it.start
 		for i != stop {
 			offset := glyphs[i].Cluster
 			j := i + step
@@ -681,7 +681,7 @@ func (l *Layout) clusters(it *item, glyphs []Glyph) iter.Seq[cluster] {
 			last := j - step
 			endChar := it.numChars()
 			if j != stop {
-				endChar = l.runeIndex(base+glyphs[j].Cluster) - it.start
+				endChar = l.runeIndex(base+int(glyphs[j].Cluster)) - it.start
 			}
 			if !yield(cluster{min(i, last), max(i, last), startChar, endChar}) {
 				return

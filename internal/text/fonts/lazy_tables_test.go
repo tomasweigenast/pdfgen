@@ -58,9 +58,15 @@ func TestFontValidationReadsOnlyRequiredTables(t *testing.T) {
 			}
 			for _, off := range offsets {
 				allowed := false
-				for _, required := range []string{"OS/2", "cmap", "head", "maxp"} {
+				for _, required := range []string{"OS/2", "cmap", "head", "maxp", "hhea"} {
 					start, _ := sfntTableRange(t, raw, required)
 					allowed = allowed || off == int64(start)
+				}
+				// The metrics tables and their header are only probed for readability, one
+				// byte at their end, never decoded.
+				for _, probed := range []string{"hhea", "hmtx"} {
+					start, length := sfntTableRange(t, raw, probed)
+					allowed = allowed || off == int64(start+length-1)
 				}
 				if !allowed {
 					t.Errorf("validation read an optional table at offset %d", off)

@@ -22,7 +22,7 @@ import (
 // build), at a size of 16 px.
 func TestGPOSFeatureVariations(t *testing.T) {
 	const text = "AVATAR"
-	g := func(id uint32, cluster int, advance, xOffset int32) Glyph {
+	g := func(id uint32, cluster int32, advance, xOffset int32) Glyph {
 		return Glyph{ID: id, Cluster: cluster, XAdvance: advance, XOffset: xOffset}
 	}
 	cases := []struct {

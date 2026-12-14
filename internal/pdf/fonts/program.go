@@ -205,6 +205,12 @@ func (ownWriter) name() string { return "own" }
 func (ownWriter) write(f *Font, o BuildOptions) ([]byte, error) {
 	opts := subset.Options{KeepNotdef: len(f.missing) > 0, Hinting: o.Hinting, Blank: f.Face.Color().Any()}
 	parsed := f.parsed
+	if f.trySparse {
+		f.trySparse = false
+		if parsed == nil {
+			f.sparse = subset.OpenSparse(f.Face.Raw, f.Face.Index)
+		}
+	}
 	if f.sparse != nil {
 		data, err := f.sparse.Subset(f.order, opts)
 		if err == nil {

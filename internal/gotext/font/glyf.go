@@ -16,13 +16,15 @@ import (
 //
 // Decoding every glyph when a font is loaded costs time and memory
 // proportional to the size of the font (tens of megabytes for CJK fonts),
-// even when only a few glyphs are ever drawn. glyfTable instead checks the
-// whole table when it is loaded, without allocating, and decodes a glyph the
-// first time it is used. The decoded glyph is kept, so each glyph is decoded
-// once (or a few times under concurrent first use).
+// even when only a few glyphs are ever drawn. Checking every glyph up front
+// also reads the whole table, which for a memory-mapped font brings all of it
+// into memory. glyfTable instead checks only the loca offsets when it is
+// loaded, and checks and decodes a glyph the first time it is used. The
+// decoded glyph is kept, so each glyph is decoded once (or a few times under
+// concurrent first use).
 //
-// The check accepts exactly the tables [tables.ParseGlyf] accepts, so a font
-// with a malformed glyph still loads without any 'glyf' outline.
+// A malformed glyph is used as an empty glyph; the other glyphs keep their
+// outlines.
 type glyfTable struct {
 	data []byte
 	loca []uint32 // one offset per glyph, plus the end of the last glyph; nil without a valid table
@@ -37,8 +39,8 @@ type glyfCache struct {
 	glyphs []atomic.Pointer[tables.Glyph]
 }
 
-// newGlyfTable checks the loca offsets and every glyph of the glyf data, and
-// returns an error if and only if [tables.ParseGlyf] does.
+// newGlyfTable checks the loca offsets against the glyf data. It does not
+// read the glyphs.
 func newGlyfTable(data []byte, loca []uint32) (glyfTable, error) {
 	if len(loca) == 0 {
 		return glyfTable{}, errors.New("invalid loca offsets: missing end offset")
@@ -47,12 +49,6 @@ func newGlyfTable(data []byte, loca []uint32) (glyfTable, error) {
 		start, end := loca[i], loca[i+1]
 		if start > end || uint64(end) > uint64(len(data)) {
 			return glyfTable{}, fmt.Errorf("invalid loca offsets for glyph %d: [%d, %d] (glyf length %d)", i, start, end, len(data))
-		}
-		if start == end {
-			continue
-		}
-		if _, err := checkGlyph(data[start:end]); err != nil {
-			return glyfTable{}, fmt.Errorf("invalid glyph %d: %s", i, err)
 		}
 	}
 	return glyfTable{data: data, loca: loca, cache: new(glyfCache)}, nil
@@ -71,7 +67,7 @@ func (g glyfTable) len() int {
 }
 
 // glyph returns the decoded glyph gid, which must be less than g.len().
-// A glyph without outline is returned empty.
+// A glyph without outline, or a malformed one, is returned empty.
 func (g glyfTable) glyph(gid tables.GlyphID) tables.Glyph {
 	c := g.cache
 	c.once.Do(func() { c.glyphs = make([]atomic.Pointer[tables.Glyph], g.len()) })
@@ -80,8 +76,10 @@ func (g glyfTable) glyph(gid tables.GlyphID) tables.Glyph {
 	}
 	var out tables.Glyph
 	if start, end := g.loca[gid], g.loca[gid+1]; start != end {
-		// newGlyfTable has checked the glyph, so this does not fail.
-		out, _, _ = tables.ParseGlyph(g.data[start:end])
+		// checkGlyph rejects what ParseGlyph rejects, without allocating.
+		if _, err := checkGlyph(g.data[start:end]); err == nil {
+			out, _, _ = tables.ParseGlyph(g.data[start:end])
+		}
 	}
 	c.glyphs[gid].Store(&out)
 	return out
@@ -89,7 +87,7 @@ func (g glyfTable) glyph(gid tables.GlyphID) tables.Glyph {
 
 // pointCount returns pointNumbersCount(g.glyph(gid)) without decoding the
 // glyph: the number of points of a simple glyph, or of components of a
-// composite one. gid must be less than g.len().
+// composite one, and 0 for a malformed glyph. gid must be less than g.len().
 func (g glyfTable) pointCount(gid tables.GlyphID) int {
 	start, end := g.loca[gid], g.loca[gid+1]
 	if start == end {

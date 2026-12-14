@@ -434,14 +434,16 @@ func splitFirstLine(ctx *Context, text string, style *Style, maxWidth *float64, 
 		}
 		if !hyphenated && firstLineText == "" {
 			// Lay the hyphenated word out without width, so that no break
-			// happens before or inside the hyphenation character.
-			hyphenated = true
-			layout.SetText(hyphenatedText)
-			layout.setWidth(-1)
-			line = layout.FirstLine()
-			resumeIndex = len(newFirstLineText)
-			if strings.HasPrefix(text, softHyphen) {
-				resumeIndex += len(softHyphen)
+			// happens before or inside the hyphenation character. A forced
+			// break before the word, as a line feed, leaves it unhyphenated.
+			draft := newDraft(hyphenatedText, nil)
+			if draftLine, index := draft.firstLine(); index < 0 {
+				hyphenated = true
+				layout, line = draft, draftLine
+				resumeIndex = len(newFirstLineText)
+				if strings.HasPrefix(text, softHyphen) {
+					resumeIndex += len(softHyphen)
+				}
 			}
 		}
 	}

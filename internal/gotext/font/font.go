@@ -193,10 +193,14 @@ type Font struct {
 	nGlyphs int
 }
 
-// ValidateFont checks the required OpenType tables without loading optional data.
+// ValidateFont checks the required OpenType tables and the long metric counts
+// that [NewFont] rejects, without decoding optional data.
 func ValidateFont(ld *ot.Loader) error {
 	var f Font
-	return f.loadRequiredTables(ld)
+	if err := f.loadRequiredTables(ld); err != nil {
+		return err
+	}
+	return validateLoaderMetrics(ld, f.nGlyphs)
 }
 
 func (out *Font) loadRequiredTables(ld *ot.Loader) error {
@@ -239,7 +243,8 @@ func (out *Font) loadRequiredTables(ld *ot.Loader) error {
 
 // NewFont loads all the font tables, sanitizing them.
 // An error is returned when a required table ('cmap', 'head', 'maxp') is
-// invalid or missing, or when a long metric count exceeds the glyph count.
+// invalid or missing, or when a long metric count exceeds the glyph count or
+// is zero for a font with glyphs.
 // More control on errors is available by using package [tables].
 func NewFont(ld *ot.Loader) (*Font, error) {
 	out := Font{Flavor: ld.Type}
@@ -266,7 +271,10 @@ func NewFont(ld *ot.Loader) (*Font, error) {
 
 	out.upem = out.head.Upem()
 
-	raw, _ = ld.RawTable(ot.MustNewTag("glyf"))
+	// The outline tables are the largest of a font and only a few glyphs are
+	// usually read, so they are shared with the loader's snapshot when there
+	// is one instead of being copied.
+	raw, _ = ld.TableSnapshot(ot.MustNewTag("glyf"), ^uint32(0))
 	locaRaw, _ := ld.RawTable(ot.MustNewTag("loca"))
 	loca, err := tables.ParseLoca(locaRaw, out.nGlyphs, out.head.IndexToLocFormat == 1)
 	// ParseGlyf requires the final loca offset, even for zero glyphs.
@@ -533,7 +541,7 @@ func selectBitmapTable(ld *ot.Loader) bitmap {
 
 // return nil if the table is missing or invalid
 func loadCff(ld *ot.Loader, numGlyphs int) (*cff.CFF, error) {
-	raw, err := ld.RawTable(ot.MustNewTag("CFF "))
+	raw, err := ld.TableSnapshot(ot.MustNewTag("CFF "), ^uint32(0))
 	if err != nil {
 		return nil, err
 	}
@@ -550,7 +558,7 @@ func loadCff(ld *ot.Loader, numGlyphs int) (*cff.CFF, error) {
 
 // return nil if the table is missing or invalid
 func loadCff2(ld *ot.Loader, numGlyphs, axisCount int) (*cff.CFF2, error) {
-	raw, err := ld.RawTable(ot.MustNewTag("CFF2"))
+	raw, err := ld.TableSnapshot(ot.MustNewTag("CFF2"), ^uint32(0))
 	if err != nil {
 		return nil, err
 	}

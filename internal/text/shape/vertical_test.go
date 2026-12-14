@@ -107,7 +107,7 @@ func TestShapeUprightClusters(t *testing.T) {
 		glyphs := shapeUpright(s, verticalFace(t, "verttt.ttf"), 10, "あ、A")
 		var clusters []int
 		for _, g := range glyphs {
-			clusters = append(clusters, g.Cluster)
+			clusters = append(clusters, int(g.Cluster))
 		}
 		if want := []int{0, 3, 6}; !slices.Equal(clusters, want) {
 			t.Errorf("clusters = %v, want %v", clusters, want)

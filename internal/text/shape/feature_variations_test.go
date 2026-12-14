@@ -49,7 +49,7 @@ func TestFeatureVariations(t *testing.T) {
 				})
 				want := make([]Glyph, len(glyphIDs))
 				for i, id := range glyphIDs {
-					want[i] = Glyph{ID: id, Cluster: clusters[i], XAdvance: tc.advances[i]}
+					want[i] = Glyph{ID: id, Cluster: int32(clusters[i]), XAdvance: tc.advances[i]}
 				}
 				if got := shapeText(s, instance, size, text); !slices.Equal(got, want) {
 					t.Errorf("shaping %q\n got %v\nwant %v", text, got, want)

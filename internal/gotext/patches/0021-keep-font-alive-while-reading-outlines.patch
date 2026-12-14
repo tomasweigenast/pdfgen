@@ -1,0 +1,113 @@
+diff --git a/font/glyphs.go b/font/glyphs.go
+--- a/font/glyphs.go
++++ b/font/glyphs.go
+@@ -8,6 +8,7 @@ import (
+ 	"image"
+ 	"image/jpeg"
+ 	"image/png"
++	"runtime"
+ 
+ 	ot "github.com/tomasweigenast/pdfgen/internal/gotext/font/opentype"
+ 	"github.com/tomasweigenast/pdfgen/internal/gotext/font/opentype/tables"
+@@ -44,6 +45,9 @@ const (
+ type glyphSet map[tables.GlyphID]struct{}
+ 
+ func (f *Face) getPointsForGlyph(gid tables.GlyphID) []contourPoint {
++	// The outline tables may be views of a file that is released when the
++	// font is collected: keep the font alive until they are read.
++	defer runtime.KeepAlive(f)
+ 	var out []contourPoint
+ 	seenGlyphs := make(glyphSet) // used to deny loops
+ 	f.getPointsForGlyphRec(gid, 0, seenGlyphs, &out)
+diff --git a/font/metrics.go b/font/metrics.go
+--- a/font/metrics.go
++++ b/font/metrics.go
+@@ -4,6 +4,7 @@ package font
+ 
+ import (
+ 	"math"
++	"runtime"
+ 
+ 	ot "github.com/tomasweigenast/pdfgen/internal/gotext/font/opentype"
+ 	"github.com/tomasweigenast/pdfgen/internal/gotext/font/opentype/tables"
+@@ -19,6 +20,9 @@ func (f *Font) GetGlyphContourPoint(glyph GID, pointIndex uint16) (x, y int32, o
+ // GlyphName returns the name of the given glyph, or an empty
+ // string if the glyph is invalid or has no name.
+ func (f *Font) GlyphName(glyph GID) string {
++	// The outline tables may be views of a file that is released when the
++	// font is collected: keep the font alive until they are read.
++	defer runtime.KeepAlive(f)
+ 	if postNames := f.post.names; postNames != nil {
+ 		if name := postNames.glyphName(glyph); name != "" {
+ 			return name
+@@ -338,6 +342,9 @@ func (f *Face) getVOriginWithVar(gid gID) float32 {
+ }
+ 
+ func (f *Face) getExtentsFromGlyf(glyph gID) (GlyphExtents, bool) {
++	// The outline tables may be views of a file that is released when the
++	// font is collected: keep the font alive until they are read.
++	defer runtime.KeepAlive(f)
+ 	if int(glyph) >= f.glyf.len() {
+ 		return GlyphExtents{}, false
+ 	}
+@@ -399,6 +406,9 @@ func (f *Font) getExtentsFromSbix(glyph gID, xPpem, yPpem uint16) (GlyphExtents,
+ }
+ 
+ func (f *Font) getExtentsFromCff1(glyph gID) (GlyphExtents, bool) {
++	// The outline tables may be views of a file that is released when the
++	// font is collected: keep the font alive until they are read.
++	defer runtime.KeepAlive(f)
+ 	if f.cff == nil {
+ 		return GlyphExtents{}, false
+ 	}
+@@ -410,6 +420,9 @@ func (f *Font) getExtentsFromCff1(glyph gID) (GlyphExtents, bool) {
+ }
+ 
+ func (f *Face) getExtentsFromCff2(glyph gID) (GlyphExtents, bool) {
++	// The outline tables may be views of a file that is released when the
++	// font is collected: keep the font alive until they are read.
++	defer runtime.KeepAlive(f)
+ 	if f.cff2 == nil {
+ 		return GlyphExtents{}, false
+ 	}
+diff --git a/font/renderer.go b/font/renderer.go
+--- a/font/renderer.go
++++ b/font/renderer.go
+@@ -6,6 +6,7 @@ import (
+ 	"bytes"
+ 	"errors"
+ 	"fmt"
++	"runtime"
+ 
+ 	ot "github.com/tomasweigenast/pdfgen/internal/gotext/font/opentype"
+ 	"github.com/tomasweigenast/pdfgen/internal/gotext/font/opentype/tables"
+@@ -332,6 +333,9 @@ func (e errGlyphOutOfRange) Error() string {
+ 
+ // apply variation when needed
+ func (f *Face) glyphDataFromGlyf(glyph gID) (GlyphOutline, error) {
++	// The outline tables may be views of a file that is released when the
++	// font is collected: keep the font alive until they are read.
++	defer runtime.KeepAlive(f)
+ 	if int(glyph) >= f.glyf.len() {
+ 		return GlyphOutline{}, errGlyphOutOfRange(glyph)
+ 	}
+@@ -346,6 +350,9 @@ var (
+ )
+ 
+ func (f *Font) glyphDataFromCFF1(glyph gID) (GlyphOutline, error) {
++	// The outline tables may be views of a file that is released when the
++	// font is collected: keep the font alive until they are read.
++	defer runtime.KeepAlive(f)
+ 	if f.cff == nil {
+ 		return GlyphOutline{}, errNoCFFTable
+ 	}
+@@ -357,6 +364,9 @@ func (f *Font) glyphDataFromCFF1(glyph gID) (GlyphOutline, error) {
+ }
+ 
+ func (f *Face) glyphDataFromCFF2(glyph gID) (GlyphOutline, error) {
++	// The outline tables may be views of a file that is released when the
++	// font is collected: keep the font alive until they are read.
++	defer runtime.KeepAlive(f)
+ 	if f.cff2 == nil {
+ 		return GlyphOutline{}, errNoCFF2Table
+ 	}
