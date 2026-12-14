@@ -24,6 +24,10 @@ import (
 type Glyph struct {
 	// ID is the glyph index in the face. Zero is .notdef.
 	ID uint32
+	// failed marks a .notdef that stands for a character the shaper failed
+	// on, as opposed to one the face has no glyph for. It sits in the
+	// padding after ID: it adds nothing to the size of a glyph.
+	failed bool
 	// Cluster is the byte offset, in the UTF-8 encoding of the shaped text,
 	// of the first character of the cluster the glyph belongs to.
 	Cluster int
@@ -31,6 +35,10 @@ type Glyph struct {
 	XAdvance, YAdvance int32
 	XOffset, YOffset   int32
 }
+
+// Failed reports whether the glyph is a .notdef that replaces a run the
+// shaper failed on. The failure was already warned of, once for the run.
+func (g Glyph) Failed() bool { return g.failed }
 
 // Missing reports whether the glyph is .notdef, which means the face has
 // no glyph for the character.
