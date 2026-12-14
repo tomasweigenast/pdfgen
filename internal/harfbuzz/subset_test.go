@@ -4,6 +4,7 @@ package harfbuzz
 
 import (
 	"encoding/binary"
+	"math"
 	"slices"
 	"testing"
 
@@ -118,4 +119,71 @@ func hasTable(data []byte, tag string) bool {
 		}
 	}
 	return false
+}
+
+func TestSubsetInstance(t *testing.T) {
+	data := readFixture(t, "../pdf/fonts/subset/testdata/variable.ttf")
+	static := readFixture(t, "../pdf/fonts/subset/testdata/variable-700.ttf")
+	face := openTestFace(t, data, 0)
+	staticFace := openTestFace(t, static, 0)
+	if face.AxisCount() == 0 {
+		t.Fatal("fixture is not variable")
+	}
+	glyphs := []uint32{0, 1, 2}
+	subset, err := NewSubsetInstance(face, glyphs, DropLayout, []AxisValue{{Tag: Tag("wght"), Value: 700}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer subset.Close()
+	out, err := subset.Bytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tag := range []string{"fvar", "gvar", "HVAR", "avar"} {
+		if hasTable(out, tag) {
+			t.Errorf("instance retained %s", tag)
+		}
+	}
+	want, err := NewSubset(staticFace, glyphs, DropLayout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer want.Close()
+	wantOut, err := want.Bytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := sfnt.Parse(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref, err := sfnt.Parse(wantOut)
+	if err != nil {
+		t.Fatal(err)
+	}
+	size := fixed.I(1000)
+	for gid := range glyphs {
+		a, err1 := got.GlyphAdvance(nil, sfnt.GlyphIndex(gid), size, 0)
+		b, err2 := ref.GlyphAdvance(nil, sfnt.GlyphIndex(gid), size, 0)
+		if err1 != nil || err2 != nil || a != b {
+			t.Errorf("glyph %d advance = %v, %v, want %v, %v", gid, a, err1, b, err2)
+		}
+	}
+
+	// Without axes every axis is pinned to its default.
+	def, err := NewSubsetInstance(face, glyphs, DropLayout, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer def.Close()
+	defOut, err := def.Bytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hasTable(defOut, "fvar") {
+		t.Error("default instance retained fvar")
+	}
+	if _, err := NewSubsetInstance(face, glyphs, DropLayout, []AxisValue{{Tag: Tag("wght"), Value: float32(math.NaN())}}); err != ErrInvalidInput {
+		t.Errorf("NaN axis value: %v, want ErrInvalidInput", err)
+	}
 }
