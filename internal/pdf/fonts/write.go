@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"runtime"
 	"slices"
 	"strings"
 	"unicode/utf16"
@@ -67,6 +68,8 @@ func (r *Registry) Build(pdf *writer.PDF, o BuildOptions) (*writer.Dict, error) 
 
 // fontFile returns the font program to embed.
 func (f *Font) fontFile(o BuildOptions) ([]byte, error) {
+	// A sparse subsetter borrows its outline table from the face.
+	defer runtime.KeepAlive(f.Face)
 	if f.err != nil {
 		return nil, f.err
 	}

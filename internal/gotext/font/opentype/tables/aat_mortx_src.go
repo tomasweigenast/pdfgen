@@ -17,6 +17,12 @@ type Morx struct {
 	Chains  []MorxChain `arrayCount:"ComputedField-nChains"`
 }
 
+// ParseMorxLazy parses the morx table with ligature IDs decoded on demand.
+// The returned table retains a view of src. Keep it immutable while the table is in use.
+func ParseMorxLazy(src []byte, valuesCount int) (Morx, int, error) {
+	return parseMorx(src, valuesCount, true)
+}
+
 // MorxChain is a set of subtables
 type MorxChain struct {
 	Flags           uint32              // The default specification for subtables.
@@ -120,6 +126,7 @@ type MorxSubtableLigature struct {
 	LigActions       []uint32  `isOpaque:""`
 	Components       []uint16  `isOpaque:""`
 	Ligatures        []GlyphID `isOpaque:""`
+	ligatureBytes    []byte    `isOpaque:""`
 }
 
 // MorxLigatureSubtable flags
@@ -199,17 +206,49 @@ func (lig *MorxSubtableLigature) parseComponents(src []byte, _ int) error {
 	return nil
 }
 
-func (lig *MorxSubtableLigature) parseLigatures(src []byte, _ int) error {
+func (lig *MorxSubtableLigature) parseLigatures(src []byte, lazy bool) error {
 	if L := len(src); L < int(lig.ligatureOffset) {
 		return fmt.Errorf("EOF: expected length: %d, got %d", lig.ligatureOffset, L)
 	}
 	src = src[lig.ligatureOffset:]
+	if lazy {
+		lig.ligatureBytes = src
+		return nil
+	}
 	ligatureCount := len(src) / 2
 	lig.Ligatures = make([]GlyphID, ligatureCount)
 	for i := range lig.Ligatures {
 		lig.Ligatures[i] = GlyphID(binary.BigEndian.Uint16(src[2*i:]))
 	}
 	return nil
+}
+
+// MorxLigatures is a view of an AAT ligature list.
+type MorxLigatures struct {
+	encoded []byte
+	decoded []GlyphID
+}
+
+// LigatureList returns a ligature list from either parser.
+func (lig MorxSubtableLigature) LigatureList() MorxLigatures {
+	return MorxLigatures{encoded: lig.ligatureBytes, decoded: lig.Ligatures}
+}
+
+// Lookup returns the glyph ID at index, or false if index is out of bounds.
+func (lig MorxLigatures) Lookup(index int) (GlyphID, bool) {
+	if index < 0 {
+		return 0, false
+	}
+	if lig.encoded != nil {
+		if index >= len(lig.encoded)/2 {
+			return 0, false
+		}
+		return binary.BigEndian.Uint16(lig.encoded[2*index:]), true
+	}
+	if index >= len(lig.decoded) {
+		return 0, false
+	}
+	return lig.decoded[index], true
 }
 
 type MorxSubtableNonContextual struct {

@@ -1,0 +1,211 @@
+--- a/font/font.go
++++ b/font/font.go
+@@ -153,8 +153,8 @@
+ 	svg  svg          // optional
+ 
+ 	glyf   glyfTable
+-	hmtx   tables.Hmtx
+-	vmtx   tables.Vmtx
++	hmtx   glyphMetrics
++	vmtx   glyphMetrics
+ 	bitmap bitmap
+ 	sbix   sbix
+ 
+@@ -309,8 +309,8 @@
+ 		out.STAT = &stat
+ 	}
+ 
+-	out.hhea, out.hmtx, _ = loadHmtx(ld, out.nGlyphs)
+-	out.vhea, out.vmtx, _ = loadVmtx(ld, out.nGlyphs)
++	out.hhea, out.hmtx, _ = loadMetrics(ld, ot.MustNewTag("hhea"), ot.MustNewTag("hmtx"), out.nGlyphs)
++	out.vhea, out.vmtx, _ = loadMetrics(ld, ot.MustNewTag("vhea"), ot.MustNewTag("vmtx"), out.nGlyphs)
+ 
+ 	if axisCount := len(out.fvar); axisCount != 0 {
+ 		raw, _ = ld.RawTable(ot.MustNewTag("MVAR"))
+@@ -562,47 +562,6 @@
+ 	return cff2, nil
+ }
+ 
+-func loadHVtmx(hheaRaw, htmxRaw []byte, numGlyphs int) (*tables.Hhea, tables.Hmtx, error) {
+-	hhea, _, err := tables.ParseHhea(hheaRaw)
+-	if err != nil {
+-		return nil, tables.Hmtx{}, err
+-	}
+-
+-	hmtx, _, err := tables.ParseHmtx(htmxRaw, int(hhea.NumOfLongMetrics), numGlyphs-int(hhea.NumOfLongMetrics))
+-	if err != nil {
+-		return nil, tables.Hmtx{}, err
+-	}
+-	return &hhea, hmtx, nil
+-}
+-
+-func loadHmtx(ld *ot.Loader, numGlyphs int) (*tables.Hhea, tables.Hmtx, error) {
+-	rawHead, err := ld.RawTable(ot.MustNewTag("hhea"))
+-	if err != nil {
+-		return nil, tables.Hmtx{}, err
+-	}
+-
+-	rawMetrics, err := ld.RawTable(ot.MustNewTag("hmtx"))
+-	if err != nil {
+-		return nil, tables.Hmtx{}, err
+-	}
+-
+-	return loadHVtmx(rawHead, rawMetrics, numGlyphs)
+-}
+-
+-func loadVmtx(ld *ot.Loader, numGlyphs int) (*tables.Hhea, tables.Hmtx, error) {
+-	rawHead, err := ld.RawTable(ot.MustNewTag("vhea"))
+-	if err != nil {
+-		return nil, tables.Hmtx{}, err
+-	}
+-
+-	rawMetrics, err := ld.RawTable(ot.MustNewTag("vmtx"))
+-	if err != nil {
+-		return nil, tables.Hmtx{}, err
+-	}
+-
+-	return loadHVtmx(rawHead, rawMetrics, numGlyphs)
+-}
+-
+ func loadGDEF(ld *ot.Loader, axisCount int, gsub, gpos []byte) (tables.GDEF, error) {
+ 	raw, err := ld.RawTable(ot.MustNewTag("GDEF"))
+ 	if err != nil {
+--- /dev/null
++++ b/font/glyph_metrics.go
+@@ -0,0 +1,76 @@
++// SPDX-License-Identifier: Unlicense OR BSD-3-Clause
++
++package font
++
++import (
++	"encoding/binary"
++	"fmt"
++
++	ot "github.com/tomasweigenast/pdfgen/internal/gotext/font/opentype"
++	"github.com/tomasweigenast/pdfgen/internal/gotext/font/opentype/tables"
++)
++
++// glyphMetrics keeps the owned bytes of hmtx or vmtx and decodes a record
++// only when its advance or bearing is requested.
++type glyphMetrics struct {
++	long, bearings []byte
++}
++
++func (m glyphMetrics) IsEmpty() bool { return len(m.long) == 0 }
++
++func (m glyphMetrics) Advance(gid gID) uint16 {
++	index := int(gid)
++	count := len(m.long) / 4
++	if index < count {
++		return binary.BigEndian.Uint16(m.long[4*index:])
++	}
++	if index-count < len(m.bearings)/2 {
++		return binary.BigEndian.Uint16(m.long[len(m.long)-4:])
++	}
++	return 0
++}
++
++func (m glyphMetrics) SideBearing(gid gID) int16 {
++	index := int(gid)
++	count := len(m.long) / 4
++	if index < count {
++		return int16(binary.BigEndian.Uint16(m.long[4*index+2:]))
++	}
++	if index-count < len(m.bearings)/2 {
++		return int16(binary.BigEndian.Uint16(m.bearings[2*(index-count):]))
++	}
++	return 0
++}
++
++func loadHVtmx(hheaRaw, htmxRaw []byte, numGlyphs int) (*tables.Hhea, glyphMetrics, error) {
++	hhea, _, err := tables.ParseHhea(hheaRaw)
++	if err != nil {
++		return nil, glyphMetrics{}, err
++	}
++
++	longCount := int(hhea.NumOfLongMetrics)
++	if longCount > numGlyphs || (longCount == 0 && numGlyphs != 0) {
++		return nil, glyphMetrics{}, fmt.Errorf("invalid number of long metrics: %d for %d glyphs", longCount, numGlyphs)
++	}
++	size := 4*longCount + 2*(numGlyphs-longCount)
++	if len(htmxRaw) < size {
++		return nil, glyphMetrics{}, fmt.Errorf("invalid metrics length: need %d bytes, got %d", size, len(htmxRaw))
++	}
++	hmtx := glyphMetrics{
++		long:     htmxRaw[:4*longCount],
++		bearings: htmxRaw[4*longCount : size],
++	}
++	return &hhea, hmtx, nil
++}
++
++func loadMetrics(ld *ot.Loader, headerTag, metricsTag ot.Tag, numGlyphs int) (*tables.Hhea, glyphMetrics, error) {
++	rawHead, err := ld.RawTable(headerTag)
++	if err != nil {
++		return nil, glyphMetrics{}, err
++	}
++	rawMetrics, err := ld.RawTable(metricsTag)
++	if err != nil {
++		return nil, glyphMetrics{}, err
++	}
++	return loadHVtmx(rawHead, rawMetrics, numGlyphs)
++}
+--- a/font/glyphs.go
++++ b/font/glyphs.go
+@@ -252,7 +252,7 @@
+ 	}
+ }
+ 
+-func getGlyphExtents(g tables.Glyph, metrics tables.Hmtx, gid gID) GlyphExtents {
++func getGlyphExtents(g tables.Glyph, metrics glyphMetrics, gid gID) GlyphExtents {
+ 	var extents GlyphExtents
+ 	/* Undocumented rasterizer behavior: shift glyph to the left by (lsb - xMin), i.e., xMin = lsb */
+ 	/* extents.XBearing = hb_min (glyph_header.xMin, glyph_header.xMax); */
+--- a/font/metadata.go
++++ b/font/metadata.go
+@@ -386,17 +386,16 @@
+ 		return false
+ 	}
+ 
+-	if len(fd.hmtx.Metrics) == 1 {
++	count := len(fd.hmtx.long) / 4
++	if count == 1 {
+ 		return true
+ 	}
+ 
+ 	// directly read the advances in the 'hmtx' table
+ 	var firstAdvance int
+-	for gid, metric := range fd.hmtx.Metrics {
+-		if gid == 0 { // ignore the 'unset' glyph, which may be different
+-			continue
+-		}
+-		advance := int(metric.AdvanceWidth)
++	// Skip glyph zero, whose advance may differ.
++	for gid := 1; gid < count; gid++ {
++		advance := int(fd.hmtx.Advance(gID(gid)))
+ 		if advance == 0 { // do not count zero as a proper width
+ 			continue
+ 		}
+--- a/font/metrics.go
++++ b/font/metrics.go
+@@ -204,7 +204,7 @@
+ }
+ 
+ // do not take into account variations
+-func (f *Font) getBaseAdvance(gid gID, table tables.Hmtx, isVertical bool) uint16 {
++func (f *Font) getBaseAdvance(gid gID, table glyphMetrics, isVertical bool) uint16 {
+ 	/* If `table` is empty, it means we don't have the metrics table
+ 	 * for this direction: return default advance.  Otherwise, it means that the
+ 	 * glyph index is out of bound: return zero. */
+--- a/font/font_test.go
++++ b/font/font_test.go
+@@ -250,7 +250,9 @@
+ func TestUnsignedAdvanceMetrics(t *testing.T) {
+ 	// One long metric followed by an extra signed side bearing. Both glyphs
+ 	// share the unsigned advance width and vertical advance height.
+-	metrics, _, err := tables.ParseHmtx([]byte{0x9c, 0x40, 0xff, 0xfe, 0xff, 0xfd}, 1, 1)
++	hhea := make([]byte, 36)
++	binary.BigEndian.PutUint16(hhea[34:], 1)
++	_, metrics, err := loadHVtmx(hhea, []byte{0x9c, 0x40, 0xff, 0xfe, 0xff, 0xfd}, 2)
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}

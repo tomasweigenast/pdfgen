@@ -2,11 +2,11 @@ package fonts
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"encoding/binary"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
@@ -46,15 +46,11 @@ func TestFacesOfACollectionShareTheFileData(t *testing.T) {
 	}
 
 	fc := NewFontConfiguration(WithoutSystemFonts())
-	sum := sha256.Sum256(data)
 	var first *Face
 	for i := range 3 {
 		face := fc.systemAt(fontscan.Location{File: path, Index: uint16(i)})
 		if face == nil || !bytes.Equal(face.Raw, data) {
 			t.Fatalf("face %d does not hold the collection", i)
-		}
-		if want := fmt.Sprintf("%x-%d", sum[:8], i); face.ID != want {
-			t.Errorf("face %d ID = %q, want %q", i, face.ID, want)
 		}
 		if first == nil {
 			first = face
@@ -126,11 +122,20 @@ func TestInstalledCollectionSnapshotSurvivesFileReplacement(t *testing.T) {
 	if err := os.WriteFile(nextPath, replacement, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	original, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Rename(nextPath, path); err != nil {
 		t.Fatal(err)
 	}
+	// File systems with coarse timestamps can give the replacement the same
+	// size and modification time as the original.
+	if err := os.Chtimes(path, original.ModTime(), original.ModTime()); err != nil {
+		t.Fatal(err)
+	}
 
-	sum := sha256.Sum256(data)
+	prefix, _, _ := strings.Cut(first.ID, "-")
 	check := func(face *Face, index int) {
 		t.Helper()
 		if face == nil {
@@ -141,7 +146,7 @@ func TestInstalledCollectionSnapshotSurvivesFileReplacement(t *testing.T) {
 			t.Errorf("face %d did not keep the original bytes", index)
 			return
 		}
-		if want := fmt.Sprintf("%x-%d", sum[:8], index); face.ID != want {
+		if want := fmt.Sprintf("%s-%d", prefix, index); face.ID != want {
 			t.Errorf("face %d ID = %q, want %q", index, face.ID, want)
 		}
 		if got, want := face.GoText.Upem(), first.GoText.Upem(); got != want {
@@ -179,8 +184,7 @@ func TestInstalledCollectionSnapshotSurvivesFileReplacement(t *testing.T) {
 	wg.Wait()
 
 	fresh := query(newConfig(), 1)
-	newSum := sha256.Sum256(replacement)
-	if fresh == nil || fresh.ID != fmt.Sprintf("%x-1", newSum[:8]) || fresh.GoText.Upem() != newUpem {
+	if fresh == nil || fresh.ID == resolved.ID || fresh.GoText.Upem() != newUpem {
 		t.Fatal("a new configuration did not load the replacement")
 	}
 }

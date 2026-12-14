@@ -1,0 +1,212 @@
+--- a/font/aat_layout_morx.go
++++ b/font/aat_layout_morx.go
+@@ -61,10 +61,7 @@
+ 			Machine:        newAATStableTable(data.AATStateTableExt),
+ 			LigatureAction: data.LigActions,
+ 			Components:     data.Components,
+-			Ligatures:      make([]GID, len(data.Ligatures)),
+-		}
+-		for i, g := range data.Ligatures {
+-			s.Ligatures[i] = GID(g)
++			Ligatures:      data.LigatureList(),
+ 		}
+ 		out.Data = s
+ 	case tables.MorxSubtableNonContextual:
+@@ -92,7 +89,7 @@
+ type MorxLigatureSubtable struct {
+ 	LigatureAction []uint32
+ 	Components     []uint16
+-	Ligatures      []GID
++	Ligatures      tables.MorxLigatures
+ 	Machine        AATStateTable
+ }
+ 
+--- a/font/font.go
++++ b/font/font.go
+@@ -362,7 +362,7 @@
+ 	out.GDEF, _ = loadGDEF(ld, len(out.fvar), gsubRaw, gposRaw)
+ 
+ 	raw, _ = ld.RawTable(ot.MustNewTag("morx"))
+-	morx, _, _ := tables.ParseMorx(raw, out.nGlyphs)
++	morx, _, _ := tables.ParseMorxLazy(raw, out.nGlyphs)
+ 	out.Morx = newMorx(morx)
+ 
+ 	raw, _ = ld.RawTable(ot.MustNewTag("kerx"))
+--- a/font/opentype/tables/aat_mortx_gen.go
++++ b/font/opentype/tables/aat_mortx_gen.go
+@@ -20,6 +20,10 @@
+ }
+ 
+ func ParseMorx(src []byte, valuesCount int) (Morx, int, error) {
++	return parseMorx(src, valuesCount, false)
++}
++
++func parseMorx(src []byte, valuesCount int, lazyLigatures bool) (Morx, int, error) {
+ 	var item Morx
+ 	n := 0
+ 	if L := len(src); L < 8 {
+@@ -36,7 +40,7 @@
+ 
+ 		offset := 8
+ 		for i := 0; i < arrayLength; i++ {
+-			elem, read, err := ParseMorxChain(src[offset:], valuesCount)
++			elem, read, err := parseMorxChain(src[offset:], valuesCount, lazyLigatures)
+ 			if err != nil {
+ 				return item, 0, fmt.Errorf("reading Morx: %s", err)
+ 			}
+@@ -49,6 +53,10 @@
+ }
+ 
+ func ParseMorxChain(src []byte, valuesCount int) (MorxChain, int, error) {
++	return parseMorxChain(src, valuesCount, false)
++}
++
++func parseMorxChain(src []byte, valuesCount int, lazyLigatures bool) (MorxChain, int, error) {
+ 	var item MorxChain
+ 	n := 0
+ 	if L := len(src); L < 16 {
+@@ -79,7 +87,7 @@
+ 
+ 		offset := n
+ 		for i := 0; i < arrayLength; i++ {
+-			elem, read, err := ParseMorxChainSubtable(src[offset:], valuesCount)
++			elem, read, err := parseMorxChainSubtable(src[offset:], valuesCount, lazyLigatures)
+ 			if err != nil {
+ 				return item, 0, fmt.Errorf("reading MorxChain: %s", err)
+ 			}
+@@ -92,6 +100,10 @@
+ }
+ 
+ func ParseMorxChainSubtable(src []byte, valuesCount int) (MorxChainSubtable, int, error) {
++	return parseMorxChainSubtable(src, valuesCount, false)
++}
++
++func parseMorxChainSubtable(src []byte, valuesCount int, lazyLigatures bool) (MorxChainSubtable, int, error) {
+ 	var item MorxChainSubtable
+ 	n := 0
+ 	if L := len(src); L < 12 {
+@@ -117,7 +129,7 @@
+ 		case MorxSubtableVersionInsertion:
+ 			item.Data, read, err = ParseMorxSubtableInsertion(src[12:], valuesCount)
+ 		case MorxSubtableVersionLigature:
+-			item.Data, read, err = ParseMorxSubtableLigature(src[12:], valuesCount)
++			item.Data, read, err = parseMorxSubtableLigature(src[12:], valuesCount, lazyLigatures)
+ 		case MorxSubtableVersionNonContextual:
+ 			item.Data, read, err = ParseMorxSubtableNonContextual(src[12:], valuesCount)
+ 		case MorxSubtableVersionRearrangement:
+@@ -219,6 +231,10 @@
+ }
+ 
+ func ParseMorxSubtableLigature(src []byte, valuesCount int) (MorxSubtableLigature, int, error) {
++	return parseMorxSubtableLigature(src, valuesCount, false)
++}
++
++func parseMorxSubtableLigature(src []byte, valuesCount int, lazyLigatures bool) (MorxSubtableLigature, int, error) {
+ 	var item MorxSubtableLigature
+ 	n := 0
+ 	{
+@@ -257,7 +273,7 @@
+ 	}
+ 	{
+ 
+-		err := item.parseLigatures(src[:], valuesCount)
++		err := item.parseLigatures(src, lazyLigatures)
+ 		if err != nil {
+ 			return item, 0, fmt.Errorf("reading MorxSubtableLigature: %s", err)
+ 		}
+--- a/font/opentype/tables/aat_mortx_src.go
++++ b/font/opentype/tables/aat_mortx_src.go
+@@ -15,6 +15,12 @@
+ 	unused  uint16      // Set to 0
+ 	nChains uint32      // Number of metamorphosis chains contained in this table.
+ 	Chains  []MorxChain `arrayCount:"ComputedField-nChains"`
++}
++
++// ParseMorxLazy parses the morx table with ligature IDs decoded on demand.
++// The returned table retains a view of src. Keep it immutable while the table is in use.
++func ParseMorxLazy(src []byte, valuesCount int) (Morx, int, error) {
++	return parseMorx(src, valuesCount, true)
+ }
+ 
+ // MorxChain is a set of subtables
+@@ -120,6 +126,7 @@
+ 	LigActions       []uint32  `isOpaque:""`
+ 	Components       []uint16  `isOpaque:""`
+ 	Ligatures        []GlyphID `isOpaque:""`
++	ligatureBytes    []byte    `isOpaque:""`
+ }
+ 
+ // MorxLigatureSubtable flags
+@@ -199,17 +206,49 @@
+ 	return nil
+ }
+ 
+-func (lig *MorxSubtableLigature) parseLigatures(src []byte, _ int) error {
++func (lig *MorxSubtableLigature) parseLigatures(src []byte, lazy bool) error {
+ 	if L := len(src); L < int(lig.ligatureOffset) {
+ 		return fmt.Errorf("EOF: expected length: %d, got %d", lig.ligatureOffset, L)
+ 	}
+ 	src = src[lig.ligatureOffset:]
++	if lazy {
++		lig.ligatureBytes = src
++		return nil
++	}
+ 	ligatureCount := len(src) / 2
+ 	lig.Ligatures = make([]GlyphID, ligatureCount)
+ 	for i := range lig.Ligatures {
+ 		lig.Ligatures[i] = GlyphID(binary.BigEndian.Uint16(src[2*i:]))
+ 	}
+ 	return nil
++}
++
++// MorxLigatures is a view of an AAT ligature list.
++type MorxLigatures struct {
++	encoded []byte
++	decoded []GlyphID
++}
++
++// LigatureList returns a ligature list from either parser.
++func (lig MorxSubtableLigature) LigatureList() MorxLigatures {
++	return MorxLigatures{encoded: lig.ligatureBytes, decoded: lig.Ligatures}
++}
++
++// Lookup returns the glyph ID at index, or false if index is out of bounds.
++func (lig MorxLigatures) Lookup(index int) (GlyphID, bool) {
++	if index < 0 {
++		return 0, false
++	}
++	if lig.encoded != nil {
++		if index >= len(lig.encoded)/2 {
++			return 0, false
++		}
++		return binary.BigEndian.Uint16(lig.encoded[2*index:]), true
++	}
++	if index >= len(lig.decoded) {
++		return 0, false
++	}
++	return lig.decoded[index], true
+ }
+ 
+ type MorxSubtableNonContextual struct {
+--- a/harfbuzz/aat_layout_morx.go
++++ b/harfbuzz/aat_layout_morx.go
+@@ -379,16 +379,16 @@
+ 			}
+ 
+ 			if action&(tables.MLActionStore|tables.MLActionLast) != 0 {
+-				if ligatureIdx >= len(dc.table.Ligatures) {
++				lig, ok := dc.table.Ligatures.Lookup(ligatureIdx)
++				if !ok {
+ 					break
+ 				}
+-				lig := dc.table.Ligatures[ligatureIdx]
+ 
+ 				if debugMode {
+ 					fmt.Printf("\tLigature - Produced ligature %d\n", lig)
+ 				}
+ 
+-				dc.c.replaceGlyph(lig)
++				dc.c.replaceGlyph(GID(lig))
+ 
+ 				ligEnd := dc.matchPositions[(dc.matchLength-1)%len(dc.matchPositions)] + 1
+ 				/* Now go and delete all subsequent components. */

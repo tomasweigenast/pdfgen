@@ -3,6 +3,7 @@ package fonts
 import (
 	"bytes"
 	"fmt"
+	"runtime"
 	"strconv"
 
 	"github.com/tomasweigenast/pdfgen/internal/logging"
@@ -72,7 +73,9 @@ func (f *Font) bitmapDictionary(pdf *writer.PDF, full bool, o BuildOptions) *wri
 		advances[i] = writer.Int(0)
 	}
 	charProcs := writer.NewDict()
-	strike, err := readBitmapStrike(f.log, f.Face.Raw, f.Face.Index, f.Family)
+	face := f.Face
+	strike, err := readBitmapStrike(f.log, face.Raw, face.Index, f.Family)
+	runtime.KeepAlive(face)
 	if err != nil {
 		logging.Warnf(f.log, "Unable to read the bitmaps of %q: %v", f.Family, err)
 		strike = &bitmapStrike{}

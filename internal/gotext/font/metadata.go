@@ -386,17 +386,16 @@ func (fd *Font) IsMonospace() bool {
 		return false
 	}
 
-	if len(fd.hmtx.Metrics) == 1 {
+	count := len(fd.hmtx.long) / 4
+	if count == 1 {
 		return true
 	}
 
 	// directly read the advances in the 'hmtx' table
 	var firstAdvance int
-	for gid, metric := range fd.hmtx.Metrics {
-		if gid == 0 { // ignore the 'unset' glyph, which may be different
-			continue
-		}
-		advance := int(metric.AdvanceWidth)
+	// Skip glyph zero, whose advance may differ.
+	for gid := 1; gid < count; gid++ {
+		advance := int(fd.hmtx.Advance(gID(gid)))
 		if advance == 0 { // do not count zero as a proper width
 			continue
 		}

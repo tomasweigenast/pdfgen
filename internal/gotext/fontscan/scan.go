@@ -188,11 +188,11 @@ func (sfi systemFontsIndex) sameFiles(other systemFontsIndex) bool {
 	})
 }
 
-// assertValid makes sur at least one face is valid
+// assertValid checks that at least one face has valid required tables.
 func (sfi systemFontsIndex) assertValid() error {
 	for _, file := range sfi {
 		for _, fp := range file.footprints {
-			_, err := fp.loadFromDisk()
+			err := fp.validateOnDisk()
 			if err == nil {
 				return nil
 			}
