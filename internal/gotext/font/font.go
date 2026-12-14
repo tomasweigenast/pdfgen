@@ -193,10 +193,14 @@ type Font struct {
 	nGlyphs int
 }
 
-// ValidateFont checks the required OpenType tables without loading optional data.
+// ValidateFont checks the required OpenType tables and the long metric counts
+// that [NewFont] rejects, without decoding optional data.
 func ValidateFont(ld *ot.Loader) error {
 	var f Font
-	return f.loadRequiredTables(ld)
+	if err := f.loadRequiredTables(ld); err != nil {
+		return err
+	}
+	return validateLoaderMetrics(ld, f.nGlyphs)
 }
 
 func (out *Font) loadRequiredTables(ld *ot.Loader) error {
@@ -239,7 +243,8 @@ func (out *Font) loadRequiredTables(ld *ot.Loader) error {
 
 // NewFont loads all the font tables, sanitizing them.
 // An error is returned when a required table ('cmap', 'head', 'maxp') is
-// invalid or missing, or when a long metric count exceeds the glyph count.
+// invalid or missing, or when a long metric count exceeds the glyph count or
+// is zero for a font with glyphs.
 // More control on errors is available by using package [tables].
 func NewFont(ld *ot.Loader) (*Font, error) {
 	out := Font{Flavor: ld.Type}

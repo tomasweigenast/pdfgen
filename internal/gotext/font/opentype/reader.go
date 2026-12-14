@@ -205,6 +205,68 @@ func (pr *Loader) findTableBuffer(s tableSection, dst []byte) ([]byte, error) {
 	return dst, nil
 }
 
+// maxProbedTable bounds the work done to decide whether a compressed table
+// is readable: a larger table is assumed to decompress.
+const maxProbedTable = 1 << 24
+
+// TableReadable reports whether [RawTable] would succeed for [tag], without
+// keeping the table in memory.
+func (pr *Loader) TableReadable(tag Tag) bool {
+	s, found := pr.tables[tag]
+	if !found {
+		return false
+	}
+	if s.length != 0 && s.length < s.zLength {
+		if s.zLength > maxProbedTable {
+			return true
+		}
+		zbuf := io.NewSectionReader(pr.file, int64(s.offset), int64(s.length))
+		r, err := zlib.NewReader(zbuf)
+		if err != nil {
+			return false
+		}
+		defer r.Close()
+		_, err = io.CopyN(io.Discard, r, int64(s.zLength))
+		return err == nil
+	}
+	if s.length == 0 {
+		// An empty read is the one [RawTable] makes: it fails past the end
+		// of an in-memory source.
+		_, err := pr.file.ReadAt(nil, int64(s.offset))
+		return err == nil
+	}
+	var last [1]byte
+	_, err := pr.file.ReadAt(last[:], int64(s.offset)+int64(s.length)-1)
+	return err == nil
+}
+
+// TablePrefix returns at most the first [n] bytes of a table that
+// [TableReadable] accepts, so that a header can be inspected without loading
+// a table of any declared size.
+func (pr *Loader) TablePrefix(tag Tag, n int) ([]byte, error) {
+	s, found := pr.tables[tag]
+	if !found {
+		return nil, fmt.Errorf("missing table %s", tag)
+	}
+	if !pr.TableReadable(tag) {
+		return nil, fmt.Errorf("unreadable table %s", tag)
+	}
+	if s.length != 0 && s.length < s.zLength {
+		zbuf := io.NewSectionReader(pr.file, int64(s.offset), int64(s.length))
+		r, err := zlib.NewReader(zbuf)
+		if err != nil {
+			return nil, err
+		}
+		defer r.Close()
+		out := make([]byte, min(n, int(s.zLength)))
+		_, err = io.ReadFull(r, out)
+		return out, err
+	}
+	out := make([]byte, min(n, int(s.length)))
+	_, err := pr.file.ReadAt(out, int64(s.offset))
+	return out, err
+}
+
 // HasTable returns true if [table] is present.
 func (pr *Loader) HasTable(table Tag) bool {
 	_, has := pr.tables[table]
