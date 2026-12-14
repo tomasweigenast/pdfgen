@@ -69,8 +69,18 @@ type Font struct {
 
 	bitmap bool // glyphs are bitmaps, written as a Type 3 font
 
-	order []uint16          // CID -> glyph index, in subset mode
-	cids  map[uint16]uint16 // glyph index -> CID, in subset mode
+	order []uint16 // CID -> glyph index, in subset mode
+	// cidToGID is set when the whole font is embedded for a subset: the
+	// glyph of each CID, written as the CIDToGIDMap.
+	cidToGID []uint16
+	// writers write the program of a subset font; nil means
+	// defaultWriters.
+	writers []programWriter
+	// writing is set while the program writers run, and staticErr is then
+	// the reason the default instance of a variable font is embedded.
+	writing   bool
+	staticErr error
+	cids      map[uint16]uint16 // glyph index -> CID, in subset mode
 
 	widths  map[uint16]float64 // by CID, in thousandths of an em
 	text    map[uint16]string  // by CID
@@ -142,7 +152,15 @@ func newFont(face *textfonts.Face, full bool, logger *slog.Logger) *Font {
 		if len(f.coords) == 0 && !face.WasCompressed() && !face.IsCFF {
 			f.sparse = subset.OpenSparse(face.Raw, face.Index)
 		}
-		if f.sparse == nil {
+		if f.sparse == nil && face.IsCFF && !f.outlinesWritable() {
+			// A CIDFontType0 font selects glyphs by CID: the whole font
+			// cannot replace a subset once codes are handed out. When even
+			// its outlines cannot be written as a subset, the whole font
+			// must be chosen before then, if the own subsetter cannot read
+			// it. Other fonts are parsed when they are written, if
+			// hb-subset cannot subset them: the whole TrueType font, with
+			// a CIDToGIDMap, or the CFF outlines can still replace the
+			// subset then.
 			f.prepareSubset()
 		}
 	}
@@ -152,14 +170,27 @@ func newFont(face *textfonts.Face, full bool, logger *slog.Logger) *Font {
 	return f
 }
 
-func (f *Font) prepareSubset() {
-	face := f.Face
-	defer runtime.KeepAlive(face)
-	parsed, err := subset.ParseInstance(face.Raw, face.Index, f.coords)
-	if errors.Is(err, subset.ErrVariations) {
-		f.warnStatic(err)
-		parsed, err = subset.Parse(face.Raw, face.Index)
+// outlinesWritable reports whether outlineWriter can write a program for
+// the font: whether its head and hhea tables can be kept and go-text reads
+// its CFF table, as it reads its .notdef glyph.
+func (f *Font) outlinesWritable() (ok bool) {
+	defer runtime.KeepAlive(f.Face)
+	if subset.CheckOutlineProgram(f.Face.Raw, f.Face.Index) != nil {
+		return false
 	}
+	defer func() {
+		if recover() != nil {
+			ok = false
+		}
+	}()
+	_, ok = f.Face.GoText.GlyphDataOutline(0)
+	return ok
+}
+
+func (f *Font) prepareSubset() {
+	// The parsed font may borrow the face's mapped data.
+	defer runtime.KeepAlive(f.Face)
+	parsed, err := f.parseSubset()
 	if err != nil {
 		logging.Warnf(f.log, "Unable to subset %q, embedding the whole font: %v", f.Family, err)
 		f.identity = true
@@ -167,8 +198,31 @@ func (f *Font) prepareSubset() {
 	f.parsed = parsed
 }
 
+// parseSubset parses the face for the own subsetter: the instance of a
+// variable font, or its default instance when its variations cannot be
+// read.
+func (f *Font) parseSubset() (*subset.Font, error) {
+	face := f.Face
+	defer runtime.KeepAlive(face)
+	parsed, err := subset.ParseInstance(face.Raw, face.Index, f.coords)
+	if errors.Is(err, subset.ErrVariations) {
+		f.warnStatic(err)
+		parsed, err = subset.Parse(face.Raw, face.Index)
+	}
+	return parsed, err
+}
+
+// warnStatic warns, once, that the default instance of a variable font is
+// embedded. While the program writers run, the warning waits for them: it
+// joins the one warning they give.
 func (f *Font) warnStatic(err error) {
-	logging.Warnf(f.log, "Unable to instantiate %q variable font, embedding its default instance: %v", f.Family, err)
+	if !f.static {
+		if f.writing {
+			f.staticErr = err
+		} else {
+			logging.Warnf(f.log, "Unable to instantiate %q variable font, embedding its default instance: %v", f.Family, err)
+		}
+	}
 	f.static = true
 }
 

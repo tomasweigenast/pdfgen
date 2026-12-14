@@ -1,0 +1,22 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Text layout boundaries</title>
+<style>
+  @font-face { font-family: TestLatin; src: url(../../internal/harfbuzz/testdata/dejavu.ttf) }
+  @font-face { font-family: TestArabic; src: url(../../internal/harfbuzz/testdata/arabic.ttf) }
+  @font-face { font-family: TestHan; src: url(../../internal/harfbuzz/testdata/hanjp.otf) }
+  body { font: 16px TestLatin, TestArabic, TestHan }
+  p { width: 180px }
+  .hyphens { hyphens: auto; hyphenate-character: "-" }
+  .break { overflow-wrap: anywhere }
+  .spacing { letter-spacing: .5px; word-spacing: 2px; white-space: pre-wrap }
+  .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+  .vertical { writing-mode: vertical-rl; height: 100px }
+</style>
+<p lang="en" class="hyphens">An office of flexible typography with extra­ordinary internationalization and another paragraph.</p>
+<p class="break">overlappingfficafécombinedgraphemeswithunbreakablelongwords</p>
+<p dir="rtl">سَلَام affine 123 سَلَام عليكم</p>
+<p class="spacing">An office&#9;with tabs&#8232;and a hard break</p>
+<p dir="rtl" class="ellipsis">مرحبا بالعالم affine 123 سَلَام عليكم</p>
+<p class="ellipsis">An office of flexible typography with a line that is too wide</p>
+<p lang="ja" class="vertical">日本のテキスト。office</p>

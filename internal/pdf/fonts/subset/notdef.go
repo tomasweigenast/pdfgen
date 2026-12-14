@@ -89,6 +89,21 @@ func rewriteGlyf(tables map[string][]byte, fn func(i int, glyph []byte) []byte) 
 	return nil
 }
 
+// unhintedMaxp returns a copy of a version 1.0 maxp table whose hinting
+// limits describe a font without hinting programs: one zone and no twilight
+// points, storage, definitions, stack or instructions. Some rasterizers
+// draw unhinted glyphs differently when the limits of the removed programs
+// remain. Other tables are returned unchanged.
+func unhintedMaxp(maxp []byte) []byte {
+	if len(maxp) < 28 || binary.BigEndian.Uint32(maxp) != 0x00010000 {
+		return maxp
+	}
+	out := append([]byte(nil), maxp...)
+	binary.BigEndian.PutUint16(out[14:], 1)
+	clear(out[16:28])
+	return out
+}
+
 // stripInstructions removes the hinting program of a glyph. Subsets drop the
 // shared programs (fpgm, prep), which glyph programs may depend on.
 func stripInstructions(g []byte) []byte {

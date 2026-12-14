@@ -2,7 +2,10 @@
 
 pdfgen is a pure-Go HTML/CSS-to-PDF library and CLI. The module is
 `github.com/tomasweigenast/pdfgen`; the CLI lives in `cmd/pdfgen`. Use the Go
-version declared in `go.mod`. Keep release binaries CGO-free.
+version declared in `go.mod`. Release binaries and the container link HarfBuzz
+statically through cgo, cross-built with zig 0.14.1 (pinned in
+`.github/scripts/install-zig.sh`). The module must also build and pass with
+`CGO_ENABLED=0` (pure-Go go-text fallback).
 
 ## Commits and pull requests
 
@@ -28,7 +31,10 @@ requested by the user.
 ## Validation
 
 Run `gofmt` on changed Go files, `go vet ./...`,
-`staticcheck ./...` (pinned version in CI), and `go test ./...`. Tests need
+`staticcheck ./...` (pinned version in CI),
+`go run ./internal/tools/vendorgotext -dir internal/gotext -check`,
+`go run ./internal/tools/vendorharfbuzz -dir internal/harfbuzz -check`, and `go test ./...` with cgo
+and with `CGO_ENABLED=0`. Tests need
 Ghostscript and access to the OS font cache and localhost listeners. Report
 blocked checks accurately. Preserve Linux, macOS, and Windows CI coverage.
 

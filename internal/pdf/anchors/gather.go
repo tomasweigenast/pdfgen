@@ -72,8 +72,8 @@ func (d *Data) gather(box boxes.Box, parentMatrix *matrix.Matrix, parentLink *ur
 
 	// The matrix of a box does not include those of its ancestors.
 	m := parentMatrix
-	if f.TransformationMatrix != nil {
-		own := *f.TransformationMatrix
+	if f.TransformationMatrix() != nil {
+		own := *f.TransformationMatrix()
 		if parentMatrix != nil {
 			own = own.Mul(*parentMatrix)
 		}
@@ -84,7 +84,7 @@ func (d *Data) gather(box boxes.Box, parentMatrix *matrix.Matrix, parentLink *ur
 	if link == nil {
 		link = parentLink
 	}
-	label := f.BookmarkLabel
+	label := f.BookmarkLabel()
 	level := f.Style.BookmarkLevel()
 	bookmarkLevel := level.N
 	if level.Keyword == "none" {

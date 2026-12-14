@@ -26,7 +26,7 @@ func drawBorder(s *stream.Stream, box boxes.Box) {
 		s.Artifact(func() { drawColumnRules(s, box) })
 	}
 
-	if sourceImage(base.BorderImage, style.BorderImageSource(), style) != nil {
+	if sourceImage(base.BorderImage(), style.BorderImageSource(), style) != nil {
 		s.Artifact(func() { drawBorderImage(s, box) })
 		return
 	}

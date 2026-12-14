@@ -37,6 +37,11 @@ jobs:
       # patches; the module zip is verified against the pinned hash.
       - name: Verify the go-text copy
         run: go run ./internal/tools/vendorgotext -dir internal/gotext -check
+      # internal/harfbuzz must match the pinned HarfBuzz release.
+      - name: Verify the HarfBuzz copy
+        # Tags older than the HarfBuzz copy have no tool to run.
+        if: ${{ hashFiles('internal/tools/vendorharfbuzz/**') != '' }}
+        run: go run ./internal/tools/vendorharfbuzz -dir internal/harfbuzz -check
       - name: Restore staticcheck
         id: staticcheck-cache
         uses: actions/cache@v6
@@ -71,13 +76,24 @@ jobs:
   test:
     # Release PRs only touch version metadata; "CI result" still reports.
     if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'release-please--')) }}
+    name: test (${{ matrix.name }})
     strategy:
       fail-fast: false
       matrix:
         # Ghostscript 10.06 (ubuntu-26.04) samples images unevenly on pixel
         # boundaries, which breaks pixel tests; 24.04 ships a correct version.
-        os: [ubuntu-24.04, macos-latest, windows-latest]
+        # The first three legs build HarfBuzz with cgo; the last two cover the
+        # pure-Go build and the go-text shaper on a cgo build.
+        include:
+          - {name: ubuntu-24.04, os: ubuntu-24.04, cgo: '1', shaper: ''}
+          - {name: macos-latest, os: macos-latest, cgo: '1', shaper: ''}
+          - {name: windows-latest, os: windows-latest, cgo: '1', shaper: ''}
+          - {name: ubuntu-24.04 without cgo, os: ubuntu-24.04, cgo: '0', shaper: ''}
+          - {name: ubuntu-24.04 gotext shaper, os: ubuntu-24.04, cgo: '1', shaper: gotext}
     runs-on: ${{ matrix.os }}
+    env:
+      CGO_ENABLED: ${{ matrix.cgo }}
+      PDFGEN_TEST_SHAPER: ${{ matrix.shaper }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -181,6 +197,16 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or $version -ne '10.08.0') {
             throw "Expected Ghostscript 10.08.0, got '$version'"
           }
+      # HarfBuzz is C++: every cgo runner needs a working C and C++ compiler.
+      # macOS has clang; the Linux and Windows images ship gcc/g++ (MinGW-w64
+      # on Windows), which is checked here rather than assumed.
+      - name: Check the C++ compiler
+        if: matrix.cgo == '1'
+        shell: bash
+        run: |
+          go env CC CXX
+          "$(go env CC)" --version
+          "$(go env CXX)" --version
       - run: go test ./...
         if: runner.os != 'Windows'
       - run: go test ./...
@@ -329,10 +355,30 @@ jobs:
         with:
           version: v2.18.3
           args: check
+      # Workflow scripts come from the commit that runs the workflow, not from
+      # the ref under test: older tags do not have them. They live outside the
+      # workspace so the tree stays clean for GoReleaser.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          path: .ci-tools
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - name: Move the workflow scripts out of the workspace
+        run: mv .ci-tools "$RUNNER_TEMP/ci-tools"
+      # The snapshot cross-builds every target with cgo, like a release.
+      - name: Install zig
+        run: bash "$RUNNER_TEMP/ci-tools/.github/scripts/install-zig.sh" "$RUNNER_TEMP/zig"
+      - name: Write the macOS link stubs
+        run: bash "$RUNNER_TEMP/ci-tools/.github/scripts/macos-link-stubs.sh" "$RUNNER_TEMP/macos-link-stubs"
       - uses: goreleaser/goreleaser-action@v7
+        env:
+          MACOS_LINK_STUBS: ${{ runner.temp }}/macos-link-stubs
         with:
           version: v2.18.3
           args: release --snapshot --clean
+      - name: Check the binaries' linkage
+        run: bash "$RUNNER_TEMP/ci-tools/.github/scripts/check-linkage.sh" dist
       - uses: actions/upload-artifact@v7
         if: always()
         with:

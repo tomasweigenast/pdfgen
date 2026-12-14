@@ -83,13 +83,15 @@ func TestGuardWarnsOncePerFaceAndReason(t *testing.T) {
 }
 
 func TestGuardPassesThroughWithoutPanic(t *testing.T) {
-	face := testFace(t)
-	text := []rune("hello")
-	r := Run{Text: text, Start: 0, End: 5, Face: face, Size: 16}
-	got, want := Guard(GoText{}).Shape(r), GoText{}.Shape(r)
-	if len(got) != len(want) || got[0] != want[0] {
-		t.Errorf("guard changed the glyphs: %v vs %v", got, want)
-	}
+	eachShaper(t, func(t *testing.T, s Shaper) {
+		face := testFace(t)
+		text := []rune("hello")
+		r := Run{Text: text, Start: 0, End: 5, Face: face, Size: 16}
+		got, want := Guard(s).Shape(r), s.Shape(r)
+		if len(got) != len(want) || got[0] != want[0] {
+			t.Errorf("guard changed the glyphs: %v vs %v", got, want)
+		}
+	})
 }
 
 func TestCacheOverGuardKeepsNotdefRun(t *testing.T) {
@@ -103,5 +105,42 @@ func TestCacheOverGuardKeepsNotdefRun(t *testing.T) {
 	cache.Shape(r)
 	if p.calls != 1 {
 		t.Errorf("shaper called %d times, want 1", p.calls)
+	}
+}
+
+type failingBatchShaper struct{}
+
+func (failingBatchShaper) Shape(r Run) []Glyph {
+	if r.Start != 0 {
+		panic("invalid run")
+	}
+	return GoText{}.Shape(r)
+}
+
+func (failingBatchShaper) ShapeBatch([]Run, [][]Glyph) {
+	panic("invalid batch")
+}
+
+func TestGuardIsolatesPanicsInBatches(t *testing.T) {
+	capture := logging.StartCapture()
+	defer capture.Close()
+
+	text := []rune("ab")
+	face := testFace(t)
+	runs := []Run{
+		{Text: text, End: 1, Face: face, Size: 16},
+		{Text: text, Start: 1, End: 2, Face: face, Size: 16},
+	}
+	var out [2][]Glyph
+	ShapeBatch(Guard(failingBatchShaper{}), runs, out[:])
+	want := GoText{}.Shape(runs[0])
+	if len(want) != 1 || len(out[0]) != 1 || out[0][0] != want[0] {
+		t.Errorf("first run: got %v, want %v", out[0], want)
+	}
+	if len(out[1]) != 1 || !out[1][0].Missing() {
+		t.Errorf("failed run: got %v, want .notdef", out[1])
+	}
+	if warnings := capture.Warnings(); len(warnings) != 1 || !strings.Contains(warnings[0], "invalid run") {
+		t.Errorf("warnings = %q, want one for the invalid run", warnings)
 	}
 }

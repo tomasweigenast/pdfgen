@@ -16,7 +16,7 @@ import (
 
 // parseBoxes builds the box tree of a document and returns the boxes made
 // by the elements called tag, in tree order.
-func parseBoxes(t *testing.T, source, tag string) []boxes.Box {
+func parseBoxes(t testing.TB, source, tag string) []boxes.Box {
 	t.Helper()
 	doc := csstest.Parse(t, source)
 	env := csstest.Environment()
@@ -29,7 +29,7 @@ func parseBoxes(t *testing.T, source, tag string) []boxes.Box {
 		Targets:      collector,
 		CounterStyle: env.CounterStyle,
 		GetImage:     getImage,
-		InlineSVG:    svg.NewInlineLoader(context.Background(), fetcher, getImage, env.FontConfig, nil),
+		InlineSVG:    svg.NewInlineLoader(context.Background(), fetcher, getImage, env.FontConfig, nil, nil),
 	}
 	root, err := builder.Build(doc)
 	if err != nil {

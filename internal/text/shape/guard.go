@@ -14,7 +14,11 @@ import (
 // the font cannot render, and a warning tells what failed: once for each
 // face and reason, not for each run.
 func Guard(s Shaper) Shaper {
-	return &guard{shaper: s, warned: map[guardKey]struct{}{}}
+	g := &guard{shaper: s, warned: map[guardKey]struct{}{}}
+	if batch, ok := s.(BatchShaper); ok {
+		return &batchGuard{g, batch}
+	}
+	return g
 }
 
 type guard struct {
@@ -22,6 +26,21 @@ type guard struct {
 
 	mu     sync.Mutex
 	warned map[guardKey]struct{}
+}
+
+type batchGuard struct {
+	*guard
+	batch BatchShaper
+}
+
+func (g *batchGuard) ShapeBatch(runs []Run, out [][]Glyph) {
+	defer func() {
+		if recover() != nil {
+			// Isolate a failed run and use the usual per-run fallback.
+			ShapeBatch(g.guard, runs, out)
+		}
+	}()
+	g.batch.ShapeBatch(runs, out)
 }
 
 type guardKey struct {

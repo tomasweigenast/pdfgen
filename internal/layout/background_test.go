@@ -151,8 +151,8 @@ func TestBackgroundClipAndOrigin(t *testing.T) {
 			if len(layer.ClippedBoxes) != 1 || layer.ClippedBoxes[0].Rect != tt.want {
 				t.Errorf("clipping = %+v, want rectangle %v", layer.ClippedBoxes, tt.want)
 			}
-			if box.BorderTopLeftRadius != (boxes.Radius{X: 68, Y: 56}) {
-				t.Errorf("radius = %v, want {68 56}", box.BorderTopLeftRadius)
+			if box.Radii().TopLeft != (boxes.Radius{X: 68, Y: 56}) {
+				t.Errorf("radius = %v, want {68 56}", box.Radii().TopLeft)
 			}
 		})
 	}
@@ -360,8 +360,8 @@ func TestBackgroundBorderSourcesAndOrientation(t *testing.T) {
 	}
 	layoutTestBackground(t, backgroundPage(), box, getImage)
 	want := []request{{name: 'a', orientation: images.OrientationFromImage}, {name: 'b', orientation: images.OrientationFromImage}}
-	if !reflect.DeepEqual(requests, want) || box.BorderImage != img || box.MaskBorderImage != img {
-		t.Fatalf("border image requests = %+v; images = %v, %v", requests, box.BorderImage, box.MaskBorderImage)
+	if !reflect.DeepEqual(requests, want) || box.BorderImage() != img || box.MaskBorderImage() != img {
+		t.Fatalf("border image requests = %+v; images = %v, %v", requests, box.BorderImage(), box.MaskBorderImage())
 	}
 	box.Style.Set(props.PropVisibility, props.Keyword("visible"))
 	requests = requests[:0]

@@ -2,7 +2,10 @@ package main
 
 import (
 	"bytes"
+	"strings"
 	"testing"
+
+	"github.com/tomasweigenast/pdfgen/internal/harfbuzz"
 )
 
 func runVariant(t *testing.T, stdin string, args ...string) []byte {
@@ -85,4 +88,35 @@ func TestCompressedPDFUAVariants(t *testing.T) {
 func TestPDFVariantFlagKeepsAGivenVersion(t *testing.T) {
 	out := runVariant(t, `<html lang=en>test`, "--pdf-variant=pdf/a-3b", "--pdf-version=2.0", "--uncompressed-pdf")
 	assertHas(t, out, "PDF-2.0", `pdfaid:part="3"`)
+}
+
+func TestShaperFlag(t *testing.T) {
+	for _, v := range []string{"auto", "gotext"} {
+		res := runCmd(t, `<p>hello`, "--shaper="+v, "-", "-")
+		if res.exit != 0 {
+			t.Errorf("--shaper=%s: exit status = %d: %s", v, res.exit, res.stderr)
+		}
+	}
+	res := runCmd(t, `<p>hello`, "--shaper", "harfbuzz", "-", "-")
+	if harfbuzz.Available() {
+		if res.exit != 0 {
+			t.Errorf("--shaper harfbuzz: exit status = %d: %s", res.exit, res.stderr)
+		}
+	} else if res.exit == 0 || !strings.Contains(string(res.stderr), "cgo") {
+		t.Errorf("--shaper harfbuzz without cgo: exit %d, stderr %q", res.exit, res.stderr)
+	}
+}
+
+func TestShaperFlagInvalid(t *testing.T) {
+	res := runCmd(t, `<p>hello`, "--shaper=icu", "-", "-")
+	if res.exit != 2 || !strings.Contains(string(res.stderr), "--shaper") || !strings.Contains(string(res.stderr), "'auto', 'harfbuzz', 'gotext'") {
+		t.Errorf("exit %d, stderr %q", res.exit, res.stderr)
+	}
+}
+
+func TestShaperInHelp(t *testing.T) {
+	res := runCmd(t, ``, "--help")
+	if !strings.Contains(string(res.stdout), "--shaper") {
+		t.Error("the help does not list --shaper")
+	}
 }

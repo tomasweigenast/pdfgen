@@ -191,13 +191,13 @@ func (ctx *Context) removePlaceholders(list []boxes.Box, positioned *positionedB
 			}
 		}
 		b := box.Base()
-		if b.Footnote != nil {
-			ctx.unlayoutFootnote(b.Footnote)
+		if b.Footnote() != nil {
+			ctx.unlayoutFootnote(b.Footnote())
 		}
 		ctx.removeBrokenOutOfFlow(box)
 		ctx.removeExcludedShape(box)
-		if b.Note != nil {
-			ctx.removeRunningElement(b.Note)
+		if b.Note() != nil {
+			ctx.removeRunningElement(b.Note())
 		}
 	}
 }
@@ -408,9 +408,9 @@ func blockLevelLayout(ctx *Context, box, containing boxes.Box, opts blockOptions
 
 		values := opts.AdjoiningMargins.values
 		collapsed := collapseMargin(append(values[:len(values):len(values)], b.MarginTop.V))
-		b.Clearance = getClearance(ctx, box, containing.Base().Style.Direction(), collapsed)
-		if b.Clearance != nil {
-			topBorderEdge := b.PositionY + collapsed + *b.Clearance
+		b.SetClearance(getClearance(ctx, box, containing.Base().Style.Direction(), collapsed))
+		if b.Clearance() != nil {
+			topBorderEdge := b.PositionY + collapsed + *b.Clearance()
 			b.PositionY = topBorderEdge - b.MarginTop.V
 			opts.AdjoiningMargins = &marginList{}
 		}
@@ -628,11 +628,11 @@ func blockContainerLayout(ctx *Context, box, _ boxes.Box, opts blockOptions) Blo
 	// CSS Pseudo-Elements 4 §2.1: ::first-line is the first formatted line
 	// of the element, so a fragment continuing on another page does not get
 	// it.
-	if isStart && b.FirstLineStyle != nil {
-		firstLine = overlayStyle(firstLine, b.FirstLineStyle)
+	if isStart && b.FirstLineStyle() != nil {
+		firstLine = overlayStyle(firstLine, b.FirstLineStyle())
 	}
-	if b.FirstLetterStyle != nil {
-		firstLetter = overlayStyle(firstLetter, b.FirstLetterStyle)
+	if b.FirstLetterStyle() != nil {
+		firstLetter = overlayStyle(firstLetter, b.FirstLetterStyle())
 	}
 
 	skip := 0
@@ -1105,7 +1105,7 @@ func (f *containerFlow) lineboxLayout(index int, child boxes.Box, newChildren *[
 		if len(ctx.Footnotes) != 0 {
 			breakLine := false
 			for descendant := range boxes.Descendants(line, false) {
-				footnote := descendant.Base().Footnote
+				footnote := descendant.Base().Footnote()
 				if footnote == nil || !slices.Contains(ctx.Footnotes, footnote) {
 					continue
 				}
@@ -1303,7 +1303,7 @@ func (f *containerFlow) inFlowLayout(index int, child boxes.Box, newChildren *[]
 			adjoining.add(newChild.Base().MarginBottom.V)
 		}
 		if newChild != nil {
-			if clearance := newChild.Base().Clearance; clearance != nil && *clearance != 0 {
+			if clearance := newChild.Base().Clearance(); clearance != nil && *clearance != 0 {
 				positionY = newChild.BorderBoxY() + newChild.BorderHeight()
 			}
 		}

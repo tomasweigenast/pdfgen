@@ -60,7 +60,7 @@ func newLineFixture(t *testing.T, source, tag string, width float64) *lineFixtur
 		Targets:      collector,
 		CounterStyle: env.CounterStyle,
 		GetImage:     getImage,
-		InlineSVG:    svg.NewInlineLoader(context.Background(), fetcher, getImage, env.FontConfig, nil),
+		InlineSVG:    svg.NewInlineLoader(context.Background(), fetcher, getImage, env.FontConfig, nil, nil),
 	}
 	root, err := builder.Build(doc)
 	if err != nil {

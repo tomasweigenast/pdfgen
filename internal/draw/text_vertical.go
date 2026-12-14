@@ -23,12 +23,12 @@ func drawIsland(s *stream.Stream, box boxes.Box, page *boxes.PageBox) {
 	s.Untagged(func() { drawStackingContext(s, FromBox(box, page)) })
 }
 
-// isVertical reports whether the text of tb is set in a vertical line.
-func isVertical(tb *boxes.TextBox) bool {
-	if tb.Layout == nil || tb.Layout.Style == nil {
+// isVertical reports whether the text of lay is set in a vertical line.
+func isVertical(lay *linebreak.Layout) bool {
+	if lay == nil || lay.Style == nil {
 		return false
 	}
-	switch tb.Layout.Style.WritingMode {
+	switch lay.Style.WritingMode {
 	case "vertical-rl", "vertical-lr":
 		return true
 	}
@@ -49,7 +49,7 @@ func (p textPainter) paintVertical(dx, dy float64, shadow *syntax.Color) func() 
 	hasLine := func(name props.Keyword) bool {
 		return slices.Contains(lines, name)
 	}
-	metrics := tb.Layout.Metrics()
+	metrics := p.base.Metrics()
 	ascent, descent := unitsToPx(metrics.Ascent), unitsToPx(metrics.Descent)
 	x, y := tb.ContentBoxX()+dx, tb.ContentBoxY()+dy
 	central := x + tb.Width.V/2

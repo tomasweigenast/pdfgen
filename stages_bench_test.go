@@ -47,7 +47,7 @@ func (s *stages) cascade(b *testing.B) {
 	s.builder = &boxes.Builder{
 		StyleFor:  styleFor,
 		GetImage:  getImage,
-		InlineSVG: svg.NewInlineLoader(context.Background(), s.h.fetcher, getImage, s.fonts.config, nil),
+		InlineSVG: svg.NewInlineLoader(context.Background(), s.h.fetcher, getImage, s.fonts.config, nil, nil),
 		Targets:   collector,
 	}
 }

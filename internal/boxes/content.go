@@ -447,13 +447,13 @@ func (b *Builder) computeStringSet(box Box, name string, items props.ContentList
 		}
 	}
 	base := box.Base()
-	for i, s := range base.StringSet {
+	for i, s := range base.StringSet() {
 		if s.Name == name {
-			base.StringSet = append(base.StringSet[:i:i], base.StringSet[i+1:]...)
+			base.SetStringSet(append(base.StringSet()[:i:i], base.StringSet()[i+1:]...))
 			break
 		}
 	}
-	base.StringSet = append(base.StringSet, StringSetItem{Name: name, Text: text.String()})
+	base.SetStringSet(append(base.StringSet(), StringSetItem{Name: name, Text: text.String()}))
 }
 
 // computeBookmarkLabel sets the bookmark label of the box (CSS GCPM 3
@@ -475,12 +475,12 @@ func (b *Builder) computeBookmarkLabel(box Box, items props.ContentList, counter
 	for _, child := range list {
 		label.WriteString(ContentText(child))
 	}
-	box.Base().BookmarkLabel = label.String()
+	box.Base().SetBookmarkLabel(label.String())
 }
 
 // setContentLists computes the string-set and bookmark-label of a box.
 func (b *Builder) setContentLists(box Box, style *computed.Style, counterValues targets.CounterValues) {
-	box.Base().StringSet = []StringSetItem{}
+	box.Base().SetStringSet(nil)
 	for _, entry := range style.StringSet() {
 		b.computeStringSet(box, entry.Name, entry.Content, counterValues)
 	}

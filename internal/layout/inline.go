@@ -14,19 +14,7 @@ func splitTextBox(ctx *Context, box *boxes.TextBox, width float64, skip int, lin
 		return textResult{}
 	}
 	text := box.Text[skip:]
-	maxWidth := &width
-	if math.IsInf(width, 1) {
-		maxWidth = nil
-	}
-	split := linebreak.SplitFirstLine(
-		ctx.Text,
-		text,
-		box.Style.LineBreakStyle(),
-		maxWidth,
-		box.JustificationSpacing,
-		lineStart,
-		false,
-	)
+	split := ctx.splitFirstLine(text, box.Style.LineBreakStyle(), width, box.JustificationSpacing, lineStart)
 	result := textResult{}
 	if split.Length > 0 {
 		fragment := box.CopyWithText(split.Layout.Text)
@@ -52,6 +40,42 @@ func splitTextBox(ctx *Context, box *boxes.TextBox, width float64, skip int, lin
 		result.ResumeIndex = &resume
 	}
 	return result
+}
+
+// textSplitKey identifies a split of the first line of a text.
+type textSplitKey struct {
+	text          string
+	style         *linebreak.Style
+	width         float64
+	justification float64
+	lineStart     bool
+}
+
+// splitFirstLine splits the first line of text at width px, or at no width
+// when width is +Inf. The layout lays the same lines out again: column
+// balancing tries several heights, and floats, footnotes and repeated passes
+// lay a page out again. Each split is made once per layout: the lines are
+// the same, as the text, its style, the width and the justification are.
+// The split layouts are only read until they are drawn, so the fragments of
+// the same line share theirs.
+func (ctx *Context) splitFirstLine(text string, style *linebreak.Style, width, justification float64, lineStart bool) linebreak.SplitResult {
+	key := textSplitKey{text: text, style: style, width: width, justification: justification, lineStart: lineStart}
+	if split, ok := ctx.textSplits[key]; ok {
+		return split
+	}
+	var maxWidth *float64
+	if !math.IsInf(width, 1) {
+		maxWidth = new(width)
+	}
+	split := linebreak.SplitFirstLine(ctx.Text, text, style, maxWidth, justification, lineStart, false)
+	if ctx.splitAgain {
+		return split
+	}
+	if ctx.textSplits == nil {
+		ctx.textSplits = make(map[textSplitKey]linebreak.SplitResult)
+	}
+	ctx.textSplits[key] = split
+	return split
 }
 
 func firstResume(resume ResumeAt) (int, ResumeAt) {

@@ -14,7 +14,7 @@ func firstLetterLine(t *testing.T, css, contents string) (*boxes.LineBox, boxes.
 	t.Helper()
 	paragraph := parseBox(t, `<style>p::first-letter { `+css+` }</style><p>`+contents, "p")
 	line, ok := boxes.ChildrenOf(paragraph)[0].(*boxes.LineBox)
-	if !ok || paragraph.Base().FirstLetterStyle == nil {
+	if !ok || paragraph.Base().FirstLetterStyle() == nil {
 		t.Fatalf("paragraph %v has no line or first-letter style", paragraph)
 	}
 	return line, paragraph
@@ -22,7 +22,7 @@ func firstLetterLine(t *testing.T, css, contents string) (*boxes.LineBox, boxes.
 
 func TestFirstLetterToBoxWrapsLeadingPunctuationWithTheLetter(t *testing.T) {
 	line, paragraph := firstLetterLine(t, "font-size: 2em", `"Hello`)
-	resume := firstLetterToBox(line, nil, paragraph.Base().FirstLetterStyle)
+	resume := firstLetterToBox(line, nil, paragraph.Base().FirstLetterStyle())
 	if resume != nil {
 		t.Fatalf("resume = %v, want none", resume)
 	}
@@ -47,7 +47,7 @@ func TestFirstLetterToBoxWrapsLeadingPunctuationWithTheLetter(t *testing.T) {
 
 func TestFirstLetterToBoxFloatMakesABlock(t *testing.T) {
 	line, paragraph := firstLetterLine(t, "float: left", "Hello")
-	firstLetterToBox(line, nil, paragraph.Base().FirstLetterStyle)
+	firstLetterToBox(line, nil, paragraph.Base().FirstLetterStyle())
 	letter, ok := kids(t, line, 2)[0].(*boxes.BlockBox)
 	if !ok {
 		t.Fatalf("first child is %v, want a block", boxes.ChildrenOf(line)[0])
@@ -62,7 +62,7 @@ func TestFirstLetterToBoxFloatMakesABlock(t *testing.T) {
 
 func TestFirstLetterToBoxIgnoresPosition(t *testing.T) {
 	line, paragraph := firstLetterLine(t, "position: absolute; color: red", "Hello")
-	firstLetterToBox(line, nil, paragraph.Base().FirstLetterStyle)
+	firstLetterToBox(line, nil, paragraph.Base().FirstLetterStyle())
 	letter := kids(t, line, 2)[0]
 	if letter.IsAbsolutelyPositioned() {
 		t.Error("the letter is positioned")
@@ -77,7 +77,7 @@ func TestFirstLetterToBoxIgnoresPosition(t *testing.T) {
 
 func TestFirstLetterToBoxSearchesInlineChildren(t *testing.T) {
 	line, paragraph := firstLetterLine(t, "font-size: 2em", "<em>abc</em> def")
-	firstLetterToBox(line, nil, paragraph.Base().FirstLetterStyle)
+	firstLetterToBox(line, nil, paragraph.Base().FirstLetterStyle())
 	em := kids(t, line, 2)[0]
 	children := kids(t, em, 2)
 	if got := textAt(t, children[0], 0); got != "a" {
@@ -91,7 +91,7 @@ func TestFirstLetterToBoxSearchesInlineChildren(t *testing.T) {
 func TestFirstLetterToBoxContinuesAfterTheSkippedText(t *testing.T) {
 	line, paragraph := firstLetterLine(t, "font-size: 2em", "Hello")
 	skip := ResumeAt{0: {2: nil}}
-	if resume := firstLetterToBox(line, skip, paragraph.Base().FirstLetterStyle); resume != nil {
+	if resume := firstLetterToBox(line, skip, paragraph.Base().FirstLetterStyle()); resume != nil {
 		t.Fatalf("resume = %v, want none: the skipped text is dropped", resume)
 	}
 	children := kids(t, line, 2)
@@ -115,7 +115,7 @@ func TestFirstLetterToBoxNeedsDeclarations(t *testing.T) {
 
 func TestApplyDeclaredCopiesInheritedPropertiesOnly(t *testing.T) {
 	paragraph := parseBox(t, `<style>p::first-line { color: red; margin-left: 5px; font-weight: 700 }</style><p>a`, "p")
-	pseudo := paragraph.Base().FirstLineStyle
+	pseudo := paragraph.Base().FirstLineStyle()
 	if !hasDeclarations(pseudo) {
 		t.Fatal("the first line has no declarations")
 	}

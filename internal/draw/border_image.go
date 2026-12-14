@@ -43,7 +43,7 @@ func sourceImage(loaded images.Image, source props.Image, style *computed.Style)
 func setMaskBorder(s *stream.Stream, box boxes.Box) {
 	base := box.Base()
 	style := base.Style
-	img := sourceImage(base.MaskBorderImage, style.MaskBorderSource(), style)
+	img := sourceImage(base.MaskBorderImage(), style.MaskBorderSource(), style)
 	if img == nil {
 		return
 	}
@@ -73,7 +73,7 @@ func setMaskBorder(s *stream.Stream, box boxes.Box) {
 func drawBorderImage(s *stream.Stream, box boxes.Box) {
 	base := box.Base()
 	style := base.Style
-	img := sourceImage(base.BorderImage, style.BorderImageSource(), style)
+	img := sourceImage(base.BorderImage(), style.BorderImageSource(), style)
 	if img == nil {
 		return
 	}

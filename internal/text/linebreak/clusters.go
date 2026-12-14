@@ -157,5 +157,5 @@ func (r *Run) appendClusterSpans(spans []Span, x int) []Span {
 // Derive returns a layout of text in style that shares the fonts and the
 // shaper of l and does not wrap.
 func (l *Layout) Derive(text string, style *Style) *Layout {
-	return createLayout(l.ctx, text, style, nil, 0)
+	return NewLayout(l.ctx, text, style, nil, 0)
 }

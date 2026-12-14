@@ -16,6 +16,7 @@ import (
 	"github.com/tomasweigenast/pdfgen/internal/html"
 	"github.com/tomasweigenast/pdfgen/internal/images"
 	"github.com/tomasweigenast/pdfgen/internal/logging"
+	"github.com/tomasweigenast/pdfgen/internal/text/shape"
 )
 
 // Builder turns the elements of a document and their computed styles into
@@ -35,6 +36,9 @@ type Builder struct {
 	// Logger receives the messages of the rendering; nil means
 	// logging.Logger.
 	Logger *slog.Logger
+	// Shaper shapes the text of the document; nil chooses the automatic
+	// shaper.
+	Shaper shape.Shaper
 	// Footnotes receives the footnotes taken out of the flow, in document
 	// order.
 	Footnotes []Box
@@ -218,8 +222,8 @@ func (b *Builder) ElementToBox(el *html.Element, state *State) []Box {
 
 	tag := elementTag(el)
 	box := MakeBox(tag, style, el, nil)
-	box.Base().FirstLetterStyle = b.style(el, "first-letter")
-	box.Base().FirstLineStyle = b.style(el, "first-line")
+	box.Base().SetFirstLetterStyle(b.style(el, "first-letter"))
+	box.Base().SetFirstLineStyle(b.style(el, "first-line"))
 	box.Base().budget = b.treeBudget()
 
 	if state == nil {
@@ -297,7 +301,7 @@ func (b *Builder) ElementToBox(el *html.Element, state *State) []Box {
 		box.ParentBase().Children = slices.Insert(box.ParentBase().Children, 0, Box(marker))
 		callback := b.pseudoBox(el, box, "note-callback", state)
 		box.ParentBase().Children = append(box.ParentBase().Children, callback)
-		box.Base().NoteCallback = callback
+		box.Base().SetNoteCallback(callback)
 	}
 
 	return b.handleElement(el, box)
@@ -318,14 +322,15 @@ func (b *Builder) childBoxes(child *html.Element, state *State) []Box {
 		first.Style.Set(props.PropFloat, props.Keyword("none"))
 		b.Footnotes = append(b.Footnotes, footnote)
 		call := b.pseudoBox(first.Element, footnote, "footnote-call", state)
-		call.Base().Footnote = footnote
+		call.Base().SetFootnote(footnote)
 		return []Box{call}
 	}
 	if first.IsNote() {
 		note := list[0]
 		first.Style = first.Style.Copy()
 		call := b.pseudoBox(first.Element, note, "note-call", state)
-		first.NoteCall, call.Base().Note = call, note
+		first.SetNoteCall(call)
+		call.Base().SetNote(note)
 		return []Box{call, note}
 	}
 	return list
@@ -535,8 +540,8 @@ func makeReplacedBox(el *html.Element, box Box, img images.Image) Box {
 	} else {
 		replaced = NewInlineReplacedBox(elementTag(el), base.Style, el, img)
 	}
-	replaced.Base().StringSet = base.StringSet
-	replaced.Base().BookmarkLabel = base.BookmarkLabel
+	replaced.Base().SetStringSet(base.StringSet())
+	replaced.Base().SetBookmarkLabel(base.BookmarkLabel())
 	return replaced
 }
 
@@ -554,7 +559,7 @@ func setViewportOverflow(root Box) Box {
 		}
 	}
 	style := chosen.Base().Style
-	root.Base().ViewportOverflow = string(style.OverflowX()) + " " + string(style.OverflowY())
+	root.Base().SetViewportOverflow(string(style.OverflowX()) + " " + string(style.OverflowY()))
 	style.SetOverflow("visible", "visible")
 	return root
 }
@@ -570,6 +575,6 @@ func isClipped(s *computed.Style) bool {
 // axis that propagated to the viewport. They are empty for a box that is not
 // the root.
 func (b *BoxFields) ViewportOverflowAxes() (x, y string) {
-	x, y, _ = strings.Cut(b.ViewportOverflow, " ")
+	x, y, _ = strings.Cut(b.ViewportOverflow(), " ")
 	return x, y
 }

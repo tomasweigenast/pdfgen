@@ -1,25 +1,38 @@
 package linebreak
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/tomasweigenast/pdfgen/internal/gotext/segmenter"
+	"github.com/tomasweigenast/pdfgen/internal/text/wordbreak"
 )
 
 // textLogAttrs returns the break attributes of a standalone text.
 func textLogAttrs(runes []rune, lang string) []logAttr {
-	text := make([]rune, len(runes))
-	for i, r := range runes {
-		// Bidi embedding and override controls are not supported; they
-		// are given the break properties of a zero-width space.
-		if r >= '\u202a' && r <= '\u202e' {
-			r = '\u200b'
-		}
-		text[i] = r
-	}
+	text := normalizeBreakControls(runes)
 	attrs := computeLogAttrs(text)
 	tailorCatalan(text, attrs, lang)
 	return attrs
+}
+
+// Bidi embedding and override controls take the break properties of a
+// zero-width space in standalone text.
+func normalizeBreakControls(runes []rune) []rune {
+	for i, r := range runes {
+		if r >= '\u202a' && r <= '\u202e' {
+			text := slices.Clone(runes)
+			for j, r := range text[i:] {
+				if r >= '\u202a' && r <= '\u202e' {
+					text[i+j] = '\u200b'
+				}
+			}
+			return text
+		}
+	}
+	return runes
 }
 
 // tailorCatalan keeps "l·l" in one word in Catalan.
@@ -51,12 +64,23 @@ func nextBreakPoint(attrs []logAttr) int {
 
 // nextBreakPointInText returns the first line break opportunity strictly
 // inside text, as the number of characters before it minus one, or -1.
-func nextBreakPointInText(runes []rune, lang string) int {
+func nextBreakPointInText(runes []rune, _ string) int {
 	if len(runes) < 2 {
 		return -1
 	}
-	attrs := textLogAttrs(runes, lang)
-	return nextBreakPoint(attrs[1:len(runes)])
+	text := normalizeBreakControls(runes)
+	var seg segmenter.Segmenter
+	seg.Init(text)
+	lines := seg.LineIterator()
+	lines.Next() // the first line extends to the first break or end of text
+	end := len(lines.Line().Text)
+	if breaks := wordbreak.Breaks(text); len(breaks) > 0 {
+		end = min(end, breaks[0])
+	}
+	if end == len(text) {
+		return -1
+	}
+	return end - 1
 }
 
 // CanBreakText reports whether a line can be broken inside text, not at
