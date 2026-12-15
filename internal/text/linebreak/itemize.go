@@ -272,10 +272,42 @@ func (l *Layout) itemize(start, end int) []*item {
 	if cur != nil && cur.face == nil {
 		fillFace(items, spaceFace, 0)
 	}
+	items = splitLongItems(items, maxItemRunes)
 	if l.Style.vertical() {
 		items = l.orient(items)
 	}
 	return items
+}
+
+// maxItemRunes is the most characters of an item. Shaped glyphs give their
+// cluster as a 32-bit byte offset in the UTF-8 text of the run, and HarfBuzz
+// takes at most 2 GiB of text with its context and language; at most 4 bytes
+// a character, an item takes at most 1 GiB.
+const maxItemRunes = 1 << 28
+
+// splitLongItems splits the items longer than limit characters. The parts
+// are shaped apart, still with the text around them as context.
+func splitLongItems(items []*item, limit int) []*item {
+	long := false
+	for _, it := range items {
+		long = long || it.end-it.start > limit
+	}
+	if !long {
+		return items
+	}
+	out := make([]*item, 0, len(items)+1)
+	for _, it := range items {
+		for it.end-it.start > limit {
+			part := *it
+			part.end = it.start + limit
+			out = append(out, &part)
+			rest := *it
+			rest.start = part.end
+			it = &rest
+		}
+		out = append(out, it)
+	}
+	return out
 }
 
 // orient splits items into items of one orientation in a vertical line.

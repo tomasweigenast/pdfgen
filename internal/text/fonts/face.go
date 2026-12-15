@@ -151,9 +151,11 @@ func newFace(data fontData, index int, ld *opentype.Loader, gt *font.Font) *Face
 	f.axes = readAxes(ld)
 	f.avar = readAvar(ld)
 	f.color = colorTables(ld)
-	if f.mapping != nil && f.color.PNG {
-		// The shaper and scanner can hold the parsed font independently.
-		// Its color bitmap tables are views of the snapshot.
+	if f.mapping != nil {
+		// The shaper and scanner can hold the parsed font independently of
+		// the face. Its outline tables (glyf, CFF, CFF2) and color bitmap
+		// tables are views of the mapping, so the parsed font keeps its own
+		// reference to the file.
 		runtime.AddCleanup(gt, (*fontfile.File).Release, f.mapping.file.Retain())
 	}
 	return f

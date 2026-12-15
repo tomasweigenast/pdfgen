@@ -472,13 +472,16 @@ type aatApplyContext struct {
 	machineClassCache aatClassCache // readonly
 }
 
+// newAatApplyContext returns a context owned by buffer, which is reused by
+// the next call: a pass must be done with its context before the next one
+// starts.
 func newAatApplyContext(plan *otShapePlan, font *Font, buffer *Buffer) *aatApplyContext {
-	var out aatApplyContext
-	out.plan = plan
-	out.font = font
-	out.face = font.face
-	out.buffer = buffer
-	return &out
+	if buffer.aatScratch == nil {
+		buffer.aatScratch = new(aatApplyContext)
+	}
+	out := buffer.aatScratch
+	*out = aatApplyContext{plan: plan, font: font, face: font.face, buffer: buffer}
+	return out
 }
 
 func (c *aatApplyContext) reverseBuffer() {

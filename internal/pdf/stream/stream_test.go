@@ -9,6 +9,7 @@ import (
 	"github.com/tomasweigenast/pdfgen/internal/css/syntax"
 	"github.com/tomasweigenast/pdfgen/internal/logging"
 	"github.com/tomasweigenast/pdfgen/internal/matrix"
+	"github.com/tomasweigenast/pdfgen/internal/pdf/fonts"
 	"github.com/tomasweigenast/pdfgen/internal/pdf/writer"
 )
 
@@ -286,5 +287,32 @@ func TestPageMatrixFollowsFormsAndPatterns(t *testing.T) {
 		if a != tt.a || b != 0 || c != 0 || d != tt.d || e != tt.e || f != tt.f {
 			t.Errorf("%s: PageMatrix = %v %v %v %v %v %v, want %v 0 0 %v %v %v", tt.name, a, b, c, d, e, f, tt.a, tt.d, tt.e, tt.f)
 		}
+	}
+}
+
+func TestShowGlyphsAppendsTextArray(t *testing.T) {
+	glyphs := []fonts.TJElement{{CID: 0x2a}, {CID: 0x1234, Before: 12.5, Adjust: -7.9}}
+	for _, tc := range []struct {
+		name      string
+		byteCodes bool
+		array     string
+	}{
+		{"two-byte", false, "[<002a>12.5<1234>-7] TJ"},
+		{"one-byte", true, "[<2a>12.5<00>-7] TJ"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newTestStream()
+			s.byteCodes = tc.byteCodes
+			s.BeginText()
+			s.ShowGlyphs(nil)
+			s.ShowGlyphs(glyphs)
+			s.ShowGlyphs(glyphs[:1])
+			s.EndText()
+			last := "[<002a>] TJ"
+			if tc.byteCodes {
+				last = "[<2a>] TJ"
+			}
+			assertContent(t, s, "BT\n"+tc.array+"\n"+last+"\nET")
+		})
 	}
 }

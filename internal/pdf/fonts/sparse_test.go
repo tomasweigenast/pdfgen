@@ -21,7 +21,7 @@ func TestSparseEligibility(t *testing.T) {
 		t.Fatal(err)
 	}
 	cffFont := NewRegistry(false).Add(cffFace)
-	if cffFont.sparse != nil || cffFont.identity {
+	if cffFont.sparse != nil || cffFont.trySparse || cffFont.identity {
 		t.Error("CFF face must use the regular subsetter")
 	}
 	cffFont.CID(1)
@@ -43,7 +43,7 @@ func TestSparseEligibility(t *testing.T) {
 		t.Error("variable face must use the regular subsetter")
 	}
 	font.writers = []programWriter{ownWriter{}}
-	if _, err := font.fontFile(BuildOptions{}); err != nil || font.parsed == nil {
+	if _, err := font.fontFile(BuildOptions{}); err != nil || font.parsed == nil || font.sparse != nil {
 		t.Errorf("variable face is not parsed when written: %v", err)
 	}
 }
@@ -58,7 +58,7 @@ func TestStaticTrueTypeEmbedding(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := NewRegistry(false).Add(face)
-	if f.sparse == nil || f.identity {
+	if !f.trySparse || f.identity {
 		t.Fatal("static TrueType face did not select sparse embedding")
 	}
 	f.writers = []programWriter{ownWriter{}}
@@ -79,6 +79,9 @@ func TestStaticTrueTypeEmbedding(t *testing.T) {
 	got, err := f.fontFile(o)
 	if err != nil || !bytes.Equal(got, want) {
 		t.Fatalf("selective font differs from regular subset: %v", err)
+	}
+	if f.sparse == nil {
+		t.Fatal("the sparse subsetter was not opened when the program was written")
 	}
 
 	// Force a late failure by supplying an outline source with fewer glyphs.
@@ -104,12 +107,12 @@ func TestStaticTrueTypeEmbedding(t *testing.T) {
 	}
 
 	whole := NewRegistry(true).Add(face)
-	if whole.sparse != nil || whole.CID(9) != 9 {
+	if whole.sparse != nil || whole.trySparse || whole.CID(9) != 9 {
 		t.Error("whole-font embedding must keep the source glyph indices")
 	}
 	forms := NewRegistry(false)
 	forms.AddForForms(face)
-	if font := forms.Add(face); font.sparse != nil || font.CID(9) != 9 {
+	if font := forms.Add(face); font.sparse != nil || font.trySparse || font.CID(9) != 9 {
 		t.Error("form font must be embedded whole")
 	}
 }

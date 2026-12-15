@@ -51,7 +51,11 @@ type Font struct {
 	glyphCount int
 	parsed     *subset.Font // set when using the regular subsetter
 	sparse     *subset.SparseFont
-	identity   bool
+	// trySparse is set when the sparse subsetter may write the font. It is
+	// opened when the own subsetter first writes the program, and not when
+	// another writer does.
+	trySparse bool
+	identity  bool
 	// coords is the instance of a variable font to embed; static is set
 	// when its variations cannot be read and the default instance is
 	// embedded instead.
@@ -149,10 +153,8 @@ func newFont(face *textfonts.Face, full bool, logger *slog.Logger) *Font {
 		// Codes are glyph indices and nothing is embedded to subset.
 		f.bitmap, f.identity = true, true
 	} else if !full {
-		if len(f.coords) == 0 && !face.WasCompressed() && !face.IsCFF {
-			f.sparse = subset.OpenSparse(face.Raw, face.Index)
-		}
-		if f.sparse == nil && face.IsCFF && !f.outlinesWritable() {
+		f.trySparse = len(f.coords) == 0 && !face.WasCompressed() && !face.IsCFF
+		if face.IsCFF && !f.outlinesWritable() {
 			// A CIDFontType0 font selects glyphs by CID: the whole font
 			// cannot replace a subset once codes are handed out. When even
 			// its outlines cannot be written as a subset, the whole font

@@ -1,0 +1,65 @@
+diff --git a/harfbuzz/aat_layout.go b/harfbuzz/aat_layout.go
+--- a/harfbuzz/aat_layout.go
++++ b/harfbuzz/aat_layout.go
+@@ -472,13 +472,16 @@ type aatApplyContext struct {
+ 	machineClassCache aatClassCache // readonly
+ }
+ 
++// newAatApplyContext returns a context owned by buffer, which is reused by
++// the next call: a pass must be done with its context before the next one
++// starts.
+ func newAatApplyContext(plan *otShapePlan, font *Font, buffer *Buffer) *aatApplyContext {
+-	var out aatApplyContext
+-	out.plan = plan
+-	out.font = font
+-	out.face = font.face
+-	out.buffer = buffer
+-	return &out
++	if buffer.aatScratch == nil {
++		buffer.aatScratch = new(aatApplyContext)
++	}
++	out := buffer.aatScratch
++	*out = aatApplyContext{plan: plan, font: font, face: font.face, buffer: buffer}
++	return out
+ }
+ 
+ func (c *aatApplyContext) reverseBuffer() {
+diff --git a/harfbuzz/buffer.go b/harfbuzz/buffer.go
+--- a/harfbuzz/buffer.go
++++ b/harfbuzz/buffer.go
+@@ -109,6 +109,23 @@ type Buffer struct {
+ 	planCache map[Face][]*shapePlan
+ 
+ 	digest setDigest
++
++	// The contexts used by kerning and the AAT tables are large. They are
++	// kept between shapings instead of allocated for each one; see
++	// kernContext and newAatApplyContext.
++	kernScratch *otApplyContext
++	aatScratch  *aatApplyContext
++}
++
++// kernContext returns a zero otApplyContext owned by b, for the duration of
++// one kerning pass.
++func (b *Buffer) kernContext() *otApplyContext {
++	if b.kernScratch == nil {
++		b.kernScratch = new(otApplyContext)
++	} else {
++		*b.kernScratch = otApplyContext{}
++	}
++	return b.kernScratch
+ }
+ 
+ // NewBuffer allocate a storage with default options.
+diff --git a/harfbuzz/ot_kern.go b/harfbuzz/ot_kern.go
+--- a/harfbuzz/ot_kern.go
++++ b/harfbuzz/ot_kern.go
+@@ -14,7 +14,7 @@ func simpleKern(kernTable fontP.Kernx) fontP.SimpleKerns {
+ func kern(driver fontP.SimpleKerns, crossStream bool, font *Font, buffer *Buffer, kernMask GlyphMask, scale bool) {
+ 	buffer.unsafeToConcat(0, maxInt)
+ 
+-	var c otApplyContext
++	c := buffer.kernContext()
+ 
+ 	c.reset(1, font, buffer)
+ 	c.setLookupMask(kernMask)

@@ -57,6 +57,9 @@ type fontState struct {
 type Stream struct {
 	Content
 
+	// tjElements is the scratch space of ShowRun.
+	tjElements []fonts.TJElement
+
 	// PageRectangle is the page box in CSS pixels: x, y, width, height.
 	PageRectangle [4]float64
 
@@ -227,11 +230,16 @@ func (s *Stream) ShowGlyphs(glyphs []fonts.TJElement) {
 	if len(glyphs) == 0 {
 		return
 	}
+	// The array is written straight into the content, as ShowText writes
+	// it, without a copy of its own.
+	s.begin()
+	s.buf = append(s.buf, '[')
 	if s.byteCodes {
-		s.ShowText(fonts.TJBytes(glyphs))
-		return
+		s.buf = fonts.AppendTJBytes(s.buf, glyphs)
+	} else {
+		s.buf = fonts.AppendTJ(s.buf, glyphs)
 	}
-	s.ShowText(fonts.TJ(glyphs))
+	s.buf = append(s.buf, "] TJ"...)
 }
 
 // SetColor sets the fill or stroke color and the matching alpha.

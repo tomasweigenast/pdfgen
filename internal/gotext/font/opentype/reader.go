@@ -206,7 +206,8 @@ func (pr *Loader) findTableBuffer(s tableSection, dst []byte) ([]byte, error) {
 }
 
 // maxProbedTable bounds the work done to decide whether a compressed table
-// is readable: a larger table is assumed to decompress.
+// is readable: of a larger table, only the zlib header and the start of the
+// data are checked, and the rest is assumed to decompress.
 const maxProbedTable = 1 << 24
 
 // TableReadable reports whether [RawTable] would succeed for [tag], without
@@ -217,16 +218,13 @@ func (pr *Loader) TableReadable(tag Tag) bool {
 		return false
 	}
 	if s.length != 0 && s.length < s.zLength {
-		if s.zLength > maxProbedTable {
-			return true
-		}
 		zbuf := io.NewSectionReader(pr.file, int64(s.offset), int64(s.length))
 		r, err := zlib.NewReader(zbuf)
 		if err != nil {
 			return false
 		}
 		defer r.Close()
-		_, err = io.CopyN(io.Discard, r, int64(s.zLength))
+		_, err = io.CopyN(io.Discard, r, min(int64(s.zLength), maxProbedTable))
 		return err == nil
 	}
 	if s.length == 0 {

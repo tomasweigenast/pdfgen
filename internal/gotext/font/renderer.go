@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"runtime"
 
 	ot "github.com/tomasweigenast/pdfgen/internal/gotext/font/opentype"
 	"github.com/tomasweigenast/pdfgen/internal/gotext/font/opentype/tables"
@@ -332,6 +333,9 @@ func (e errGlyphOutOfRange) Error() string {
 
 // apply variation when needed
 func (f *Face) glyphDataFromGlyf(glyph gID) (GlyphOutline, error) {
+	// The outline tables may be views of a file that is released when the
+	// font is collected: keep the font alive until they are read.
+	defer runtime.KeepAlive(f)
 	if int(glyph) >= f.glyf.len() {
 		return GlyphOutline{}, errGlyphOutOfRange(glyph)
 	}
@@ -346,6 +350,9 @@ var (
 )
 
 func (f *Font) glyphDataFromCFF1(glyph gID) (GlyphOutline, error) {
+	// The outline tables may be views of a file that is released when the
+	// font is collected: keep the font alive until they are read.
+	defer runtime.KeepAlive(f)
 	if f.cff == nil {
 		return GlyphOutline{}, errNoCFFTable
 	}
@@ -357,6 +364,9 @@ func (f *Font) glyphDataFromCFF1(glyph gID) (GlyphOutline, error) {
 }
 
 func (f *Face) glyphDataFromCFF2(glyph gID) (GlyphOutline, error) {
+	// The outline tables may be views of a file that is released when the
+	// font is collected: keep the font alive until they are read.
+	defer runtime.KeepAlive(f)
 	if f.cff2 == nil {
 		return GlyphOutline{}, errNoCFF2Table
 	}

@@ -105,7 +105,7 @@ func (l *Layout) ellipsizeLine(line *Line) {
 			width -= int(g.XAdvance)
 		}
 		if !r.RTL() && !line.RTL {
-			removedAt = r.Start + cut[0].Cluster
+			removedAt = r.Start + int(cut[0].Cluster)
 			r.End = removedAt
 		}
 		if len(r.Glyphs) == 0 {

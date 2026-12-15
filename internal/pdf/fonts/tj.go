@@ -70,3 +70,6 @@ func TJ(elements []TJElement) []byte { return AppendTJ(nil, elements) }
 
 // TJBytes is [TJ] for fonts that show one byte per glyph.
 func TJBytes(elements []TJElement) []byte { return appendTJ(nil, elements, true) }
+
+// AppendTJBytes is [AppendTJ] for fonts that show one byte per glyph.
+func AppendTJBytes(dst []byte, elements []TJElement) []byte { return appendTJ(dst, elements, true) }
