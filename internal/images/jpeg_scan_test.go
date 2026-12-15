@@ -105,9 +105,40 @@ func FuzzScanJPEG(f *testing.F) {
 		if err != nil {
 			return
 		}
-		if info.width != config.Width || info.height != config.Height || jpegModel(info.components) != config.ColorModel {
+		if info.width != config.Width || info.height != config.Height || jpegModel(info) != config.ColorModel {
 			t.Fatalf("scan reads %d×%d with %d components, the decoder %d×%d %T",
 				info.width, info.height, info.components, config.Width, config.Height, config.ColorModel)
 		}
 	})
+}
+
+// Three components are RGB for the decoder when the frame names them R, G
+// and B or an Adobe segment says so, unless a JFIF segment says YCbCr.
+func TestScanJPEGReadsRGBAsTheDecoder(t *testing.T) {
+	sof3 := func(a, b, c byte) []byte {
+		return []byte{0xff, 0xc0, 0, 17, 8, 0, 16, 0, 16, 3, a, 0x11, 0, b, 0x11, 0, c, 0x11, 0}
+	}
+	jfif := []byte{0xff, 0xe0, 0, 16, 'J', 'F', 'I', 'F', 0, 1, 1, 0, 0, 1, 0, 1, 0, 0}
+	adobe := func(transform byte) []byte {
+		return []byte{0xff, 0xee, 0, 14, 'A', 'd', 'o', 'b', 'e', 0, 100, 0, 0, 0, 0, transform}
+	}
+	for name, segments := range map[string][][]byte{
+		"ids 123":           {sof3(1, 2, 3)},
+		"ids RGB":           {sof3('R', 'G', 'B')},
+		"ids RGB with JFIF": {jfif, sof3('R', 'G', 'B')},
+		"Adobe transform 0": {adobe(0), sof3(1, 2, 3)},
+		"Adobe transform 1": {adobe(1), sof3('R', 'G', 'B')},
+	} {
+		t.Run(name, func(t *testing.T) {
+			data := bytes.Join(append(append([][]byte{{0xff, 0xd8}}, segments...), sos, []byte{0xff, 0xd9}), nil)
+			info := mustScanJPEG(t, data)
+			config, err := jpeg.DecodeConfig(bytes.NewReader(data))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := jpegModel(info); got != config.ColorModel {
+				t.Fatalf("scan reads %T, the decoder %T", got, config.ColorModel)
+			}
+		})
+	}
 }

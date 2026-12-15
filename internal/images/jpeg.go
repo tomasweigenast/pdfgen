@@ -16,6 +16,9 @@ type jpegInfo struct {
 	// adobe reports an APP14 segment. Adobe writes CMYK data inverted, so the
 	// PDF has to invert it back.
 	adobe bool
+	// rgb reports three components that the Go decoder reads as RGB rather
+	// than YCbCr, which it decodes to RGBA.
+	rgb bool
 	// progressive reports a SOF2 frame, whose decoding keeps the
 	// coefficients of every block until the last scan.
 	progressive bool
@@ -51,6 +54,11 @@ func (info jpegInfo) coefficientBytes() int64 {
 
 func scanJPEG(data []byte) (jpegInfo, error) {
 	var info jpegInfo
+	// What image/jpeg looks at to tell RGB from YCbCr: a JFIF APP0, the
+	// transform of an Adobe APP14 and the component identifiers.
+	var jfif, adobeTransformValid bool
+	var adobeTransform byte
+	var ids []byte
 	if !bytes.HasPrefix(data, []byte{0xff, 0xd8}) {
 		return info, errors.New("missing JPEG start of image")
 	}
@@ -112,10 +120,18 @@ walk:
 			info.components = int(segment[5])
 			info.progressive = marker == 0xc2
 			for i := 6; i+1 < len(segment) && len(info.sampling) < info.components; i += 3 {
+				ids = append(ids, segment[i])
 				info.sampling = append(info.sampling, segment[i+1])
+			}
+		case marker == 0xe0:
+			if len(segment) >= 5 {
+				jfif = string(segment[:5]) == "JFIF\x00"
 			}
 		case marker == 0xee:
 			info.adobe = true
+			if len(segment) >= 12 && string(segment[:5]) == "Adobe" {
+				adobeTransformValid, adobeTransform = true, segment[11]
+			}
 		case marker == 0xda:
 			break walk
 		}
@@ -123,6 +139,10 @@ walk:
 	}
 	if info.components == 0 {
 		return info, errors.New("missing JPEG frame header")
+	}
+	if info.components == 3 && !jfif {
+		info.rgb = adobeTransformValid && adobeTransform == 0 ||
+			len(ids) == 3 && ids[0] == 'R' && ids[1] == 'G' && ids[2] == 'B'
 	}
 	if info.precision != 8 {
 		return info, fmt.Errorf("unsupported JPEG precision %d", info.precision)
