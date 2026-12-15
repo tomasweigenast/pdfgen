@@ -120,7 +120,7 @@ func (f *countingFetcher) Fetch(ctx context.Context, url string, header http.Hea
 	f.mu.Lock()
 	f.requests[url]++
 	f.mu.Unlock()
-	return pdfgen.NewDefaultFetcher().Fetch(ctx, url, header)
+	return localFetcher().Fetch(ctx, url, header)
 }
 
 func TestCacheIsSharedBetweenRenders(t *testing.T) {
@@ -365,9 +365,9 @@ func TestAttachmentSources(t *testing.T) {
 		fileDates  bool
 	}{
 		{"file", fromFile, "second content", fileURL(path), true},
-		{"URL", pdfgen.AttachmentFromURL(server.URL + "/a.txt"), "served /a.txt", server.URL + "/a.txt", false},
+		{"URL", pdfgen.AttachmentFromURL(server.URL+"/a.txt", withLocal()), "served /a.txt", server.URL + "/a.txt", false},
 		{"guessed path", pdfgen.AttachmentGuess(path), "second content", fileURL(path), false},
-		{"guessed URL", pdfgen.AttachmentGuess(server.URL + "/b.txt"), "served /b.txt", server.URL + "/b.txt", false},
+		{"guessed URL", pdfgen.AttachmentGuess(server.URL+"/b.txt", withLocal()), "served /b.txt", server.URL + "/b.txt", false},
 		{"reader", pdfgen.AttachmentFromReader(strings.NewReader("read content")), "read content", "", false},
 		{"string", pdfgen.AttachmentFromString("string content"), "string content", "", false},
 		{"bytes", pdfgen.AttachmentFromBytes([]byte("byte content")), "byte content", "", false},

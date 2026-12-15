@@ -43,8 +43,8 @@ func CSSFromFile(path string, o ...SourceOption) (*CSS, error) {
 func CSSFromURL(url string, o ...SourceOption) (*CSS, error) {
 	c := newSourceConfig(o)
 	fetcher := c.fetcherOrDefault()
-	defer urls.CloseIdle(fetcher)
-	src, err := urls.OpenURL(context.Background(), fetcher, url, c.baseURL)
+	defer closeIdleFetcher(fetcher)
+	src, err := urls.OpenURL(context.Background(), internalFetcher(fetcher), url, c.baseURL)
 	if err != nil {
 		return nil, fmt.Errorf("fetch stylesheet: %w", err)
 	}
@@ -64,8 +64,8 @@ func CSSFromReader(r io.Reader, o ...SourceOption) (*CSS, error) {
 func CSSGuess(s string, o ...SourceOption) (*CSS, error) {
 	c := newSourceConfig(o)
 	fetcher := c.fetcherOrDefault()
-	defer urls.CloseIdle(fetcher)
-	src, err := urls.Guess(context.Background(), fetcher, s, c.baseURL)
+	defer closeIdleFetcher(fetcher)
+	src, err := urls.Guess(context.Background(), internalFetcher(fetcher), s, c.baseURL)
 	if err != nil {
 		return nil, err
 	}
@@ -97,7 +97,7 @@ func (c *CSS) stylesheet(env *cascade.Environment) (*cascade.Stylesheet, error) 
 		local.MediaType = c.mediaType
 	}
 	if c.fetcher != nil {
-		local.Fetcher = c.fetcher
+		local.Fetcher = internalFetcher(c.fetcher)
 	}
 	sheet := cascade.ParseStylesheet(c.text, c.baseURL, &local)
 	if err := local.Err(); err != nil {

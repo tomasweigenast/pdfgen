@@ -70,7 +70,7 @@ func AttachmentFromFile(path string, o ...SourceOption) (*Attachment, error) {
 // AttachmentFromURL makes an attachment of the resource at url.
 func AttachmentFromURL(url string, o ...SourceOption) *Attachment {
 	return newAttachment(newSourceConfig(o), func(f Fetcher, baseURL string) (*urls.Source, error) {
-		return urls.OpenURL(context.Background(), f, url, baseURL)
+		return urls.OpenURL(context.Background(), internalFetcher(f), url, baseURL)
 	})
 }
 
@@ -101,7 +101,7 @@ func AttachmentFromBytes(b []byte, o ...SourceOption) *Attachment {
 // AttachmentFromFile, it dates the attachment with the time it is made.
 func AttachmentGuess(s string, o ...SourceOption) *Attachment {
 	return newAttachment(newSourceConfig(o), func(f Fetcher, baseURL string) (*urls.Source, error) {
-		return urls.Guess(context.Background(), f, s, baseURL)
+		return urls.Guess(context.Background(), internalFetcher(f), s, baseURL)
 	})
 }
 

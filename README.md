@@ -201,7 +201,7 @@ their value attached (`-j80`). `pdfgen -h` lists them all:
 | URL fetcher | `-t`, `--timeout SECONDS` | time limit of HTTP requests |
 | | `--allowed-protocols PROTOCOLS` | only fetch URLs of these comma-separated protocols |
 | | `--no-http-redirects` | do not follow HTTP redirects |
-| | `--block-private-networks` | do not connect to loopback, private or link-local addresses; with a proxy from the environment, the proxy is checked instead of the host |
+| | `--allow-private-networks` | allow connections to loopback, private and link-local addresses, refused by default |
 | | `--fail-on-http-errors` | stop at the first HTTP error |
 | | `--http-header NAME:VALUE` | add a header to HTTP requests; repeatable |
 | Logging | `-v`, `--verbose` | show warnings and the steps of the rendering |
@@ -507,17 +507,19 @@ decoded image size, decompressed fonts, response bodies and the number of
 pages, among others. Reaching a limit logs a warning and leaves out that part
 of the document.
 
-Two things are left to you, because the defaults suit documents you wrote
-yourself:
+Connections to loopback, private and link-local addresses are refused by
+default; allow them with `--allow-private-networks` or the
+`AllowPrivateNetworks` field of `DefaultFetcher` to render documents served
+from such hosts. Two things are left to you, because the defaults suit
+documents you wrote yourself:
 
-- A document may load `file:` URLs and reach any host. For HTML you do not
-  control, restrict the fetcher with `--allowed-protocols https,data` and
-  `--block-private-networks`, or in Go:
+- A document may load the URLs of every protocol, `file:` included. For HTML
+  you do not control, restrict the fetcher with
+  `--allowed-protocols https,data`, or in Go:
 
   ```go
   fetcher := pdfgen.NewDefaultFetcher()
   fetcher.AllowedProtocols = []string{"https", "data"}
-  fetcher.BlockPrivateNetworks = true
   html, err := pdfgen.HTMLFromString(src, pdfgen.WithFetcher(fetcher))
   ```
 

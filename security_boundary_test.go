@@ -55,7 +55,7 @@ func TestAllowedProtocolsKeepLocalFilesFromRemoteDocuments(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	restricted := pdfgen.NewDefaultFetcher()
+	restricted := localFetcher()
 	restricted.AllowedProtocols = []string{"http", "https"}
 	f := &servedFetcher{Fetcher: restricted}
 	h, err := pdfgen.HTMLFromURL(srv.URL, pdfgen.WithFetcher(f))

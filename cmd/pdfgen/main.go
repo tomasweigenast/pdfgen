@@ -228,7 +228,7 @@ func newFetcher(cfg *config) (*pdfgen.DefaultFetcher, error) {
 		f.AllowRedirects = false
 	}
 	f.FailOnErrors = cfg.failOnHTTPErrors
-	f.BlockPrivateNetworks = cfg.blockPrivate
+	f.AllowPrivateNetworks = cfg.allowPrivate
 	for _, h := range cfg.httpHeaders {
 		if !strings.Contains(h, ":") {
 			return nil, errors.New(`":" needed to separate HTTP header and value`)

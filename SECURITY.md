@@ -14,7 +14,8 @@ A report is a vulnerability when a document, style sheet, font or image can
 make pdfgen do something its caller did not allow, for example:
 
 - read a local file or reach a host that the fetcher was told to refuse
-  (`AllowedProtocols`, `BlockPrivateNetworks` and their command line options);
+  (`AllowedProtocols`, the refusal of private networks unless
+  `AllowPrivateNetworks` is set, and their command line options);
 - write outside the output file or the cache directory;
 - put content in the PDF file that the document did not ask for, such as
   injected objects or metadata.

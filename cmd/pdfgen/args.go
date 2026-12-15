@@ -45,7 +45,7 @@ type config struct {
 	allowedProtocols    string
 	allowedProtocolsSet bool
 	noHTTPRedirects     bool
-	blockPrivate        bool
+	allowPrivate        bool
 	failOnHTTPErrors    bool
 	httpHeaders         []string
 

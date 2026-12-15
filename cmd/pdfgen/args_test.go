@@ -449,7 +449,7 @@ func TestZoomAtTheLimitIsAccepted(t *testing.T) {
 func TestNoTimeLeftFailsHTTPRequests(t *testing.T) {
 	root := testutil.HTTPServer(t)
 	for _, n := range []string{"0", "-1"} {
-		res := runCmd(t, "", "-t", n, root+"/gzip", "-")
+		res := runCmd(t, "", "--allow-private-networks", "-t", n, root+"/gzip", "-")
 		if res.exit != 1 || !bytes.HasPrefix(res.stderr, []byte("pdfgen: ")) ||
 			!bytes.Contains(res.stderr, []byte("timeout")) && !bytes.Contains(res.stderr, []byte("deadline")) {
 			t.Errorf("-t %s: exit %d, stderr %q", n, res.exit, res.stderr)
@@ -457,7 +457,7 @@ func TestNoTimeLeftFailsHTTPRequests(t *testing.T) {
 	}
 	// Huge limits must not overflow into a negative or arbitrary one.
 	for _, n := range []string{"30", "10000000000", "20000000000", "9223372036854775807"} {
-		if res := runCmd(t, "", "-t", n, root+"/gzip", "-"); res.exit != 0 {
+		if res := runCmd(t, "", "--allow-private-networks", "-t", n, root+"/gzip", "-"); res.exit != 0 {
 			t.Errorf("-t %s: exit %d, stderr %q", n, res.exit, res.stderr)
 		}
 	}
@@ -467,8 +467,10 @@ func TestNoTimeLeftFailsHTTPRequests(t *testing.T) {
 	}
 }
 
-func TestBlockPrivateNetworksOption(t *testing.T) {
-	for args, want := range map[string]bool{"in out": false, "--block-private-networks in out": true} {
+func TestPrivateNetworksOption(t *testing.T) {
+	for args, want := range map[string]bool{
+		"in out": false, "--block-private-networks in out": false, "--allow-private-networks in out": true,
+	} {
 		cfg, err := parseArgs(strings.Fields(args))
 		if err != nil {
 			t.Fatal(err)
@@ -477,8 +479,8 @@ func TestBlockPrivateNetworksOption(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if f.BlockPrivateNetworks != want {
-			t.Errorf("%s: BlockPrivateNetworks = %v", args, f.BlockPrivateNetworks)
+		if f.AllowPrivateNetworks != want {
+			t.Errorf("%s: AllowPrivateNetworks = %v", args, f.AllowPrivateNetworks)
 		}
 	}
 }

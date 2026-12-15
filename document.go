@@ -13,7 +13,6 @@ import (
 	"github.com/tomasweigenast/pdfgen/internal/logging"
 	"github.com/tomasweigenast/pdfgen/internal/pdf"
 	"github.com/tomasweigenast/pdfgen/internal/pdf/writer"
-	"github.com/tomasweigenast/pdfgen/internal/urls"
 )
 
 // Document is a laid-out document: its pages, ready to be written as a PDF
@@ -196,14 +195,14 @@ func (d *Document) WritePDF(w io.Writer, opts Options) error {
 		return err
 	}
 	logging.Progressf("Step 6 - Drawing pages and generating PDF")
-	defer urls.CloseIdle(d.fetcher)
+	defer closeIdleFetcher(d.fetcher)
 	pdfOpts := pdf.Options{
 		Zoom:         opts.Zoom,
 		Uncompressed: opts.UncompressedPDF,
 		PDFVersion:   opts.PDFVersion,
 		Identifier:   opts.PDFIdentifier,
 
-		Fetcher:                 d.fetcher,
+		Fetcher:                 internalFetcher(d.fetcher),
 		Attachments:             attachmentsOf(opts.Attachments),
 		AttachmentRelationships: opts.AttachmentRelationships,
 		Variant:                 opts.PDFVariant,

@@ -7,8 +7,9 @@ usage: pdfgen [-h] [-i] [--version] [-s STYLESHEET] [-a ATTACHMENT]
               [-D DPI] [--full-fonts] [--hinting] [-c FOLDER] [-z FACTOR]
               [--shaper SHAPER] [-e ENCODING] [-m TYPE] [-u URL] [-t SECONDS]
               [--allowed-protocols PROTOCOLS] [--no-http-redirects]
-              [--block-private-networks] [--fail-on-http-errors]
-              [--http-header NAME:VALUE] [-v | -d | -q] input output
+              [--allow-private-networks] [--block-private-networks]
+              [--fail-on-http-errors] [--http-header NAME:VALUE]
+              [-v | -d | -q] input output
 
 Render an HTML document to PDF.
 
@@ -89,10 +90,11 @@ URL fetcher options:
                         only fetch URLs of these protocols, a comma-separated
                         list
   --no-http-redirects   do not follow HTTP redirects
+  --allow-private-networks
+                        allow connections to loopback, private and link-local
+                        addresses, which are refused by default
   --block-private-networks
-                        do not connect to loopback, private or link-local
-                        addresses; a proxy from the environment is checked
-                        instead of the host
+                        deprecated: private networks are blocked by default
   --fail-on-http-errors
                         stop the rendering at the first HTTP error
   --http-header NAME:VALUE

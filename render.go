@@ -16,7 +16,6 @@ import (
 	"github.com/tomasweigenast/pdfgen/internal/logging"
 	"github.com/tomasweigenast/pdfgen/internal/pdf"
 	"github.com/tomasweigenast/pdfgen/internal/svg"
-	"github.com/tomasweigenast/pdfgen/internal/urls"
 )
 
 // Render lays out the document in pages. Invalid or unsupported content,
@@ -57,7 +56,7 @@ func (h *HTML) Render(opts Options) (*Document, error) {
 	fontConfig.config.Trim()
 	env := &cascade.Environment{
 		MediaType:    h.mediaType,
-		Fetcher:      h.fetcher,
+		Fetcher:      internalFetcher(h.fetcher),
 		FontConfig:   fontConfig.config,
 		CounterStyle: opts.CounterStyle.registry(),
 
@@ -97,7 +96,7 @@ func (h *HTML) Render(opts Options) (*Document, error) {
 	}
 
 	logging.Progressf("Step 4 - Creating formatting structure")
-	getImage := images.NewGetter(context.Background(), h.fetcher, opts.Cache.imageCache(), images.Options{
+	getImage := images.NewGetter(context.Background(), internalFetcher(h.fetcher), opts.Cache.imageCache(), images.Options{
 		OptimizeImages: opts.OptimizeImages,
 		JPEGQuality:    opts.jpegQuality(),
 		DPI:            opts.DPI,
@@ -108,7 +107,7 @@ func (h *HTML) Render(opts Options) (*Document, error) {
 	builder := &boxes.Builder{
 		StyleFor:     styleFor,
 		GetImage:     getImage,
-		InlineSVG:    svg.NewInlineLoader(context.Background(), h.fetcher, getImage, fontConfig.config, shaper, opts.Logger),
+		InlineSVG:    svg.NewInlineLoader(context.Background(), internalFetcher(h.fetcher), getImage, fontConfig.config, shaper, opts.Logger),
 		Targets:      collector,
 		CounterStyle: env.CounterStyle,
 		Shaper:       shaper,
@@ -129,7 +128,7 @@ func (h *HTML) Render(opts Options) (*Document, error) {
 	// The pages draw the text of their SVG images with the @font-face fonts
 	// of the configuration, which it keeps while any of them can be drawn.
 	for _, page := range pdfDoc.Pages {
-		page.Fetcher = h.fetcher
+		page.Fetcher = internalFetcher(h.fetcher)
 		runtime.AddCleanup(page, func(release func()) { release() }, fontConfig.config.Hold())
 	}
 	doc := newDocument(pdfDoc)
@@ -142,10 +141,10 @@ func (h *HTML) Render(opts Options) (*Document, error) {
 // the stylesheets keep for later requests, with the goroutines serving them,
 // so that nothing is left open when the rendering ends.
 func closeIdle(h *HTML, stylesheets []*CSS) {
-	urls.CloseIdle(h.fetcher)
+	closeIdleFetcher(h.fetcher)
 	for _, css := range slices.Concat(h.uaStylesheets, stylesheets) {
 		if css != nil {
-			urls.CloseIdle(css.fetcher)
+			closeIdleFetcher(css.fetcher)
 		}
 	}
 }

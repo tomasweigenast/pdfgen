@@ -1,0 +1,235 @@
+package pdfgen
+
+import (
+	"context"
+	"crypto/tls"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/tomasweigenast/pdfgen/internal/urls"
+)
+
+// Fetcher retrieves the resources a document refers to: stylesheets,
+// images, fonts and other documents. Implement it to serve them from
+// somewhere other than the file system and the network.
+//
+// An error returned by Fetch is reported through the logging output and the
+// resource is skipped, unless it is or wraps a *FatalError: then the
+// rendering stops with an error that wraps it. Fetch may be called by
+// several goroutines at the same time when the fetcher is shared by
+// renderings running concurrently. The caller closes the Body of the
+// response.
+type Fetcher interface {
+	Fetch(ctx context.Context, url string, headers http.Header) (*Response, error)
+}
+
+// Response is what a Fetcher returns for a URL.
+type Response struct {
+	// URL is the address the content came from, after any redirects.
+	// Relative references in the content resolve against it.
+	URL string
+	// Status is the HTTP status code, or 200 for other schemes.
+	Status int
+	// Header holds the HTTP response headers; it may be nil.
+	Header http.Header
+	// MIMEType is the media type without parameters, in lower case, such
+	// as "text/css". Empty or "text/plain" means that the source does not
+	// say.
+	MIMEType string
+	// Encoding is the charset parameter of the content type, if any.
+	Encoding string
+	// Body is the content. The caller closes it.
+	Body io.ReadCloser
+}
+
+// FatalError is an error of a Fetcher that stops the rendering instead of
+// skipping the resource. DefaultFetcher returns it for every error when its
+// FailOnErrors field is set. The error of the rendering wraps it: test for
+// it with errors.As.
+type FatalError struct {
+	// URL is the URL that could not be fetched.
+	URL string
+	// Err is the cause.
+	Err error
+}
+
+func (e *FatalError) Error() string { return fmt.Sprintf("Error fetching %q", e.URL) }
+
+// Unwrap returns the cause.
+func (e *FatalError) Unwrap() error { return e.Err }
+
+// FetchError is the error of DefaultFetcher for a resource that it cannot
+// fetch, unless FailOnErrors makes it a *FatalError. The resource is
+// skipped and the document is rendered without it.
+type FetchError struct {
+	// URL is the URL that could not be fetched.
+	URL string
+	// Err is the cause, such as an *HTTPError or a network error.
+	Err error
+}
+
+func (e *FetchError) Error() string { return e.Err.Error() }
+
+// Unwrap returns the cause.
+func (e *FetchError) Unwrap() error { return e.Err }
+
+// HTTPError is the cause of a fetch error of DefaultFetcher for an HTTP
+// response whose status is not 2xx.
+type HTTPError struct {
+	// Status is the HTTP status code of the response.
+	Status int
+	// URL is the requested URL.
+	URL string
+}
+
+func (e *HTTPError) Error() string {
+	return fmt.Sprintf("HTTP Error %d: %s", e.Status, http.StatusText(e.Status))
+}
+
+// DefaultFetcher fetches file:, http:, https: and data: URLs. Other schemes,
+// FTP included, are rejected with an error.
+//
+// The zero value is ready to use and safe for untrusted documents: it has
+// no timeout, refuses redirects and refuses connections to private
+// networks. NewDefaultFetcher returns the recommended settings: a timeout of
+// 10 seconds and redirects followed. Set the fields before the first call
+// to Fetch: later changes are ignored. A DefaultFetcher can be used by
+// several goroutines at the same time.
+type DefaultFetcher struct {
+	// Timeout bounds connecting, waiting for the response headers and each
+	// wait for more of the body, like a socket timeout: a body that keeps
+	// arriving may take longer in total. Zero or less means no limit.
+	Timeout time.Duration
+	// TLSConfig configures HTTPS connections; nil uses the defaults.
+	TLSConfig *tls.Config
+	// Header holds request headers added to the defaults (User-Agent,
+	// Accept and Accept-Encoding).
+	Header http.Header
+	// AllowedProtocols lists the schemes that may be fetched, compared
+	// case-insensitively. Nil allows all of them; an empty slice, none.
+	AllowedProtocols []string
+	// AllowRedirects makes HTTP redirects be followed. Otherwise a redirect
+	// is an error.
+	AllowRedirects bool
+	// FailOnErrors makes every error a *FatalError.
+	FailOnErrors bool
+	// AllowPrivateNetworks allows HTTP connections to loopback, private,
+	// link-local (such as the 169.254.169.254 metadata service), shared
+	// (100.64.0.0/10), multicast and unspecified addresses. By default they
+	// are refused, so that a document cannot make the renderer reach the
+	// machine or network it runs on. The check is made on the address being
+	// dialled, after name resolution, so that it also holds for redirects
+	// and for names that resolve differently from one lookup to the next.
+	// Set it to render documents served from such addresses, such as
+	// http://localhost.
+	AllowPrivateNetworks bool
+
+	once  sync.Once
+	inner *urls.DefaultFetcher
+}
+
+// NewDefaultFetcher returns a fetcher with a 10 second timeout that follows
+// redirects and refuses connections to private networks.
+func NewDefaultFetcher() *DefaultFetcher {
+	return &DefaultFetcher{Timeout: 10 * time.Second, AllowRedirects: true}
+}
+
+// internal returns the fetcher that does the work, made from the fields of
+// f the first time it is needed.
+func (f *DefaultFetcher) internal() *urls.DefaultFetcher {
+	f.once.Do(func() {
+		f.inner = &urls.DefaultFetcher{
+			Timeout:              f.Timeout,
+			TLSConfig:            f.TLSConfig,
+			Header:               f.Header.Clone(),
+			AllowedProtocols:     f.AllowedProtocols,
+			AllowRedirects:       f.AllowRedirects,
+			BlockPrivateNetworks: !f.AllowPrivateNetworks,
+		}
+	})
+	return f.inner
+}
+
+// Fetch implements Fetcher. Its errors are a *FetchError, or a *FatalError
+// when FailOnErrors is set.
+func (f *DefaultFetcher) Fetch(ctx context.Context, url string, headers http.Header) (*Response, error) {
+	resp, err := f.internal().Fetch(ctx, url, headers)
+	if err != nil {
+		var cause error = err
+		var fetchErr *urls.FetchError
+		if errors.As(err, &fetchErr) {
+			cause = publicCause(fetchErr.Err)
+		}
+		if f.FailOnErrors {
+			return nil, &FatalError{URL: url, Err: cause}
+		}
+		return nil, &FetchError{URL: url, Err: cause}
+	}
+	return &Response{
+		URL:      resp.URL,
+		Status:   resp.Status,
+		Header:   resp.Header,
+		MIMEType: resp.MIMEType,
+		Encoding: resp.Encoding,
+		Body:     resp.Body,
+	}, nil
+}
+
+// publicCause replaces the internal HTTP error type by HTTPError.
+func publicCause(err error) error {
+	var httpErr *urls.HTTPError
+	if errors.As(err, &httpErr) && err == error(httpErr) {
+		return &HTTPError{Status: httpErr.Status, URL: httpErr.URL}
+	}
+	return err
+}
+
+// closeIdleFetcher closes the HTTP connections that f keeps open for later
+// requests, when f is a *DefaultFetcher, so that a rendering leaves no
+// connection, nor the goroutines serving it, behind.
+func closeIdleFetcher(f Fetcher) {
+	if d, ok := f.(*DefaultFetcher); ok && d != nil {
+		urls.CloseIdle(d.internal())
+	}
+}
+
+// fetcherAdapter serves a Fetcher to the internal packages. It is a
+// comparable value, so that adapters of the same fetcher are equal.
+type fetcherAdapter struct{ f Fetcher }
+
+// internalFetcher returns the fetcher that the internal packages use for f.
+func internalFetcher(f Fetcher) urls.Fetcher {
+	if f == nil {
+		return nil
+	}
+	return fetcherAdapter{f}
+}
+
+func (a fetcherAdapter) Fetch(ctx context.Context, url string, headers http.Header) (*urls.Response, error) {
+	resp, err := a.f.Fetch(ctx, url, headers)
+	if err != nil {
+		var fatal *FatalError
+		if errors.As(err, &fatal) {
+			// The internal packages stop the rendering on their own fatal
+			// error type, which keeps err in its chain for errors.As.
+			return nil, &urls.FatalError{URL: fatal.URL, Err: err}
+		}
+		return nil, err
+	}
+	if resp == nil {
+		return nil, fmt.Errorf("fetch %s: the fetcher returned no response", url)
+	}
+	out := &urls.Response{
+		URL:      resp.URL,
+		Status:   resp.Status,
+		Header:   resp.Header,
+		MIMEType: resp.MIMEType,
+		Encoding: resp.Encoding,
+		Body:     resp.Body,
+	}
+	return out, nil
+}
