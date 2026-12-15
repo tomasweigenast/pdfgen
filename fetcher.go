@@ -100,8 +100,10 @@ func (e *HTTPError) Error() string {
 // no timeout, refuses redirects and refuses connections to private
 // networks. NewDefaultFetcher returns the recommended settings: a timeout of
 // 10 seconds and redirects followed. Set the fields before the first call
-// to Fetch: later changes are ignored. A DefaultFetcher can be used by
-// several goroutines at the same time.
+// to Fetch: later changes are ignored. A DefaultFetcher must not be copied
+// after its first use; share a pointer instead. A DefaultFetcher can be used
+// by several goroutines at the same time, and a nil *DefaultFetcher behaves
+// like the zero value.
 type DefaultFetcher struct {
 	// Timeout bounds connecting, waiting for the response headers and each
 	// wait for more of the body, like a socket timeout: a body that keeps
@@ -135,6 +137,9 @@ type DefaultFetcher struct {
 	inner *urls.DefaultFetcher
 }
 
+// zeroDefaultFetcher does the fetches of a nil *DefaultFetcher.
+var zeroDefaultFetcher DefaultFetcher
+
 // NewDefaultFetcher returns a fetcher with a 10 second timeout that follows
 // redirects and refuses connections to private networks.
 func NewDefaultFetcher() *DefaultFetcher {
@@ -144,6 +149,9 @@ func NewDefaultFetcher() *DefaultFetcher {
 // internal returns the fetcher that does the work, made from the fields of
 // f the first time it is needed.
 func (f *DefaultFetcher) internal() *urls.DefaultFetcher {
+	if f == nil {
+		f = &zeroDefaultFetcher
+	}
 	f.once.Do(func() {
 		f.inner = &urls.DefaultFetcher{
 			Timeout:              f.Timeout,
@@ -167,7 +175,7 @@ func (f *DefaultFetcher) Fetch(ctx context.Context, url string, headers http.Hea
 		if errors.As(err, &fetchErr) {
 			cause = publicCause(fetchErr.Err)
 		}
-		if f.FailOnErrors {
+		if f != nil && f.FailOnErrors {
 			return nil, &FatalError{URL: url, Err: cause}
 		}
 		return nil, &FetchError{URL: url, Err: cause}

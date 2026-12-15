@@ -65,3 +65,40 @@ func TestCustomFetcherFatalErrorIsWrapped(t *testing.T) {
 		t.Fatalf("error %v, want one wrapping the *FatalError of the fetcher", err)
 	}
 }
+
+// A nil *DefaultFetcher fetches like the zero value instead of panicking.
+func TestNilDefaultFetcher(t *testing.T) {
+	var f *pdfgen.DefaultFetcher
+	resp, err := f.Fetch(context.Background(), "data:text/plain,hi", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	srv := httptest.NewServer(http.NotFoundHandler())
+	defer srv.Close()
+	var fetchErr *pdfgen.FetchError
+	if _, err := f.Fetch(context.Background(), srv.URL, nil); !errors.As(err, &fetchErr) {
+		t.Fatalf("error %v (%T), want a *FetchError", err, err)
+	}
+}
+
+// The fields of a DefaultFetcher are read at its first fetch; later changes
+// are ignored.
+func TestDefaultFetcherFieldsReadOnce(t *testing.T) {
+	none := &pdfgen.DefaultFetcher{AllowedProtocols: []string{}}
+	if _, err := none.Fetch(context.Background(), "data:text/plain,a", nil); err == nil {
+		t.Fatal("an empty AllowedProtocols allowed data:")
+	}
+	f := &pdfgen.DefaultFetcher{}
+	resp, err := f.Fetch(context.Background(), "data:text/plain,a", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	f.AllowedProtocols = []string{}
+	resp, err = f.Fetch(context.Background(), "data:text/plain,b", nil)
+	if err != nil {
+		t.Fatalf("change after the first fetch was applied: %v", err)
+	}
+	resp.Body.Close()
+}
