@@ -98,7 +98,7 @@ func (s *Stream) ShowRun(run *linebreak.Run, text string, shift *float64) {
 			case color.SVG:
 				e, ok = s.svgEmoji(run.Face, font, g, s.lineAdvance)
 			case color.PNG:
-				e, ok = pngEmoji(run.Face, font, g, size, logical, s.lineAdvance)
+				e, ok = s.pngEmoji(run.Face, font, g, size, logical, s.lineAdvance)
 			default:
 				// The glyph is placed by its advance less its adjustment,
 				// which is in thousandths of an em but taken as ems. The
@@ -209,15 +209,16 @@ func (s *Stream) TakeEmojis() []Emoji {
 // The image is as wide as the glyph advances, keeps its proportions, and
 // hangs from the top of the em box, which the ascent of the face sets from
 // the baseline.
-func pngEmoji(face *textfonts.Face, font *fonts.Font, g linebreak.Glyph, size, logical, advance float64) (Emoji, bool) {
-	data, w, h, ok := face.GlyphPNG(uint16(g.ID))
+func (s *Stream) pngEmoji(face *textfonts.Face, font *fonts.Font, g linebreak.Glyph, size, logical, advance float64) (Emoji, bool) {
+	id := font.Hash + strconv.Itoa(int(g.ID))
+	data, w, h, ok := s.glyphPNG(id, func() ([]byte, int, int, bool) { return face.GlyphPNG(uint16(g.ID)) })
 	if !ok || h == 0 {
 		return Emoji{}, false
 	}
 	d := logical / 1000
 	ascent := textfonts.FromUnits(face.Metrics(size).Ascent)
 	return Emoji{
-		ID:  font.Hash + strconv.Itoa(int(g.ID)),
+		ID:  id,
 		PNG: data, Width: w, Height: h,
 		A: float64(w) / float64(h) * d,
 		D: d,
