@@ -70,6 +70,9 @@ func TestFontSizeKeywordsAndRelativeSizes(t *testing.T) {
 		{"100px", "smaller", 100, 32},
 		{"50%", "150%", 8, 12},
 		{"calc(50% + 2px)", "calc(1em + 10%)", 10, 11},
+		// A negative result of a math function clamps to zero.
+		{"calc(50% - 7.5px)", "calc(50% - 7.5px)", 0.5, 0},
+		{"calc(2px - 20px)", "calc(100% - 3px)", 0, 0},
 	}
 	for _, tt := range tests {
 		s := family(t, "", "font-size:"+tt.parent, "font-size:"+tt.child)

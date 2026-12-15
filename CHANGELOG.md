@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.10.1](https://github.com/tomasweigenast/pdfgen/compare/v0.10.0...v0.10.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* address failures found by fuzzing ([684058d](https://github.com/tomasweigenast/pdfgen/commit/684058d4605308e360098237baf616a39ad5e085))
+* bound font table allocation by the data the file holds ([98bd96b](https://github.com/tomasweigenast/pdfgen/commit/98bd96b87cc45a9e101ae15c20a9d483dfab58fc))
+* clamp negative font sizes from math functions to zero ([c50db5a](https://github.com/tomasweigenast/pdfgen/commit/c50db5ad592882e9d3703c16f60878f036f13437))
+* keep at-rule preludes from merging with the keyword on serialization ([fcf7eb2](https://github.com/tomasweigenast/pdfgen/commit/fcf7eb26c5b55beee44e00e07c286e5c110fde76))
+* read RGB JPEG frames as the decoder does when checking decode cost ([d9a64f2](https://github.com/tomasweigenast/pdfgen/commit/d9a64f22da4c4c59fc6af46eb453b947645f6bd8))
+
 ## [0.10.0](https://github.com/tomasweigenast/pdfgen/compare/v0.9.0...v0.10.0) (2026-12-15)
 
 
