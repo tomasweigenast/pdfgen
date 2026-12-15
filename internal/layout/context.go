@@ -44,6 +44,9 @@ type Context struct {
 	// layout, see maxFragmentWork.
 	fragmentWork       int
 	warnedFragmentWork bool
+	// watchIntrinsicWidths, when set by tests, is told the number of
+	// content widths remembered each time one is added.
+	watchIntrinsicWidths func(int)
 	// textSplits are the first lines split by splitFirstLine and
 	// textWidths the line widths of the texts measured by textLineWidths.
 	// splitAgain makes both work every split and measure out again, which
