@@ -117,11 +117,10 @@ type DefaultFetcher struct {
 	// document cannot make the renderer reach the machine or network it
 	// runs on. The check is made on the address being dialled, after name
 	// resolution, so that it also holds for redirects and for names that
-	// resolve differently from one lookup to the next. When a proxy is
-	// configured in the environment, the proxy is what is dialled and
-	// checked, not the final host, and a proxy on a private address makes
-	// every HTTP fetch fail. It does not restrict file: URLs; use
-	// AllowedProtocols for that.
+	// resolve differently from one lookup to the next. The proxy of the
+	// environment (HTTP_PROXY, HTTPS_PROXY) is not used while it is set.
+	// It does not restrict file: URLs; use AllowedProtocols for that.
+	// NewDefaultFetcher sets it.
 	BlockPrivateNetworks bool
 
 	// maxDuration bounds the whole of an HTTP fetch, from the request to
