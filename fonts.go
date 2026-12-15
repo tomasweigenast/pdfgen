@@ -27,27 +27,34 @@ type FontConfiguration struct {
 }
 
 // FontOption adjusts a FontConfiguration.
-type FontOption func([]fonts.Option) []fonts.Option
+type FontOption func(*fontConfig)
+
+// fontConfig collects the options of a font configuration.
+type fontConfig struct {
+	options []fonts.Option
+}
 
 // WithoutSystemFonts leaves the installed fonts out, so that documents can
 // only use the fonts they declare with @font-face.
 func WithoutSystemFonts() FontOption {
-	return func(o []fonts.Option) []fonts.Option { return append(o, fonts.WithoutSystemFonts()) }
+	return func(c *fontConfig) { c.options = append(c.options, fonts.WithoutSystemFonts()) }
 }
 
 // WithFontCacheDir sets the directory where the index of system fonts is
 // kept between runs. The default is the pdfgen directory inside the user
 // cache directory.
 func WithFontCacheDir(dir string) FontOption {
-	return func(o []fonts.Option) []fonts.Option { return append(o, fonts.WithCacheDir(dir)) }
+	return func(c *fontConfig) { c.options = append(c.options, fonts.WithCacheDir(dir)) }
 }
 
 // NewFontConfiguration returns a configuration with the installed fonts.
 // They are indexed the first time a document needs one.
 func NewFontConfiguration(o ...FontOption) *FontConfiguration {
-	var opts []fonts.Option
+	c := &fontConfig{}
 	for _, option := range o {
-		opts = option(opts)
+		if option != nil {
+			option(c)
+		}
 	}
-	return &FontConfiguration{config: fonts.NewFontConfiguration(opts...)}
+	return &FontConfiguration{config: fonts.NewFontConfiguration(c.options...)}
 }

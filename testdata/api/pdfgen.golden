@@ -102,7 +102,7 @@ type Finisher func(doc *Document, pdf *pdfwriter.PDF) error
 type FontConfiguration struct
   comparable
 
-type FontOption func([]internal/text/fonts.Option) []internal/text/fonts.Option
+type FontOption func(*fontConfig)
 
 type Form struct
   field Controls []FormControl
