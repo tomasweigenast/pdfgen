@@ -88,7 +88,9 @@ func NewDiskCache(dir string, o ...CacheOption) (*Cache, error) {
 // Close removes the files that the cache wrote, and its folders if they are
 // left empty. Errors while removing them are ignored. Close does nothing for a
 // memory cache, and can be called more than once. Renderings using the cache
-// must not run during or after Close.
+// must not run during or after Close, and the documents rendered with a disk
+// cache read the bytes of their images from its files when they are
+// written: close the cache once they have been written.
 func (c *Cache) Close() error {
 	if c == nil || c.disk == nil {
 		return nil

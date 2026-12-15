@@ -11,7 +11,8 @@ import (
 )
 
 // HTML is a parsed HTML document, ready to be rendered. Rendering does not
-// modify it, so it can be rendered more than once, with different options.
+// modify it, so it can be rendered more than once, with different options,
+// including by several goroutines at the same time.
 type HTML struct {
 	doc       *html.Document
 	fetcher   Fetcher

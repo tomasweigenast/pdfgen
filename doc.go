@@ -58,9 +58,18 @@
 //
 // # Concurrency
 //
-// Different documents can be rendered at the same time, and a [Document] can
-// be written by several goroutines at once. A [Cache] can be shared by
-// concurrent renderings. A [FontConfiguration] can be shared too, but the
-// renderings and writings using it take turns. A [CounterStyle] must not be
-// used by two renderings at the same time.
+// Different documents can be rendered at the same time, an [HTML] can be
+// rendered by several goroutines at once, and a [Document] can be written by
+// several goroutines at once. A [Cache] can be shared by concurrent
+// renderings; close it only once they have ended and their documents have
+// been written. A [FontConfiguration] can be shared too, but the renderings
+// and writings using it take turns. A [CounterStyle] must not be used by two
+// renderings at the same time. A [Finisher] runs once per writing, and
+// concurrently for concurrent writings.
+//
+// # Compatibility
+//
+// Write [Options] literals with field names: fields are added in new
+// versions, and a new field defaults to its zero value, which keeps the
+// behavior of the versions without it.
 package pdfgen

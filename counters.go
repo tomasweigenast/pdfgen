@@ -11,7 +11,9 @@ import (
 // such as decimal, are defined again at the start of each rendering. A
 // zero Options gives each rendering its own.
 //
-// A CounterStyle must not be used by several renderings at the same time.
+// A CounterStyle is not synchronized: it must not be used by several
+// renderings at the same time. Give each concurrent rendering its own, or
+// none.
 type CounterStyle struct {
 	styles counters.Registry
 }
