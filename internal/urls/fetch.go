@@ -12,7 +12,6 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
-	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -365,6 +364,10 @@ type idleBody struct {
 	mu      sync.Mutex
 	reading bool
 	expired bool
+	// deadline is when the read in progress times out. A callback of the
+	// timer that was armed for an earlier read and runs late finds it in
+	// the future and does nothing.
+	deadline time.Time
 }
 
 func newIdleBody(src io.ReadCloser, timeout time.Duration, cancel context.CancelFunc) *idleBody {
@@ -376,12 +379,13 @@ func newIdleBody(src io.ReadCloser, timeout time.Duration, cancel context.Cancel
 	return b
 }
 
-// expire cancels the request if a read is still waiting; a timer that
-// fires just after the read returned does nothing.
+// expire cancels the request if a read is still waiting past its deadline;
+// a timer that fires just after the read returned, or whose callback runs
+// late into the next read, does nothing.
 func (b *idleBody) expire() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.reading {
+	if b.reading && !time.Now().Before(b.deadline) {
 		b.expired = true
 		b.cancel()
 	}
@@ -390,6 +394,11 @@ func (b *idleBody) expire() {
 func (b *idleBody) setReading(reading bool) {
 	b.mu.Lock()
 	b.reading = reading
+	if reading {
+		// Set before the timer is armed, so that it never fires before
+		// the deadline.
+		b.deadline = time.Now().Add(b.timeout)
+	}
 	b.mu.Unlock()
 }
 
@@ -489,13 +498,21 @@ func fetchFile(url string) (*Response, error) {
 		// user's credentials, which a document must not be able to trigger.
 		return nil, fmt.Errorf("file URL names a network share: %s", url)
 	}
-	file, err := os.Open(path)
+	// The type is checked on the open descriptor: openFile never blocks, so
+	// a FIFO without a writer cannot hang the rendering.
+	file, err := openFile(path)
 	if err != nil {
 		return nil, err
 	}
 	info, err := file.Stat()
-	if err == nil && info.IsDir() {
+	switch {
+	case err != nil:
+	case info.IsDir():
 		err = fmt.Errorf("%s is a directory", path)
+	case !info.Mode().IsRegular():
+		// Devices, pipes and sockets may never end or block: a document
+		// has no reason to read them.
+		err = fmt.Errorf("%s is not a regular file", path)
 	}
 	if err != nil {
 		file.Close()
@@ -510,14 +527,9 @@ func fetchFile(url string) (*Response, error) {
 	header.Set("Content-Type", mimeType)
 	header.Set("Content-Length", fmt.Sprint(info.Size()))
 	header.Set("Last-Modified", info.ModTime().UTC().Format(http.TimeFormat))
-	var body io.ReadCloser = file
-	if !info.Mode().IsRegular() {
-		// A device or a pipe (file:///dev/zero) has no end: bound it like a
-		// response body. Regular files keep the *os.File, which consumers
-		// use to read unchanged files again.
-		body = &decodedBody{src: file, open: func(r io.Reader) (io.Reader, error) { return r, nil }}
-	}
-	return &Response{URL: url, Status: http.StatusOK, Header: header, MIMEType: mimeType, Body: body}, nil
+	// The body is the *os.File itself, which consumers use to read
+	// unchanged files again.
+	return &Response{URL: url, Status: http.StatusOK, Header: header, MIMEType: mimeType, Body: file}, nil
 }
 
 // isUNCPath reports whether a Windows path names a network share or a
