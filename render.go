@@ -55,9 +55,12 @@ func (h *HTML) Render(opts Options) (*Document, error) {
 	// A configuration shared by the renderings of many documents would keep
 	// the fonts and measures of each of them.
 	fontConfig.config.Trim()
+	// The resources of the rendering, and those its document fetches when
+	// it is written, count against the limits of one document.
+	fetcher := urls.WithFetchBudget(h.fetcher, opts.Logger)
 	env := &cascade.Environment{
 		MediaType:    h.mediaType,
-		Fetcher:      h.fetcher,
+		Fetcher:      fetcher,
 		FontConfig:   fontConfig.config,
 		CounterStyle: opts.CounterStyle.registry(),
 
@@ -97,7 +100,7 @@ func (h *HTML) Render(opts Options) (*Document, error) {
 	}
 
 	logging.Progressf("Step 4 - Creating formatting structure")
-	getImage := images.NewGetter(context.Background(), h.fetcher, opts.Cache.imageCache(), images.Options{
+	getImage := images.NewGetter(context.Background(), fetcher, opts.Cache.imageCache(), images.Options{
 		OptimizeImages: opts.OptimizeImages,
 		JPEGQuality:    opts.jpegQuality(),
 		DPI:            opts.DPI,
@@ -108,7 +111,7 @@ func (h *HTML) Render(opts Options) (*Document, error) {
 	builder := &boxes.Builder{
 		StyleFor:     styleFor,
 		GetImage:     getImage,
-		InlineSVG:    svg.NewInlineLoader(context.Background(), h.fetcher, getImage, fontConfig.config, shaper, opts.Logger),
+		InlineSVG:    svg.NewInlineLoader(context.Background(), fetcher, getImage, fontConfig.config, shaper, opts.Logger),
 		Targets:      collector,
 		CounterStyle: env.CounterStyle,
 		Shaper:       shaper,
@@ -129,11 +132,11 @@ func (h *HTML) Render(opts Options) (*Document, error) {
 	// The pages draw the text of their SVG images with the @font-face fonts
 	// of the configuration, which it keeps while any of them can be drawn.
 	for _, page := range pdfDoc.Pages {
-		page.Fetcher = h.fetcher
+		page.Fetcher = fetcher
 		runtime.AddCleanup(page, func(release func()) { release() }, fontConfig.config.Hold())
 	}
 	doc := newDocument(pdfDoc)
-	doc.fetcher = h.fetcher
+	doc.fetcher = fetcher
 	doc.logger = opts.Logger
 	return doc, nil
 }

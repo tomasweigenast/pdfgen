@@ -24,11 +24,26 @@ var errLocalFromRemote = errors.New("a document that is not a local file cannot 
 // application too. A DefaultFetcher whose AllowedProtocols name file
 // explicitly lifts it.
 func ForSource(f Fetcher, base string) Fetcher {
+	if b, ok := f.(*budgetFetcher); ok {
+		return &budgetFetcher{inner: ForSource(b.inner, base), budget: b.budget}
+	}
 	f = Unwrap(f)
 	if f == nil || strings.EqualFold(Scheme(base), "file") || allowsLocalFromAnySource(f) {
 		return f
 	}
 	return &sourceFetcher{inner: f}
+}
+
+// Unrestrict returns f without the restriction of ForSource, keeping the
+// fetch budget of the rendering, if any.
+func Unrestrict(f Fetcher) Fetcher {
+	switch f := f.(type) {
+	case *budgetFetcher:
+		return &budgetFetcher{inner: Unrestrict(f.inner), budget: f.budget}
+	case *sourceFetcher:
+		return f.inner
+	}
+	return f
 }
 
 // allowsLocalFromAnySource reports whether the caller of f asked for local
@@ -38,12 +53,19 @@ func allowsLocalFromAnySource(f Fetcher) bool {
 	return ok && d.AllowedProtocols != nil && d.protocolAllowed("file")
 }
 
-// Unwrap returns the fetcher that ForSource wrapped, or f itself.
+// Unwrap returns the fetcher that ForSource and WithFetchBudget wrapped, or
+// f itself.
 func Unwrap(f Fetcher) Fetcher {
-	if s, ok := f.(*sourceFetcher); ok {
-		return s.inner
+	for {
+		switch w := f.(type) {
+		case *sourceFetcher:
+			f = w.inner
+		case *budgetFetcher:
+			f = w.inner
+		default:
+			return f
+		}
 	}
-	return f
 }
 
 // sourceFetcher is the fetcher of a source that may not load local files.
@@ -73,6 +95,8 @@ func CacheIdentity(f Fetcher) any {
 		return nil
 	case *sourceFetcher:
 		return restricted{CacheIdentity(f.inner)}
+	case *budgetFetcher:
+		return CacheIdentity(f.inner)
 	case *DefaultFetcher:
 		if f.TLSConfig != nil || f.proxy != nil {
 			// Client certificates and proxies cannot be compared:

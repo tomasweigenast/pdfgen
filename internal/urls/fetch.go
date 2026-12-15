@@ -782,7 +782,9 @@ func decodeBase64(data []byte) ([]byte, error) {
 
 // LocalFile is implemented by the body of a file: URL fetched by a
 // DefaultFetcher. It names the file and describes it as it was opened, so
-// that a consumer can read it again later and check it did not change.
+// that a consumer can read it again later and check it did not change. A
+// body that wraps others may implement it and return "" and nil when it is
+// not a local file.
 type LocalFile interface {
 	LocalFile() (path string, info os.FileInfo)
 }

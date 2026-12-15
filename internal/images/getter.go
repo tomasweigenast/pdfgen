@@ -198,9 +198,10 @@ func load(env SVGEnv, store Store, url, forcedMIME string, orientation Orientati
 	var local os.FileInfo
 	if f, ok := resp.Body.(urls.LocalFile); ok {
 		var name string
-		name, local = f.LocalFile()
-		if abs, err := filepath.Abs(name); err == nil {
-			localPath = abs
+		if name, local = f.LocalFile(); name != "" && local != nil {
+			if abs, err := filepath.Abs(name); err == nil {
+				localPath = abs
+			}
 		}
 	} else if f, ok := resp.Body.(*os.File); ok {
 		if abs, err := filepath.Abs(f.Name()); err == nil {
