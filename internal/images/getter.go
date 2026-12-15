@@ -190,8 +190,10 @@ func load(env SVGEnv, store Store, url, forcedMIME string, orientation Orientati
 	// A response read from a local file lets unchanged images be read
 	// again from that file when they are written.
 	var localPath string
+	var local os.FileInfo
 	if f, ok := resp.Body.(urls.LocalFile); ok {
-		name, _ := f.LocalFile()
+		var name string
+		name, local = f.LocalFile()
 		if abs, err := filepath.Abs(name); err == nil {
 			localPath = abs
 		}
@@ -199,6 +201,7 @@ func load(env SVGEnv, store Store, url, forcedMIME string, orientation Orientati
 		if abs, err := filepath.Abs(f.Name()); err == nil {
 			localPath = abs
 		}
+		local, _ = f.Stat()
 	}
 	data, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -220,7 +223,7 @@ func load(env SVGEnv, store Store, url, forcedMIME string, orientation Orientati
 	}
 	raster, err := NewRaster(imageID(url, orientation, opts), data, orientation, opts)
 	if err == nil {
-		if err := raster.moveTo(store, localPath); err != nil {
+		if err := raster.moveTo(store, localPath, local); err != nil {
 			return nil, &storeError{err}
 		}
 		return raster, nil
