@@ -271,36 +271,65 @@ func TestSparseDeclinesOtherOutlineFormats(t *testing.T) {
 	}
 }
 
-func TestSparseRejectsInvalidUnusedComposites(t *testing.T) {
-	cycle := compositeFont([][]uint16{nil, nil, {3}, {2}})
+func TestSparseChecksOnlyTheCompositesItSubsets(t *testing.T) {
+	cycle := compositeFont([][]uint16{nil, nil, {3}, {2}, nil, nil})
 	if _, err := Parse(cycle, 0); !errors.Is(err, errCompositeCycle) {
 		t.Fatalf("regular parser: %v, want cycle error", err)
 	}
-	if OpenSparse(cycle, 0) != nil {
-		t.Error("unused cyclic composite accepted")
+	// Glyphs 2 and 3 use each other.
+	f := OpenSparse(cycle, 0)
+	if f == nil {
+		t.Fatal("font with an unused cycle declined")
 	}
-	if OpenSparse(compositeFont([][]uint16{nil, {65535}}), 0) != nil {
-		t.Error("out-of-range component accepted")
+	if _, err := f.Subset([]uint16{0, 4, 5}, Options{}); err != nil {
+		t.Errorf("subset of glyphs outside the cycle: %v", err)
+	}
+	for _, used := range [][]uint16{{0, 2}, {3}, {0, 4, 3}} {
+		if _, err := f.Subset(used, Options{}); err == nil {
+			t.Errorf("subset of glyphs %v with a cycle succeeded", used)
+		}
+	}
+
+	invalid := map[string][][]uint16{
+		"out of range": {nil, {65535}, nil},
 	}
 	deep := make([][]uint16, 12)
 	for g := 2; g < len(deep); g++ {
 		deep[g] = []uint16{uint16(g - 1)}
 	}
-	if OpenSparse(compositeFont(deep), 0) != nil {
-		t.Error("excessive depth through previously visited components accepted")
-	}
-	for g := 2; g < len(deep); g++ {
-		deep[g] = make([]uint16, 32)
-		for i := range deep[g] {
-			deep[g][i] = uint16(g - 1)
+	invalid["excessive depth"] = deep
+	wide := make([][]uint16, 12)
+	for g := 2; g < len(wide); g++ {
+		wide[g] = make([]uint16, 32)
+		for i := range wide[g] {
+			wide[g][i] = uint16(g - 1)
 		}
 	}
-	expansion := compositeFont(deep)
-	if _, err := Parse(expansion, 0); !errors.Is(err, ErrUnsupported) {
-		t.Fatalf("regular parser: %v, want an unsupported-composite error", err)
+	invalid["excessive expansion"] = wide
+	for name, glyphs := range invalid {
+		t.Run(name, func(t *testing.T) {
+			data := compositeFont(glyphs)
+			f := OpenSparse(data, 0)
+			if f == nil {
+				t.Fatal("declined")
+			}
+			last := uint16(len(glyphs) - 1)
+			if name == "out of range" {
+				last = 1
+			}
+			if _, err := f.Subset([]uint16{0, last}, Options{}); err == nil {
+				t.Error("invalid used composite subset")
+			}
+			if name != "out of range" {
+				// Glyphs below the limits are still fine.
+				if _, err := f.Subset([]uint16{0, 2}, Options{}); err != nil {
+					t.Errorf("valid glyph: %v", err)
+				}
+			}
+		})
 	}
-	if OpenSparse(expansion, 0) != nil {
-		t.Error("excessive component expansion accepted")
+	if _, err := Parse(compositeFont(wide), 0); !errors.Is(err, ErrUnsupported) {
+		t.Fatalf("regular parser: %v, want an unsupported-composite error", err)
 	}
 }
 
@@ -308,7 +337,9 @@ func FuzzSparseSubset(f *testing.F) {
 	nested := compositeFont([][]uint16{nil, {3, 2}, {3}, nil})
 	f.Add(nested, uint8(0), uint16(1))
 	f.Add(sparseTestCollection(nested, nested), uint8(1), uint16(2))
-	f.Add(compositeFont([][]uint16{nil, {2}, {1}}), uint8(0), uint16(1))
+	cycle := compositeFont([][]uint16{nil, {2}, {1}})
+	f.Add(cycle, uint8(0), uint16(1))
+	f.Add(cycle, uint8(0), uint16(0))
 	f.Fuzz(func(t *testing.T, data []byte, index uint8, gid uint16) {
 		defer heapbudget.Watch(t, heapbudget.FuzzLimit)()
 		defer watchExecution(t, timeLimit(fuzzExecLimit))()
@@ -326,6 +357,13 @@ func FuzzSparseSubset(f *testing.F) {
 			return // The caller retries this order with the regular parser.
 		}
 		full, err := Parse(data, int(index))
+		if errors.Is(err, errCompositeCycle) {
+			// A cycle outside the requested outlines can be discarded.
+			if _, err := Parse(got, 0); err != nil {
+				t.Fatalf("subset did not discard the unused cycle: %v", err)
+			}
+			return
+		}
 		if err != nil {
 			t.Fatalf("selective subset succeeded but regular parse failed: %v", err)
 		}

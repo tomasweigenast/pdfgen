@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"math"
+	"reflect"
 	"sync"
 	"testing"
 
@@ -137,4 +138,59 @@ func TestGlyfOutlinesConcurrent(t *testing.T) {
 		}()
 	}
 	wg.Wait()
+}
+
+// A glyph whose variation data is malformed keeps its default outline, and
+// the other glyphs of the font still vary.
+func TestGvarMalformedGlyphOnlyLosesItsVariations(t *testing.T) {
+	data := mustRead(t, "var-slnt.ttf")
+	vars := []font.Variation{{Tag: opentype.MustNewTag("slnt"), Value: -10}}
+	outline := func(data []byte, vars []font.Variation, gid int) []font.Segment {
+		face, err := NewFace(data, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if vars != nil {
+			face = face.Instance(vars)
+		}
+		o, _ := face.GoText.GlyphDataOutline(font.GID(gid))
+		return o.Segments
+	}
+
+	start, length := sfntTableRange(t, data, "gvar")
+	gvar := data[start : start+length]
+	count := int(binary.BigEndian.Uint16(gvar[12:]))
+	long := binary.BigEndian.Uint16(gvar[14:])&1 != 0
+	array := int(binary.BigEndian.Uint32(gvar[16:]))
+	offset := func(g int) int {
+		if long {
+			return array + int(binary.BigEndian.Uint32(gvar[20+4*g:]))
+		}
+		return array + 2*int(binary.BigEndian.Uint16(gvar[20+2*g:]))
+	}
+	var varied []int
+	for g := 0; g < count; g++ {
+		if offset(g+1)-offset(g) > 8 && !reflect.DeepEqual(outline(data, vars, g), outline(data, nil, g)) {
+			varied = append(varied, g)
+		}
+	}
+	if len(varied) < 2 {
+		t.Fatalf("glyphs with variations: %v", varied)
+	}
+	target, other := varied[0], varied[1]
+
+	broken := bytes.Clone(data)
+	serialized := offset(target) + int(binary.BigEndian.Uint16(gvar[offset(target)+2:]))
+	for i := serialized; i < offset(target+1) && i < serialized+4; i++ {
+		broken[start+i] = 0xFF
+	}
+	if _, err := NewFace(broken, 0); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(outline(broken, vars, target), outline(data, nil, target)) {
+		t.Errorf("glyph %d with malformed variations differs from its default outline", target)
+	}
+	if !reflect.DeepEqual(outline(broken, vars, other), outline(data, vars, other)) {
+		t.Errorf("glyph %d lost its variations", other)
+	}
 }

@@ -63,6 +63,7 @@ repository's NOTICE file reproduces these texts for binary distributions.
 - `0020-reuse-kern-and-aat-contexts.patch` · SHA-256 `d2b693faeee848d36fc1a65ac550af7d2668aec8453b51e460a8a99d9cd69288`
 - `0021-keep-font-alive-while-reading-outlines.patch` · SHA-256 `b9011adbe2e360161b571eeab31ebd0bee72fe9eee87e2f4cc5f2b493ecf9e76`
 - `0022-probe-the-start-of-large-compressed-tables.patch` · SHA-256 `c71a3893a45ea8f9ebe714f1dc587c340621a657045731419b2c4610212d4d27`
+- `0023-decode-gvar-tuples-on-demand.patch` · SHA-256 `c3da6c6f69073b918bbcaecf6a45d38de449ef49fc172752e893872f5a77c3bd`
 
 ## Files
 
@@ -164,8 +165,8 @@ repository's NOTICE file reproduces these texts for binary distributions.
 | `574b4b71bc25fde8dc4174fe08d87910d273225dd58c07b1ebeb7a7420577e2f` | `font/post.go` |
 | `69faa161531470417833931e4192c7847cafa3ad072557fa6cd58df550894821` | `font/renderer.go` |
 | `2c757169c25ec15eaa86d467a0a54c7d6aa7ff65dac355a516478d4ad01e644a` | `font/svg.go` |
-| `b50bd95e537e77bbba3f736d1f4dfa05bec8a5ed4b465b2586091de5f1641876` | `font/variations.go` |
-| `7ffd757e59c2f484fc052ab79938e2afc52a963e0a75382331e2cc43ca6f9f01` | `fontscan/copy_digest.go` |
+| `88ba03259090adce64ba30b19d74a9055fe8ace19b59d1b6063e3471ff3fd558` | `font/variations.go` |
+| `75cf5cd75a35182a9a322e10ca3e0de853eb555b3be053f5e09e419f9ceb4bdc` | `fontscan/copy_digest.go` |
 | `0ad28f4691571cd1f7f1f346fa5307ac6498301fe9c0efc2b2db8f7814dfa7ef` | `fontscan/fontconfig.go` |
 | `f5a11a606d07a57e179af50bdbbdf3f65a92a764ed95632b862dba8f49c796d2` | `fontscan/fontmap.go` |
 | `99102ad9d12abc2d53bf4944a4736d4c5867701b0ffe465988e479b760511fa8` | `fontscan/fontmap_cache_android.go` |

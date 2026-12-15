@@ -44,7 +44,8 @@
     "0019-share-outline-tables-with-snapshot.patch",
     "0020-reuse-kern-and-aat-contexts.patch",
     "0021-keep-font-alive-while-reading-outlines.patch",
-    "0022-probe-the-start-of-large-compressed-tables.patch"
+    "0022-probe-the-start-of-large-compressed-tables.patch",
+    "0023-decode-gvar-tuples-on-demand.patch"
   ],
   "local": [
     "generate.go",

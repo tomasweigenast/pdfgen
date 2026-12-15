@@ -63,9 +63,6 @@ func OpenSparse(data []byte, index int) *SparseFont {
 		return nil
 	}
 	f := &SparseFont{version: version, glyf: glyf, offsets: offsets}
-	if !f.validComposites() {
-		return nil
-	}
 
 	// Keep every table the parser reads or the subsetter emits. The other
 	// directory entries have been checked by readTables.
@@ -193,10 +190,12 @@ func visitComponents(data []byte, visit func(uint16) bool) bool {
 	return false
 }
 
-// validComposites checks the entire graph, since a cycle or excessive
-// expansion in an unused glyph can force whole-font embedding. Memoized
-// expansion counts include repeated references, just as in checkComposites.
-func (f *SparseFont) validComposites() bool {
+// validComposites checks the composites reachable from glyphs, so reading no
+// more of the glyf table than the subset needs. A cycle, an out-of-range
+// component or excessive expansion among them is reported, while one in an
+// unused glyph does not matter. Memoized expansion counts include repeated
+// references, just as in checkComposites.
+func (f *SparseFont) validComposites(glyphs []uint16) bool {
 	const visiting = -1
 	counts := make([]int32, len(f.offsets)-1)
 	heights := make([]uint8, len(counts))
@@ -225,8 +224,8 @@ func (f *SparseFont) validComposites() bool {
 		return size
 	}
 	var total int32
-	for g := range counts {
-		n := expand(uint16(g), 0)
+	for _, g := range glyphs {
+		n := expand(g, 0)
 		if n < 0 {
 			return false
 		}
@@ -243,6 +242,9 @@ func (f *SparseFont) validComposites() bool {
 // Subset materializes the requested outlines and their transitive
 // dependencies, then uses the same subsetter and writer as a regular font.
 func (f *SparseFont) Subset(glyphs []uint16, opts Options) ([]byte, error) {
+	if !f.validComposites(glyphs) {
+		return nil, errors.New("invalid composite glyphs")
+	}
 	sf, err := f.withOutlines(glyphs)
 	if err != nil {
 		return nil, err

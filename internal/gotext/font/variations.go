@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"sync/atomic"
 
 	"github.com/tomasweigenast/pdfgen/internal/gotext/font/opentype/tables"
 )
@@ -47,9 +48,40 @@ func (mv mvar) getVar(tag Tag, coords []VarCoord) float32 {
 // ---------------------------------- gvar ----------------------------------
 
 type gvar struct {
-	sharedTuples         [][]VarCoord       // with size tupleCount x axisCount
-	variations           [][]tupleVariation // with length glyphCount
-	sharedTupleActiveIdx []int              // with length tupleCount
+	sharedTuples [][]VarCoord // with size tupleCount x axisCount
+	// variations holds the tuple variations of each glyph, decoded on the
+	// first use: reading the point count of a glyph decodes its glyf entry,
+	// which would otherwise read the whole glyf table when the font is
+	// loaded. The cache is shared by every copy of the face, which may
+	// be used concurrently, hence the atomic access.
+	variations           []atomic.Pointer[[]tupleVariation] // with length glyphCount
+	raw                  []tables.GlyphVariationData        // with length glyphCount
+	glyf                 glyfTable
+	sharedTupleActiveIdx []int // with length tupleCount
+}
+
+// glyphVariations returns the tuple variations of glyph, nil when there are
+// none or when its data is malformed.
+func (gvar *gvar) glyphVariations(glyph gID) []tupleVariation {
+	if int(glyph) >= len(gvar.variations) { // should not happend
+		return nil
+	}
+	if cached := gvar.variations[glyph].Load(); cached != nil {
+		return *cached
+	}
+	vs := gvar.raw[glyph]
+	tvs := make([]tupleVariation, len(vs.TupleVariationHeaders))
+	for j, header := range vs.TupleVariationHeaders {
+		tvs[j].TupleVariationHeader = header
+	}
+	pointsNumberCountAll := gvar.glyf.pointCount(tables.GlyphID(glyph)) + phantomCount
+	err := parseGlyphVariationSerializedData(vs.SerializedData,
+		vs.HasSharedPointNumbers(), pointsNumberCountAll, false, tvs)
+	if err != nil {
+		tvs = nil
+	}
+	gvar.variations[glyph].Store(&tvs)
+	return tvs
 }
 
 // checkTupleAxisCount returns an error if the tuple is present and its
@@ -82,27 +114,14 @@ func newGvar(table tables.Gvar, glyf glyfTable, axisCount int) (gvar, error) {
 
 	out := gvar{
 		sharedTuples:         make([][]VarCoord, len(table.SharedTuples.SharedTuples)),
-		variations:           make([][]tupleVariation, len(table.GlyphVariationDatas)),
+		variations:           make([]atomic.Pointer[[]tupleVariation], len(table.GlyphVariationDatas)),
+		raw:                  table.GlyphVariationDatas,
+		glyf:                 glyf,
 		sharedTupleActiveIdx: make([]int, len(table.SharedTuples.SharedTuples)),
 	}
 	for i, ts := range table.SharedTuples.SharedTuples {
 		out.sharedTuples[i] = ts.Values
 	}
-	for i, vs := range table.GlyphVariationDatas {
-		tvs := make([]tupleVariation, len(vs.TupleVariationHeaders))
-		for j, header := range vs.TupleVariationHeaders {
-			tvs[j].TupleVariationHeader = header
-		}
-
-		pointsNumberCountAll := glyf.pointCount(tables.GlyphID(i)) + phantomCount
-		err := parseGlyphVariationSerializedData(vs.SerializedData,
-			vs.HasSharedPointNumbers(), pointsNumberCountAll, false, tvs)
-		if err != nil {
-			return gvar{}, err
-		}
-		out.variations[i] = tvs
-	}
-
 	// For shared tuples that only have one axis active, share the index of
 	// that axis as a cache. This will speed up caclulateScalar() a lot
 	// for fonts with lots of axes and many "monovar" tuples.
@@ -363,15 +382,11 @@ func unpackDeltas(data []byte, pointNumbersCount int) ([]int16, error) {
 }
 
 // update `points` in place
-func (gvar gvar) applyDeltasToPoints(glyph gID, coords []VarCoord, points []contourPoint) {
+func (gvar *gvar) applyDeltasToPoints(glyph gID, coords []VarCoord, points []contourPoint) {
 	// adapted from harfbuzz/src/hb-ot-var-gvar-table.hh
 	const phantomOnly = false
 
-	if int(glyph) >= len(gvar.variations) { // should not happend
-		return
-	}
-
-	varData := gvar.variations[glyph]
+	varData := gvar.glyphVariations(glyph)
 
 	// keep a copy of the original points for the inferred deltas.
 	// Only tuples that reference a subset of the points need it.

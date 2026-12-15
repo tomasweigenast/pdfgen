@@ -281,3 +281,63 @@ func must(data []byte, err error) []byte {
 	}
 	return data
 }
+
+// reducedCmap gives each character as many format 12 subtables as it has
+// glyphs, and splits long ones: reading them back gives the pairs it was
+// given.
+func TestReducedCmapRoundTrip(t *testing.T) {
+	const numGlyphs = 300
+	first := map[rune]uint16{}
+	more := map[rune][]uint16{}
+	for r := rune(0x41); r < 0x41+3*maxReducedGroups+10; r++ {
+		first[2*r] = uint16(r % 7) // every other character: one group each
+	}
+	first[0x10FFFF] = 299
+	more[0x10FFFF] = []uint16{1, 2}
+	more[2*0x41] = []uint16{250}
+	// Contiguous characters and glyphs share a group.
+	for i := rune(0); i < 5; i++ {
+		first[0x3000+i] = uint16(100 + i)
+	}
+
+	want := map[[2]uint32]bool{}
+	for r, g := range first {
+		want[[2]uint32{uint32(r), uint32(g)}] = true
+		for _, g := range more[r] {
+			want[[2]uint32{uint32(r), uint32(g)}] = true
+		}
+	}
+
+	base, err := Parse(must(os.ReadFile(testutil.ResourcePath(t, "caps/testcaps.ttf"))), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	maxp := binary.BigEndian.AppendUint32(nil, 0x00010000)
+	maxp = binary.BigEndian.AppendUint16(maxp, numGlyphs)
+	maxp = append(maxp, make([]byte, 26)...)
+	tables := map[string][]byte{}
+	for tag, table := range base.sfnt.Tables {
+		tables[tag] = table
+	}
+	tables["maxp"] = maxp
+	carrier, err := cmapCarrier(&tdfont.SFNT{Tables: tables}, reducedCmap(first, more))
+	if err != nil {
+		t.Fatal(err)
+	}
+	subtables := reflect.ValueOf(carrier.Cmap).Elem().FieldByName("Subtables")
+	if subtables.Len() < 4 { // 3 full groups lists plus the layers of 0x10FFFF
+		t.Fatalf("%d subtables", subtables.Len())
+	}
+	got := map[[2]uint32]bool{}
+	for i := 0; i < subtables.Len(); i++ {
+		ok := readSubtable(reflect.Indirect(subtables.Index(i).Elem()), func(r rune, g uint16) {
+			got[[2]uint32{uint32(r), uint32(g)}] = true
+		})
+		if !ok {
+			t.Fatalf("subtable %d not read", i)
+		}
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("read back %d pairs, want %d", len(got), len(want))
+	}
+}

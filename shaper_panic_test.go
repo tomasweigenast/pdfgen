@@ -83,21 +83,17 @@ func TestRenderSurvivesAShaperPanicOnOneRun(t *testing.T) {
 	// The file is valid: Ghostscript rasterizes it without complaint.
 	testutil.RasterizePDF(t, out.Bytes(), 1)
 
-	// The failing run is reported. Today each character of it also warns
-	// about its missing glyph, so the number of warnings grows with the run;
-	// only the least that must hold is asserted.
-	//
-	// Handoff to M15.22: once the warnings of one run are given as one, this
-	// must become exactly one warning for the shaper and none per character
-	// (len(warnings) == 1).
+	// The failing run is reported once: one warning for the shaper and none
+	// for the glyphs of the run. Warnings that have other causes, such as an
+	// unwritable font cache, are not counted.
 	warnings := logs.Warnings()
-	if len(warnings) < 1 {
-		t.Fatal("no warning for the failed run")
-	}
 	shaperWarnings := 0
 	for _, w := range warnings {
-		if strings.Contains(w, "shaper bug on XQXQX") {
+		switch {
+		case strings.Contains(w, "shaper bug on XQXQX"):
 			shaperWarnings++
+		case strings.Contains(w, ".notdef"):
+			t.Errorf("a glyph of the failed run warns on its own: %s", w)
 		}
 	}
 	if shaperWarnings != 1 {
