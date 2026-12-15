@@ -68,6 +68,8 @@ type Cache struct
   comparable
   method (*Cache) Close() error
 
+type CacheOption func(*cacheConfig)
+
 type CounterStyle struct
 
 type DefaultFetcher struct
@@ -193,13 +195,13 @@ type Metadata struct
   field XMPFragments [][]byte
   field XMPMetadata [][]byte
 
-func NewCache() *Cache
+func NewCache(o ...CacheOption) *Cache
 
 func NewCounterStyle() *CounterStyle
 
 func NewDefaultFetcher() *DefaultFetcher
 
-func NewDiskCache(dir string) (*Cache, error)
+func NewDiskCache(dir string, o ...CacheOption) (*Cache, error)
 
 func NewFontConfiguration(o ...FontOption) *FontConfiguration
 
