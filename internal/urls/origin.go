@@ -3,7 +3,11 @@ package urls
 import (
 	"context"
 	"errors"
+	"fmt"
+	"maps"
 	"net/http"
+	"reflect"
+	"slices"
 	"strings"
 )
 
@@ -55,4 +59,56 @@ func (s *sourceFetcher) Fetch(ctx context.Context, url string, headers http.Head
 		return nil, &FetchError{URL: url, Err: errLocalFromRemote}
 	}
 	return s.inner.Fetch(ctx, url, headers)
+}
+
+// CacheIdentity returns a comparable value that is the same for two
+// fetchers only when a resource that one of them loaded may be served to a
+// rendering with the other: same policy, same headers, same restrictions.
+// A cache shared by renderings keys what it keeps by it, so that a fetcher
+// does not get what another one, more permissive or with other
+// credentials, loaded.
+func CacheIdentity(f Fetcher) any {
+	switch f := f.(type) {
+	case nil:
+		return nil
+	case *sourceFetcher:
+		return restricted{CacheIdentity(f.inner)}
+	case *DefaultFetcher:
+		if f.TLSConfig != nil || f.proxy != nil {
+			// Client certificates and proxies cannot be compared:
+			// only the fetcher itself is the same.
+			return f
+		}
+		return defaultPolicy(f)
+	}
+	if reflect.TypeOf(f).Comparable() {
+		return f
+	}
+	// A fetcher that cannot be compared shares nothing.
+	return new(byte)
+}
+
+// restricted is the cache identity of a fetcher that may not load local
+// files.
+type restricted struct{ inner any }
+
+// defaultPolicy describes what a DefaultFetcher may fetch and how.
+func defaultPolicy(f *DefaultFetcher) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "default\x00%t\x00%t\x00%q\x00", f.BlockPrivateNetworks, f.AllowRedirects, f.fileRoot)
+	if f.AllowedProtocols == nil {
+		b.WriteString("*")
+	} else {
+		protocols := make([]string, len(f.AllowedProtocols))
+		for i, p := range f.AllowedProtocols {
+			protocols[i] = strings.ToLower(p)
+		}
+		slices.Sort(protocols)
+		fmt.Fprintf(&b, "%q", protocols)
+	}
+	keys := slices.Sorted(maps.Keys(f.Header))
+	for _, k := range keys {
+		fmt.Fprintf(&b, "\x00%q=%q", http.CanonicalHeaderKey(k), f.Header[k])
+	}
+	return b.String()
 }

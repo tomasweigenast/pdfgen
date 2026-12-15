@@ -198,3 +198,48 @@ func TestOnlyLocalDocumentsLoadLocalFiles(t *testing.T) {
 		})
 	}
 }
+
+// A cache shared by renderings with different fetchers does not serve an
+// image that one fetcher loaded to a rendering whose fetcher would not
+// have: the fetcher's policy and headers still apply.
+func TestSharedCacheKeepsFetcherPoliciesApart(t *testing.T) {
+	png := pngBytes(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Tenant") != "a" {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		w.Header().Set("Content-Type", "image/png")
+		w.Write(png)
+	}))
+	defer srv.Close()
+	page := `<img src="` + srv.URL + `/internal.png">`
+	hasImage := func(f pdfgen.Fetcher, cache *pdfgen.Cache) bool {
+		t.Helper()
+		var out strings.Builder
+		if err := fromString(t, page, pdfgen.WithFetcher(f)).WritePDF(&out, pdfgen.Options{Cache: cache, UncompressedPDF: true}); err != nil {
+			t.Fatal(err)
+		}
+		return strings.Contains(out.String(), "/Subtype /Image")
+	}
+	tenantA := loopbackFetcher()
+	tenantA.Header = http.Header{"X-Tenant": {"a"}}
+	tenantB := loopbackFetcher()
+	tenantB.Header = http.Header{"X-Tenant": {"b"}}
+
+	cache := pdfgen.NewCache()
+	if !hasImage(tenantA, cache) {
+		t.Fatal("tenant A did not get its image")
+	}
+	if hasImage(tenantB, cache) {
+		t.Error("tenant B got the image loaded with the headers of tenant A")
+	}
+	if hasImage(pdfgen.NewDefaultFetcher(), cache) {
+		t.Error("a fetcher blocking private networks got an image from a private address")
+	}
+	same := loopbackFetcher()
+	same.Header = http.Header{"X-Tenant": {"a"}}
+	if !hasImage(same, cache) {
+		t.Error("an equivalent fetcher did not get the image")
+	}
+}
