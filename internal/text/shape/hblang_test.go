@@ -56,14 +56,40 @@ func TestHBLanguageBounded(t *testing.T) {
 		seen[set.pick(fmt.Sprintf("en-x-hbot-%08x", i), limit, limit)] = true
 		seen[set.pick(fmt.Sprintf("en-%c%c-%c%c", 'A'+i%26, 'A'+i/26%26, 'A'+i/676%26, 'a'+i/17576%26), limit, limit)] = true
 	}
-	// The two tiers, the two-letter languages, and "und".
-	if len(seen) > 2*limit+676+1 {
+	// The two tiers, the language systems, the two-letter languages, and
+	// "und".
+	if len(seen) > 2*limit+hbMaxSystemLanguages+676+1 {
 		t.Fatalf("%d distinct languages passed to HarfBuzz", len(seen))
 	}
 	for _, lang := range []string{"tr", "sr-Cyrl", "ru", "zh-Hant-TW"} {
 		if got := set.pick(lang, limit, limit); got == "und" || got == "" {
 			t.Errorf("language %q was refused after a flood: %q", lang, got)
 		}
+	}
+	// Both tiers are full: the subtags that select a language system stay.
+	for lang, want := range map[string]string{
+		"zh-Hant-TW":         "zh-hant-tw",
+		"zh-HK":              "zh-hk",
+		"zh-Hans-SG-x-hbot1": "zh-hans",
+		"el-polyton-GR":      "el-polyton",
+		"zh-Latn-CN":         "zh",
+	} {
+		if got := set.pick(lang, limit, limit); got != want {
+			t.Errorf("language %q after a flood = %q, want %q", lang, got, want)
+		}
+	}
+}
+
+func TestHBSystemLanguagesBounded(t *testing.T) {
+	var set hbLanguageSet
+	seen := map[string]bool{}
+	subs := []string{"hant", "hans", "hk", "mo", "tw", "md", "polyton", "fonipa"}
+	for i := range 200000 {
+		lang := fmt.Sprintf("%c%c-%s-%s-%s", 'a'+i%26, 'a'+i/26%26, subs[i/676%8], subs[i/5408%8], subs[i/43264%8])
+		seen[set.pick(lang, 0, 0)] = true
+	}
+	if len(seen) > hbMaxSystemLanguages+676 {
+		t.Fatalf("%d distinct languages passed to HarfBuzz", len(seen))
 	}
 }
 

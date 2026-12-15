@@ -222,13 +222,17 @@ jobs:
       - run: go test ./...
         if: runner.os == 'Windows'
 
-  # The race detector needs cgo and is only exercised on Linux; the
-  # Linux/macOS/Windows matrix above runs the regular tests.
+  # The race detector needs cgo and runs on Linux only; the
+  # Linux/macOS/Windows matrix above runs the regular tests. This job is
+  # required by "CI result".
   race:
     # Release PRs only touch version metadata; "CI result" still reports.
     if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'release-please--')) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # The whole suite under the detector takes about 11 minutes on an 8-core
+    # arm64 workstation (internal/layout alone about 96 s at a ~2 GB RSS
+    # peak); the 4-core runner and a cold build cache take a few times that.
+    timeout-minutes: 45
     permissions:
       contents: read
     steps:

@@ -18,9 +18,11 @@ import (
 // language system share a string.
 //
 // Once the languages with script and region reach their limit, a tag is
-// reduced to the subtags OpenType uses, and a bare two-letter language is
-// always passed, so a flood of regions or private-use tags does not take
-// the ordinary languages away.
+// reduced to the subtags OpenType uses. Once those reach theirs, a
+// two-letter language keeps only the subtags that select a language system
+// (so zh-Hant-TW stays traditional Chinese), and past a last limit a bare
+// two-letter language is always passed, so a flood of regions or
+// private-use tags does not take the ordinary languages away.
 
 const (
 	// hbMaxLanguages bounds the distinct languages with script and region,
@@ -28,6 +30,9 @@ const (
 	// life of the process. Past them a language is shaped as "und".
 	hbMaxLanguages        = 4096
 	hbMaxReducedLanguages = 4096
+	// hbMaxSystemLanguages bounds the two-letter languages kept with the
+	// subtags that select a language system once both tiers are full.
+	hbMaxSystemLanguages = 1024
 )
 
 // hbSignificantSubtags are the subtags, after the primary language, that
@@ -48,8 +53,8 @@ var hbWholeTags = map[string]bool{
 
 // hbLanguageSet is the set of languages passed to HarfBuzz.
 type hbLanguageSet struct {
-	mu            sync.Mutex
-	full, reduced map[string]struct{}
+	mu                    sync.Mutex
+	full, reduced, system map[string]struct{}
 }
 
 var hbLanguages hbLanguageSet
@@ -78,12 +83,28 @@ func (s *hbLanguageSet) pick(lang string, fullLimit, reducedLimit int) string {
 	if s.admit(&s.reduced, reduced, reducedLimit) {
 		return reduced
 	}
-	// Two-letter languages are at most 26*26 and never refused.
-	if primary, _, _ := strings.Cut(reduced, "-"); len(primary) == 2 {
-		s.admit(&s.reduced, primary, math.MaxInt)
-		return primary
+	primary, rest, _ := strings.Cut(reduced, "-")
+	if len(primary) != 2 {
+		return "und"
 	}
-	return "und"
+	if system := hbSystemLanguage(primary, rest); system != primary && s.admit(&s.system, system, hbMaxSystemLanguages) {
+		return system
+	}
+	// Two-letter languages are at most 26*26 and never refused.
+	s.admit(&s.reduced, primary, math.MaxInt)
+	return primary
+}
+
+// hbSystemLanguage returns primary followed by the subtags of rest that
+// select a language system, in their order.
+func hbSystemLanguage(primary, rest string) string {
+	out := primary
+	for sub := range strings.SplitSeq(rest, "-") {
+		if hbSignificantSubtags[sub] {
+			out += "-" + sub
+		}
+	}
+	return out
 }
 
 func (s *hbLanguageSet) admit(set *map[string]struct{}, lang string, limit int) bool {
