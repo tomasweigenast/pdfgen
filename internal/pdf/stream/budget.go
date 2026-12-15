@@ -54,7 +54,7 @@ func (s *Stream) ChargeNodes(n int) bool {
 		b.nodes = MaxDrawnNodes + 1
 		if !b.warned {
 			b.warned = true
-			logging.Warnf(s.opts.Logger, "The document draws more than %d nodes of vector images, color glyphs, shadows and dotted or dashed borders: the following ones are left out or drawn solid", MaxDrawnNodes)
+			logging.Warnf(s.opts.Logger, "The document draws more than %d nodes of vector images, color glyphs, shadows, filters, masks and dotted or dashed borders: the following ones are left out or drawn solid", MaxDrawnNodes)
 		}
 		return false
 	}
