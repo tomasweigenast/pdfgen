@@ -73,7 +73,7 @@ func (h *HTML) renderContext(ctx context.Context, opts Options) (*Document, erro
 	fontConfig.config.Trim()
 	// The resources of the rendering, and those its document fetches when
 	// it is written, count against the limits of one document.
-	budgeted := urls.WithFetchBudget(urls.ForSource(internalFetcher(h.fetcher), h.base), opts.Logger)
+	budgeted := urls.WithFetchBudget(fetcherForSource(h.fetcher, h.sourceBase), opts.Logger)
 	fetcher := withContext(budgeted, ctx)
 	env := &cascade.Environment{
 		MediaType:    h.mediaType,

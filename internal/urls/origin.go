@@ -75,12 +75,27 @@ type sourceFetcher struct {
 
 func (s *sourceFetcher) Fetch(ctx context.Context, url string, headers http.Header) (*Response, error) {
 	if strings.EqualFold(Scheme(url), "file") {
-		if d, ok := s.inner.(*DefaultFetcher); ok && d.FailOnErrors {
-			return nil, &FatalError{URL: url, Err: errLocalFromRemote}
+		if fatal := fatalFor(s.inner, url, errLocalFromRemote); fatal != nil {
+			return nil, fatal
 		}
 		return nil, &FetchError{URL: url, Err: errLocalFromRemote}
 	}
 	return s.inner.Fetch(ctx, url, headers)
+}
+
+// fatalFor returns the fatal error that f makes of err, the failure to
+// fetch url, or nil when f does not make its errors fatal: a DefaultFetcher
+// with FailOnErrors, or a fetcher that does it with a Fatal method.
+func fatalFor(f Fetcher, url string, err error) error {
+	switch f := f.(type) {
+	case *DefaultFetcher:
+		if f.FailOnErrors {
+			return &FatalError{URL: url, Err: err}
+		}
+	case interface{ Fatal(url string, err error) error }:
+		return f.Fatal(url, err)
+	}
+	return nil
 }
 
 // CacheIdentity returns a comparable value that is the same for two
@@ -105,11 +120,27 @@ func CacheIdentity(f Fetcher) any {
 		}
 		return defaultPolicy(f)
 	}
-	if reflect.TypeOf(f).Comparable() {
-		return f
+	if i, ok := f.(interface{ CacheIdentity() any }); ok {
+		return i.CacheIdentity()
 	}
-	// A fetcher that cannot be compared shares nothing.
-	return new(byte)
+	return Hashable(f)
+}
+
+// Hashable returns v when it can be a map key, which its type being
+// comparable does not guarantee: a struct holding an interface may hold a
+// value that cannot be hashed. Otherwise it returns a value that is only
+// equal to itself, so that what is keyed by it is shared with nothing.
+func Hashable(v any) (key any) {
+	defer func() {
+		if recover() != nil {
+			key = new(byte)
+		}
+	}()
+	if !reflect.TypeOf(v).Comparable() {
+		return new(byte)
+	}
+	_ = map[any]struct{}{v: {}}
+	return v
 }
 
 // restricted is the cache identity of a fetcher that may not load local

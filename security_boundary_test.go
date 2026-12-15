@@ -156,7 +156,7 @@ func TestOnlyLocalDocumentsLoadLocalFiles(t *testing.T) {
 		io.WriteString(w, page)
 	}))
 	defer srv.Close()
-	optIn := loopbackFetcher()
+	optIn := localFetcher()
 	optIn.AllowedProtocols = []string{"http", "FILE"}
 
 	for _, tt := range []struct {
@@ -165,16 +165,16 @@ func TestOnlyLocalDocumentsLoadLocalFiles(t *testing.T) {
 		open    func(o ...pdfgen.SourceOption) (*pdfgen.HTML, error)
 		loads   bool
 	}{
-		{"URL", loopbackFetcher(), func(o ...pdfgen.SourceOption) (*pdfgen.HTML, error) { return pdfgen.HTMLFromURL(srv.URL, o...) }, false},
+		{"URL", localFetcher(), func(o ...pdfgen.SourceOption) (*pdfgen.HTML, error) { return pdfgen.HTMLFromURL(srv.URL, o...) }, false},
 		{"URL with a custom fetcher", fileReader{}, func(o ...pdfgen.SourceOption) (*pdfgen.HTML, error) {
 			return pdfgen.HTMLFromString(page, append(o, pdfgen.WithBaseURL(srv.URL))...)
 		}, false},
-		{"string", loopbackFetcher(), func(o ...pdfgen.SourceOption) (*pdfgen.HTML, error) { return pdfgen.HTMLFromString(page, o...) }, false},
+		{"string", localFetcher(), func(o ...pdfgen.SourceOption) (*pdfgen.HTML, error) { return pdfgen.HTMLFromString(page, o...) }, false},
 		{"string with the default fetcher", nil, func(o ...pdfgen.SourceOption) (*pdfgen.HTML, error) { return pdfgen.HTMLFromString(page) }, false},
-		{"reader", loopbackFetcher(), func(o ...pdfgen.SourceOption) (*pdfgen.HTML, error) {
+		{"reader", localFetcher(), func(o ...pdfgen.SourceOption) (*pdfgen.HTML, error) {
 			return pdfgen.HTMLFromReader(strings.NewReader(page), o...)
 		}, false},
-		{"string with a file base", loopbackFetcher(), func(o ...pdfgen.SourceOption) (*pdfgen.HTML, error) {
+		{"string with a file base", localFetcher(), func(o ...pdfgen.SourceOption) (*pdfgen.HTML, error) {
 			return pdfgen.HTMLFromString(page, append(o, pdfgen.WithBaseURL(t.TempDir()+"/"))...)
 		}, true},
 		{"URL with file allowed", optIn, func(o ...pdfgen.SourceOption) (*pdfgen.HTML, error) { return pdfgen.HTMLFromURL(srv.URL, o...) }, true},
@@ -222,9 +222,9 @@ func TestSharedCacheKeepsFetcherPoliciesApart(t *testing.T) {
 		}
 		return strings.Contains(out.String(), "/Subtype /Image")
 	}
-	tenantA := loopbackFetcher()
+	tenantA := localFetcher()
 	tenantA.Header = http.Header{"X-Tenant": {"a"}}
-	tenantB := loopbackFetcher()
+	tenantB := localFetcher()
 	tenantB.Header = http.Header{"X-Tenant": {"b"}}
 
 	cache := pdfgen.NewCache()
@@ -237,7 +237,7 @@ func TestSharedCacheKeepsFetcherPoliciesApart(t *testing.T) {
 	if hasImage(pdfgen.NewDefaultFetcher(), cache) {
 		t.Error("a fetcher blocking private networks got an image from a private address")
 	}
-	same := loopbackFetcher()
+	same := localFetcher()
 	same.Header = http.Header{"X-Tenant": {"a"}}
 	if !hasImage(same, cache) {
 		t.Error("an equivalent fetcher did not get the image")

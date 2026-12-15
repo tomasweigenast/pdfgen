@@ -8,6 +8,8 @@ import (
 	"io"
 	"net/http"
 	"reflect"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -276,6 +278,40 @@ func internalFetcher(f Fetcher) urls.Fetcher {
 	return fetcherAdapter{f}
 }
 
+// Fatal returns the error that stops the rendering when the fetcher makes
+// its errors fatal (a DefaultFetcher with FailOnErrors), and nil otherwise.
+func (a fetcherAdapter) Fatal(url string, err error) error {
+	if d, ok := a.f.(*DefaultFetcher); ok && d != nil && d.FailOnErrors {
+		return &urls.FatalError{URL: url, Err: &FatalError{URL: url, Err: err}}
+	}
+	return nil
+}
+
+// CacheIdentity tells the caches of the internal packages when the resources
+// that a fetcher loaded may be served to a rendering with another (see
+// urls.CacheIdentity): a DefaultFetcher by its policy, any other fetcher
+// only by itself.
+func (a fetcherAdapter) CacheIdentity() any {
+	if d, ok := a.f.(*DefaultFetcher); ok {
+		return urls.CacheIdentity(d.internal())
+	}
+	return urls.Hashable(a.f)
+}
+
+// fetcherForSource returns the fetcher that the internal packages use for the
+// resources of a document whose base URL is base. Only a source with a file:
+// base URL may load file: URLs (see urls.ForSource), unless the
+// AllowedProtocols of a DefaultFetcher name file explicitly.
+func fetcherForSource(f Fetcher, base string) urls.Fetcher {
+	inner := internalFetcher(f)
+	if d, ok := f.(*DefaultFetcher); ok && d != nil && slices.ContainsFunc(d.AllowedProtocols, func(p string) bool {
+		return strings.EqualFold(p, "file")
+	}) {
+		return inner
+	}
+	return urls.ForSource(inner, base)
+}
+
 func (a fetcherAdapter) Fetch(ctx context.Context, url string, headers http.Header) (*urls.Response, error) {
 	resp, err := a.f.Fetch(ctx, url, headers)
 	if err != nil {
@@ -317,6 +353,10 @@ func withContext(f urls.Fetcher, ctx context.Context) urls.Fetcher {
 	}
 	return contextFetcher{f, ctx}
 }
+
+// CacheIdentity is that of the fetcher behind c: the context of a rendering
+// does not change what is loaded.
+func (c contextFetcher) CacheIdentity() any { return urls.CacheIdentity(c.f) }
 
 func (c contextFetcher) Fetch(ctx context.Context, url string, headers http.Header) (*urls.Response, error) {
 	if err := c.ctx.Err(); err != nil {

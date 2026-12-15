@@ -249,10 +249,6 @@ func TestFailOnErrorsStopsTheRender(t *testing.T) {
 	}
 }
 
-// loopbackFetcher returns a default fetcher that may reach the test servers,
-// which listen on the loopback address that NewDefaultFetcher refuses.
-func loopbackFetcher() *pdfgen.DefaultFetcher { return localFetcher() }
-
 func TestHTTPRendering(t *testing.T) {
 	root := testutil.HTTPServer(t)
 	link := `<link rel=stylesheet href="` + root + `/redirect">`

@@ -29,8 +29,9 @@ type Document struct {
 	// fetcher is the fetcher of the HTML source, which opens the files
 	// named by the options when writing.
 	fetcher Fetcher
-	// budgeted is fetcher counting its fetches against the limits of the
-	// rendering, so that those made when writing count against them too.
+	// budgeted is fetcher counting against the fetch limits of the
+	// rendering, which writing shares with it. It is nil when the document
+	// has no rendering to share them with.
 	budgeted urls.Fetcher
 	// logger is the logger of the rendering, which writing uses unless its
 	// options give another.
