@@ -102,3 +102,17 @@ func InheritedLang(el Element, rootLang func() string) string {
 	}
 	return syntax.AsciiLower(rootLang())
 }
+
+// SiblingPositions may be implemented by an Element that knows its
+// position among its siblings, so that structural pseudo-classes such as
+// :nth-last-child() and :last-of-type do not walk the siblings of each
+// element, which takes time quadratic in their number.
+type SiblingPositions interface {
+	// TypePosition returns the position of the element among the sibling
+	// elements with its local name and namespace, from 0, and how many
+	// of them there are, the element included.
+	TypePosition() (index, count int)
+	// SiblingCount returns the number of sibling elements, the element
+	// included: 1 for the root.
+	SiblingCount() int
+}

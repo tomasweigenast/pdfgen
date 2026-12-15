@@ -23,9 +23,15 @@ type Element struct {
 	// time, so they are never written afterwards.
 	lang    string
 	classes []string
+	// typeIndex is the position of the element among the siblings with
+	// its name and namespace, from 0, and typeCount their number.
+	typeIndex, typeCount int
 }
 
-var _ selector.Element = (*Element)(nil)
+var (
+	_ selector.Element          = (*Element)(nil)
+	_ selector.SiblingPositions = (*Element)(nil)
+)
 
 // Document returns the document the element belongs to.
 func (e *Element) Document() *Document { return e.doc }
@@ -168,4 +174,15 @@ func (e *Element) HasLinkType(linkType string) bool {
 		}
 	}
 	return false
+}
+
+// TypePosition implements selector.SiblingPositions.
+func (e *Element) TypePosition() (index, count int) { return e.typeIndex, e.typeCount }
+
+// SiblingCount implements selector.SiblingPositions.
+func (e *Element) SiblingCount() int {
+	if e.parent == nil {
+		return 1
+	}
+	return len(e.parent.children)
 }
