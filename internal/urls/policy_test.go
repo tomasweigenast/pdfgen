@@ -149,22 +149,18 @@ func TestFetchHTTPEndlessBodyIsBounded(t *testing.T) {
 	}
 }
 
-// A file URL that names a device without end, such as /dev/zero, is cut at
-// the body limit instead of filling memory.
-func TestFetchFileDeviceIsBounded(t *testing.T) {
+// A file URL that names a device, such as /dev/zero, which never ends, is
+// refused: a document only reads regular files.
+func TestFetchFileRejectsDevices(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("no /dev/zero")
 	}
-	defer func(n int64) { maxDecodedBody = n }(maxDecodedBody)
-	maxDecodedBody = 4 << 20
-	resp, err := NewDefaultFetcher().Fetch(context.Background(), "file:///dev/zero", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	n, err := io.Copy(io.Discard, resp.Body)
-	if !errors.Is(err, errBodyTooLarge) || n > maxDecodedBody {
-		t.Fatalf("read %d bytes, err = %v; want errBodyTooLarge within the limit", n, err)
+	for _, u := range []string{"file:///dev/zero", "file:///dev/null"} {
+		resp, err := NewDefaultFetcher().Fetch(context.Background(), u, nil)
+		if err == nil {
+			resp.Body.Close()
+			t.Errorf("%s was fetched", u)
+		}
 	}
 }
 
