@@ -285,7 +285,6 @@ func TestBookmarkTreeScalesAndFlipsPositions(t *testing.T) {
 			if len(tree) != 2 {
 				t.Fatalf("tree has %d entries, want 2", len(tree))
 			}
-			//lint:ignore SA1019 the deprecated form must keep giving the same tree.
 			if old := document.BookmarkTree(tt.scale, tt.transform); !reflect.DeepEqual(old, tree) {
 				t.Errorf("BookmarkTree gives %v, Outline %v", old, tree)
 			}
