@@ -1,5 +1,49 @@
 # Changelog
 
+## [0.10.0](https://github.com/tomasweigenast/pdfgen/compare/v0.9.0...v0.10.0) (2026-12-15)
+
+
+### Features
+
+* choose the text shaper and use HarfBuzz by default when available ([2e17b60](https://github.com/tomasweigenast/pdfgen/commit/2e17b606789f8c6d677118929b1a4c86e06ffa7e))
+* **css:** filter functions ([875e7d3](https://github.com/tomasweigenast/pdfgen/commit/875e7d390a3ea4a5df5fe2cc7b00c5f074481d92))
+* **css:** multi-layer masks, mask-composite and mask-border ([9708443](https://github.com/tomasweigenast/pdfgen/commit/9708443c4180b0231b8b7dcb0f99c3c852417dab))
+* **draw:** real blur for text-shadow ([5e53d77](https://github.com/tomasweigenast/pdfgen/commit/5e53d77e298cebe060a1fb1ba034837163c162d0))
+* **fonts:** map font files instead of reading them into memory ([3aecd08](https://github.com/tomasweigenast/pdfgen/commit/3aecd084127d37fcbcf2f79e65fe820ceaea5ce3))
+* **fonts:** subset embedded fonts with hb-subset ([4fb5189](https://github.com/tomasweigenast/pdfgen/commit/4fb5189bf0c5e1ef7b455e4e342245ae9f83631f))
+* grid auto-fit, text-shadow blur, filter functions and mask layers ([69f6a11](https://github.com/tomasweigenast/pdfgen/commit/69f6a11a9109f04afdfb12f5fd74e80790a3c0d4))
+* **layout:** grid auto-fit, named-line occurrences and inline-grid ([307e469](https://github.com/tomasweigenast/pdfgen/commit/307e46949829c1793ded425a23472728ff19ff8a))
+* shape and subset with HarfBuzz through cgo ([f643e42](https://github.com/tomasweigenast/pdfgen/commit/f643e4290cc6385fdf3aff0d9b7dd7e9dd602e0f))
+* **text:** shape text with HarfBuzz ([2d30cff](https://github.com/tomasweigenast/pdfgen/commit/2d30cff43fe79918cf53b756a5fda50a40682924))
+* **text:** vendor HarfBuzz behind a small cgo API ([8501828](https://github.com/tomasweigenast/pdfgen/commit/8501828d3151c2ace259bf3423c3c12de97402de))
+
+
+### Bug Fixes
+
+* clear the hinting limits of unhinted TrueType subsets ([9d73e88](https://github.com/tomasweigenast/pdfgen/commit/9d73e88122f08720e926af89239eca2e079a2508))
+* **fonts:** identify replaced font files by inode ([f040afd](https://github.com/tomasweigenast/pdfgen/commit/f040afd2e5e28e377ef99a8473861721dc3e307d))
+* **fonts:** identify replaced font files on Windows ([cb7d547](https://github.com/tomasweigenast/pdfgen/commit/cb7d54740d8cc7e22640cbe9100c11c136870ab8))
+* **fonts:** subset fonts with tables the subsetter cannot read ([9c9fe15](https://github.com/tomasweigenast/pdfgen/commit/9c9fe157e9467baef48888bb91b255da9114415d))
+* leave masks out in PDF/A-1 and measure inline-grid row repeats ([11c5220](https://github.com/tomasweigenast/pdfgen/commit/11c52206654a738146af903c7f41c5323cefdcb9))
+* reject fonts without long metrics and validate them when indexing ([e6165c0](https://github.com/tomasweigenast/pdfgen/commit/e6165c02337951764ad4a07aa0006db3ce3fe9b4))
+* report shaping failures once and isolate failing runs ([44c7ac0](https://github.com/tomasweigenast/pdfgen/commit/44c7ac013a26b6a14fd1ff2f03356ed2790d7009))
+* shaping crashes, whole-font fallback and feature variations ([5004a88](https://github.com/tomasweigenast/pdfgen/commit/5004a88e67c753e81b74b1f9a7dbc7ee1036a1a2))
+* **text:** apply feature variations of variable fonts ([a9419aa](https://github.com/tomasweigenast/pdfgen/commit/a9419aa12988a93200d1eb6dac5b7d467afe2410))
+* **text:** recover from shaper panics and draw the run as missing glyphs ([bd30ec5](https://github.com/tomasweigenast/pdfgen/commit/bd30ec51a366a3a131413644c3a1937d91915089))
+* **text:** stop the glyph deletion pass from crashing on Khmer ([b852dbe](https://github.com/tomasweigenast/pdfgen/commit/b852dbea0569923482cd605f0ffa4ba931bc452e))
+* validate font files and map them consistently ([d83e200](https://github.com/tomasweigenast/pdfgen/commit/d83e2006e39ae837867667881de1d7ae66a69735))
+
+
+### Performance Improvements
+
+* cut render time and memory outside text layout ([1b934e1](https://github.com/tomasweigenast/pdfgen/commit/1b934e14aaecf9befdce578e48d3208f582cfa30))
+* **fonts:** load system fonts from mapped files ([1758473](https://github.com/tomasweigenast/pdfgen/commit/1758473ccbf421f412e3d22b18a9678c1054458b))
+* **fonts:** map font files and parse heavy tables on demand ([573254d](https://github.com/tomasweigenast/pdfgen/commit/573254de9b72ec50dd8137751115aa3f2ef62e72))
+* **fonts:** parse heavy font tables on demand ([ab26d1d](https://github.com/tomasweigenast/pdfgen/commit/ab26d1d48c6822f55adf1b86b79a59010ad247d7))
+* reduce font memory and harden font loading ([9ef6667](https://github.com/tomasweigenast/pdfgen/commit/9ef6667d8fae4b8e229532cc6b7a6e7c9fe0abac))
+* reduce peak memory of font loading and embedding ([3b1cced](https://github.com/tomasweigenast/pdfgen/commit/3b1cced60b28aa40cc3236146360f89ab418391a))
+* **text:** shape fewer, larger runs and cut layout allocations ([c3aa68f](https://github.com/tomasweigenast/pdfgen/commit/c3aa68fb80e44cbfe482ed0a051e3c9183762ab9))
+
 ## [0.9.0](https://github.com/tomasweigenast/pdfgen/compare/v0.8.0...v0.9.0) (2026-12-13)
 
 
