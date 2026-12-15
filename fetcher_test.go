@@ -249,6 +249,14 @@ func TestFailOnErrorsStopsTheRender(t *testing.T) {
 	}
 }
 
+// loopbackFetcher returns a default fetcher that may reach the test servers,
+// which listen on the loopback address that NewDefaultFetcher refuses.
+func loopbackFetcher() *pdfgen.DefaultFetcher {
+	f := pdfgen.NewDefaultFetcher()
+	f.BlockPrivateNetworks = false
+	return f
+}
+
 func TestHTTPRendering(t *testing.T) {
 	root := testutil.HTTPServer(t)
 	link := `<link rel=stylesheet href="` + root + `/redirect">`
@@ -256,7 +264,9 @@ func TestHTTPRendering(t *testing.T) {
 	t.Run("redirects are followed", func(t *testing.T) {
 		testutil.AssertNoLogs(t)
 		for _, path := range []string{"/gzip", "/redirect"} {
-			h := withTestUA(t, func() (*pdfgen.HTML, error) { return pdfgen.HTMLFromURL(root + path) })
+			h := withTestUA(t, func() (*pdfgen.HTML, error) {
+				return pdfgen.HTMLFromURL(root+path, pdfgen.WithFetcher(loopbackFetcher()))
+			})
 			if _, err := h.Render(pdfgen.Options{}); err != nil {
 				t.Errorf("%s: %v", path, err)
 			}
@@ -265,14 +275,14 @@ func TestHTTPRendering(t *testing.T) {
 
 	t.Run("a stylesheet without a type is reported", func(t *testing.T) {
 		logs := testutil.CaptureLogs(t)
-		writeFakePDF(t, fakeHTML(t, link, pdfgen.WithFetcher(pdfgen.NewDefaultFetcher())), pdfgen.Options{})
+		writeFakePDF(t, fakeHTML(t, link, pdfgen.WithFetcher(loopbackFetcher())), pdfgen.Options{})
 		if lines := logs.Lines(); len(lines) != 1 || !strings.Contains(lines[0], "Unsupported stylesheet") {
 			t.Errorf("logs: %q", lines)
 		}
 	})
 
 	t.Run("without redirects", func(t *testing.T) {
-		fetcher := pdfgen.NewDefaultFetcher()
+		fetcher := loopbackFetcher()
 		fetcher.AllowRedirects = false
 		if _, err := pdfgen.HTMLFromURL(root+"/redirect", pdfgen.WithFetcher(fetcher)); err == nil || !strings.Contains(err.Error(), "301") {
 			t.Errorf("error: %v", err)
@@ -286,7 +296,7 @@ func TestHTTPRendering(t *testing.T) {
 
 	t.Run("failing on errors", func(t *testing.T) {
 		testutil.AssertNoLogs(t)
-		fetcher := pdfgen.NewDefaultFetcher()
+		fetcher := loopbackFetcher()
 		fetcher.FailOnErrors = true
 		h, err := pdfgen.HTMLFromURL(root+"/redirect", pdfgen.WithFetcher(fetcher))
 		if err != nil {
@@ -304,7 +314,7 @@ func TestHTTPRendering(t *testing.T) {
 
 	t.Run("failing on errors without redirects", func(t *testing.T) {
 		testutil.AssertNoLogs(t)
-		fetcher := pdfgen.NewDefaultFetcher()
+		fetcher := loopbackFetcher()
 		fetcher.AllowRedirects = false
 		fetcher.FailOnErrors = true
 		_, err := pdfgen.HTMLFromURL(root+"/redirect", pdfgen.WithFetcher(fetcher))

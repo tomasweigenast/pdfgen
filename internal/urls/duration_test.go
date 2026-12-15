@@ -30,7 +30,7 @@ func TestFetchHTTPTotalDurationIsBounded(t *testing.T) {
 	defer srv.Close()
 	defer close(stop)
 
-	f := NewDefaultFetcher()
+	f := loopbackFetcher()
 	f.Timeout = time.Second
 	f.maxDuration = 300 * time.Millisecond
 	start := time.Now()
@@ -51,7 +51,7 @@ func TestFetchHTTPTotalDurationIsBounded(t *testing.T) {
 // not.
 func TestDefaultFetcherMaxDuration(t *testing.T) {
 	if got := NewDefaultFetcher().maxDuration; got != DefaultMaxDuration {
-		t.Errorf("NewDefaultFetcher().maxDuration = %s, want %s", got, DefaultMaxDuration)
+		t.Errorf("loopbackFetcher().maxDuration = %s, want %s", got, DefaultMaxDuration)
 	}
 	if got := new(DefaultFetcher).maxDuration; got != 0 {
 		t.Errorf("zero value maxDuration = %s, want 0", got)

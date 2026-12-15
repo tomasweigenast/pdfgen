@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -127,6 +128,10 @@ type DefaultFetcher struct {
 	// the end of the body, whose bytes Timeout bounds only one wait at a
 	// time. Zero means no limit.
 	maxDuration time.Duration
+	// proxy chooses the proxy of a request, like http.Transport.Proxy.
+	// Nil uses the proxy of the environment, unless private networks
+	// are blocked: then no proxy is used.
+	proxy func(*http.Request) (*url.URL, error)
 
 	once   sync.Once
 	client *http.Client
@@ -135,7 +140,7 @@ type DefaultFetcher struct {
 // NewDefaultFetcher returns a fetcher with a 10 second timeout that follows
 // redirects, and whose HTTP fetches take at most DefaultMaxDuration.
 func NewDefaultFetcher() *DefaultFetcher {
-	return &DefaultFetcher{Timeout: 10 * time.Second, AllowRedirects: true, maxDuration: DefaultMaxDuration}
+	return &DefaultFetcher{Timeout: 10 * time.Second, AllowRedirects: true, BlockPrivateNetworks: true, maxDuration: DefaultMaxDuration}
 }
 
 // DefaultMaxDuration is the longest an HTTP fetch of NewDefaultFetcher may
@@ -155,17 +160,52 @@ const (
 	maxRepeats   = 4
 )
 
+// envProxy is the proxy of the environment. It is a variable only so that
+// tests can replace it.
+var envProxy = http.ProxyFromEnvironment
+
 func (f *DefaultFetcher) httpClient() *http.Client {
 	f.once.Do(func() {
 		dialer := &net.Dialer{Timeout: f.Timeout}
+		dial := dialer.DialContext
+		proxy := f.proxy
 		if f.BlockPrivateNetworks {
-			dialer.Control = func(_, address string, _ syscall.RawConn) error {
+			// The check is made on the dialled address. Through a proxy,
+			// that is the proxy's: the proxy of the environment is not
+			// used, and a proxy set on the fetcher is trusted, the hosts
+			// it is asked for being checked before the request instead.
+			checked := *dialer
+			checked.Control = func(_, address string, _ syscall.RawConn) error {
 				return blockedAddress(address)
 			}
+			dial = checked.DialContext
+			if proxy != nil {
+				var proxies sync.Map
+				explicit := proxy
+				proxy = func(req *http.Request) (*url.URL, error) {
+					u, err := explicit(req)
+					if u == nil || err != nil {
+						return u, err
+					}
+					if err := checkHost(req.Context(), req.URL); err != nil {
+						return nil, err
+					}
+					proxies.Store(canonicalAddr(u), true)
+					return u, nil
+				}
+				dial = func(ctx context.Context, network, addr string) (net.Conn, error) {
+					if _, ok := proxies.Load(addr); ok {
+						return dialer.DialContext(ctx, network, addr)
+					}
+					return checked.DialContext(ctx, network, addr)
+				}
+			}
+		} else if proxy == nil {
+			proxy = func(req *http.Request) (*url.URL, error) { return envProxy(req) }
 		}
 		transport := &http.Transport{
-			Proxy:                 http.ProxyFromEnvironment,
-			DialContext:           dialer.DialContext,
+			Proxy:                 proxy,
+			DialContext:           dial,
 			TLSClientConfig:       f.TLSConfig,
 			TLSHandshakeTimeout:   f.Timeout,
 			ResponseHeaderTimeout: f.Timeout,
@@ -277,6 +317,42 @@ func blockedAddress(address string) error {
 		return fmt.Errorf("refusing to connect to %s: private network address", address)
 	}
 	return nil
+}
+
+// checkHost returns an error when the host of u is, or resolves to, an
+// address that blockedAddress refuses. It is used for requests sent
+// through a proxy, which resolves the name again: a name that resolves
+// differently from one lookup to the next can still reach a private
+// address through it.
+func checkHost(ctx context.Context, u *url.URL) error {
+	host := u.Hostname()
+	port := u.Port()
+	if port == "" {
+		port = "80"
+	}
+	if ip, err := netip.ParseAddr(host); err == nil {
+		return blockedAddress(netip.AddrPortFrom(ip, 0).String())
+	}
+	ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+	if err != nil {
+		return err
+	}
+	for _, ip := range ips {
+		if err := blockedAddress(net.JoinHostPort(ip.String(), port)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// canonicalAddr returns the host:port that the transport dials for a proxy
+// URL.
+func canonicalAddr(u *url.URL) string {
+	port := u.Port()
+	if port == "" {
+		port = map[string]string{"http": "80", "https": "443", "socks5": "1080", "socks5h": "1080"}[u.Scheme]
+	}
+	return net.JoinHostPort(u.Hostname(), port)
 }
 
 // Fetch implements Fetcher.

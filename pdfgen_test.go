@@ -193,10 +193,14 @@ func TestSourcesGiveTheSameDocument(t *testing.T) {
 	}{
 		{"string", func() (*pdfgen.HTML, error) { return pdfgen.HTMLFromString(page) }},
 		{"file", func() (*pdfgen.HTML, error) { return pdfgen.HTMLFromFile(path) }},
-		{"url", func() (*pdfgen.HTML, error) { return pdfgen.HTMLFromURL(server.URL + "/doc.html") }},
+		{"url", func() (*pdfgen.HTML, error) {
+			return pdfgen.HTMLFromURL(server.URL+"/doc.html", pdfgen.WithFetcher(loopbackFetcher()))
+		}},
 		{"reader", func() (*pdfgen.HTML, error) { return pdfgen.HTMLFromReader(strings.NewReader(page)) }},
 		{"guess path", func() (*pdfgen.HTML, error) { return pdfgen.HTMLGuess(path) }},
-		{"guess url", func() (*pdfgen.HTML, error) { return pdfgen.HTMLGuess(server.URL + "/doc.html") }},
+		{"guess url", func() (*pdfgen.HTML, error) {
+			return pdfgen.HTMLGuess(server.URL+"/doc.html", pdfgen.WithFetcher(loopbackFetcher()))
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -283,10 +287,10 @@ func TestBaseURLResolvesResources(t *testing.T) {
 			return fromString(t, doc, pdfgen.WithBaseURL(dir+"/"))
 		}},
 		{"base URL option with a URL", func(t *testing.T) *pdfgen.HTML {
-			return fromString(t, doc, pdfgen.WithBaseURL(server.URL+"/"))
+			return fromString(t, doc, pdfgen.WithBaseURL(server.URL+"/"), pdfgen.WithFetcher(loopbackFetcher()))
 		}},
 		{"base element", func(t *testing.T) *pdfgen.HTML {
-			return fromString(t, `<base href="`+server.URL+`/">`+doc)
+			return fromString(t, `<base href="`+server.URL+`/">`+doc, pdfgen.WithFetcher(loopbackFetcher()))
 		}},
 		{"file", func(t *testing.T) *pdfgen.HTML {
 			h, err := pdfgen.HTMLFromFile(filepath.Join(dir, "page.html"))
@@ -296,7 +300,7 @@ func TestBaseURLResolvesResources(t *testing.T) {
 			return h
 		}},
 		{"file with another base URL", func(t *testing.T) *pdfgen.HTML {
-			h, err := pdfgen.HTMLFromFile(filepath.Join(dir, "page.html"), pdfgen.WithBaseURL(server.URL+"/"))
+			h, err := pdfgen.HTMLFromFile(filepath.Join(dir, "page.html"), pdfgen.WithBaseURL(server.URL+"/"), pdfgen.WithFetcher(loopbackFetcher()))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -315,7 +319,7 @@ func TestBaseURLResolvesResources(t *testing.T) {
 			return h
 		}},
 		{"url", func(t *testing.T) *pdfgen.HTML {
-			h, err := pdfgen.HTMLFromURL(server.URL + "/page.html")
+			h, err := pdfgen.HTMLFromURL(server.URL+"/page.html", pdfgen.WithFetcher(loopbackFetcher()))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -407,7 +411,7 @@ func TestUserStylesheets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fromURL, err := pdfgen.CSSFromURL(server.URL + "/user.css")
+	fromURL, err := pdfgen.CSSFromURL(server.URL+"/user.css", pdfgen.WithFetcher(loopbackFetcher()))
 	if err != nil {
 		t.Fatal(err)
 	}

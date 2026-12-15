@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/tomasweigenast/pdfgen"
@@ -55,7 +56,7 @@ func TestAllowedProtocolsKeepLocalFilesFromRemoteDocuments(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	restricted := pdfgen.NewDefaultFetcher()
+	restricted := loopbackFetcher()
 	restricted.AllowedProtocols = []string{"http", "https"}
 	f := &servedFetcher{Fetcher: restricted}
 	h, err := pdfgen.HTMLFromURL(srv.URL, pdfgen.WithFetcher(f))
@@ -77,5 +78,36 @@ func TestAllowedProtocolsKeepLocalFilesFromRemoteDocuments(t *testing.T) {
 	}
 	if strings.Contains(out.String(), "SECRET-6b1f") {
 		t.Error("the local file reached the PDF")
+	}
+}
+
+// The default fetcher does not let a document reach the machine or network
+// the renderer runs on: an internal service answering on the loopback
+// address is not fetched, and its response does not reach the PDF.
+func TestDefaultFetcherKeepsPrivateNetworksFromDocuments(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		io.WriteString(w, "INTERNAL-9c2e")
+	}))
+	defer srv.Close()
+	page := `<link rel="attachment" href="` + srv.URL + `/admin"><img src="` + srv.URL + `/a.png"><p>x`
+	for _, h := range []*pdfgen.HTML{
+		fromString(t, page),
+		fromString(t, page, pdfgen.WithFetcher(pdfgen.NewDefaultFetcher())),
+	} {
+		var out strings.Builder
+		if err := h.WritePDF(&out, pdfgen.Options{UncompressedPDF: true}); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(out.String(), "INTERNAL-9c2e") {
+			t.Error("the response of a loopback service reached the PDF")
+		}
+	}
+	if n := hits.Load(); n != 0 {
+		t.Errorf("the loopback service got %d requests", n)
+	}
+	if _, err := pdfgen.HTMLFromURL(srv.URL); err == nil {
+		t.Error("HTMLFromURL fetched a loopback URL with the default fetcher")
 	}
 }

@@ -365,9 +365,9 @@ func TestAttachmentSources(t *testing.T) {
 		fileDates  bool
 	}{
 		{"file", fromFile, "second content", fileURL(path), true},
-		{"URL", pdfgen.AttachmentFromURL(server.URL + "/a.txt"), "served /a.txt", server.URL + "/a.txt", false},
+		{"URL", pdfgen.AttachmentFromURL(server.URL+"/a.txt", pdfgen.WithFetcher(loopbackFetcher())), "served /a.txt", server.URL + "/a.txt", false},
 		{"guessed path", pdfgen.AttachmentGuess(path), "second content", fileURL(path), false},
-		{"guessed URL", pdfgen.AttachmentGuess(server.URL + "/b.txt"), "served /b.txt", server.URL + "/b.txt", false},
+		{"guessed URL", pdfgen.AttachmentGuess(server.URL+"/b.txt", pdfgen.WithFetcher(loopbackFetcher())), "served /b.txt", server.URL + "/b.txt", false},
 		{"reader", pdfgen.AttachmentFromReader(strings.NewReader("read content")), "read content", "", false},
 		{"string", pdfgen.AttachmentFromString("string content"), "string content", "", false},
 		{"bytes", pdfgen.AttachmentFromBytes([]byte("byte content")), "byte content", "", false},

@@ -217,18 +217,19 @@ func TestSourcesFromURLReleaseConnections(t *testing.T) {
 	srv := httptest.NewServer(http.FileServer(http.Dir(testutil.ResourcePath(t, ""))))
 	defer srv.Close()
 	checkReleased(t, func() {
-		h, err := pdfgen.HTMLFromURL(srv.URL + "/doc1.html")
+		local := pdfgen.WithFetcher(loopbackFetcher())
+		h, err := pdfgen.HTMLFromURL(srv.URL+"/doc1.html", local)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := pdfgen.HTMLGuess(srv.URL + "/doc1.html"); err != nil {
+		if _, err := pdfgen.HTMLGuess(srv.URL+"/doc1.html", local); err != nil {
 			t.Fatal(err)
 		}
-		css, err := pdfgen.CSSFromURL(srv.URL + "/user.css")
+		css, err := pdfgen.CSSFromURL(srv.URL+"/user.css", local)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := pdfgen.CSSGuess(srv.URL + "/sheet2.css"); err != nil {
+		if _, err := pdfgen.CSSGuess(srv.URL+"/sheet2.css", local); err != nil {
 			t.Fatal(err)
 		}
 		opts := pdfgen.Options{Stylesheets: []*pdfgen.CSS{css}, FontConfig: pdfgen.NewFontConfiguration()}
