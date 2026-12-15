@@ -3,6 +3,7 @@ package svg
 import (
 	"context"
 	"log/slog"
+	"sync"
 	"sync/atomic"
 
 	"github.com/tomasweigenast/pdfgen/internal/html"
@@ -31,6 +32,14 @@ type Image struct {
 	// through an image it references) draws a copy of src instead.
 	busy atomic.Bool
 	src  *Image
+	// An image without src has no copy to draw. Its drawings are taken one
+	// at a time with mu, and owner is the node counter of the drawing that
+	// holds it, shared by the images that drawing nests, so that the image
+	// drawn again through an image it references does not wait for itself.
+	// Images reached from another one come bound from the image getter, so
+	// no drawing holds mu while it waits for another image's.
+	mu    sync.Mutex
+	owner atomic.Pointer[int]
 	// env is the environment of the copy, kept apart from svg, which a
 	// drawing writes to.
 	env Env
@@ -157,16 +166,21 @@ func (i *Image) draw(s *stream.Stream, w, h float64, visited *int, depth int) {
 			logging.Debugf(s.Logger(), "Error while rendering SVG image: %v", r)
 		}
 	}()
+	if i.src == nil {
+		if i.owner.Load() != visited {
+			i.mu.Lock()
+			defer i.mu.Unlock()
+			i.owner.Store(visited)
+			defer i.owner.Store(nil)
+		}
+		i.svg.draw(s, w, h, i.baseURL, visited, depth)
+		return
+	}
 	if i.busy.CompareAndSwap(false, true) {
 		defer i.busy.Store(false)
 		i.svg.draw(s, w, h, i.baseURL, visited, depth)
 		return
 	}
-	if i.src != nil {
-		c := i.src.WithEnv(i.env).(*Image)
-		c.svg.draw(s, w, h, i.baseURL, visited, depth)
-		return
-	}
-	// An image that was parsed for one rendering has no other copy.
-	i.svg.draw(s, w, h, i.baseURL, visited, depth)
+	c := i.src.WithEnv(i.env).(*Image)
+	c.svg.draw(s, w, h, i.baseURL, visited, depth)
 }
