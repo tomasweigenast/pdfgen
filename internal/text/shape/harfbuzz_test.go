@@ -576,7 +576,7 @@ func TestHarfBuzzShapeBatchIsOneNativeCall(t *testing.T) {
 	defer putHBContext(ctx)
 	out := make([][]Glyph, len(runs))
 	ctx.nativeCalls = 0
-	h.cache.shape(ctx, runs, out)
+	h.cache.shape(ctx, runs, out, nil)
 	if ctx.nativeCalls != 1 {
 		t.Errorf("a batch of %d runs made %d native calls, want 1", len(runs), ctx.nativeCalls)
 	}
