@@ -3,6 +3,7 @@ package svg
 import (
 	"context"
 	"log/slog"
+	"sync/atomic"
 
 	"github.com/tomasweigenast/pdfgen/internal/html"
 	"github.com/tomasweigenast/pdfgen/internal/images"
@@ -24,6 +25,15 @@ func init() {
 type Image struct {
 	svg     *SVG
 	baseURL string
+	// busy is set while a drawing writes to the tree of svg, and src is the
+	// image that the tree was copied from, which is never drawn: a drawing
+	// that finds the image busy (drawn by another goroutine, or by itself
+	// through an image it references) draws a copy of src instead.
+	busy atomic.Bool
+	src  *Image
+	// env is the environment of the copy, kept apart from svg, which a
+	// drawing writes to.
+	env Env
 }
 
 // NewImage parses an SVG document found at url as an image.
@@ -37,13 +47,28 @@ func NewImage(data []byte, url string, env Env) (*Image, error) {
 
 // WithEnv returns the image drawn with the environment of another rendering:
 // its fetcher and image getter for the images it references, its fonts and
-// its logger. The parsed document is shared, and each drawing undoes the
-// changes it makes to it.
+// its logger. Drawing writes to the nodes of the document (text extents,
+// marker vertices, cached boxes, rewritten masks and patterns), so the
+// result owns a copy of the element tree and of everything derived from it:
+// renderings that share a cached image draw their own copies concurrently
+// without a lock. The copy is made from an image that is not being drawn,
+// as the cached ones are not.
 func (i *Image) WithEnv(env images.SVGEnv) images.Image {
 	s := *i.svg
 	s.env = env
 	s.text, s.letters = nil, nil
-	return &Image{svg: &s, baseURL: i.baseURL}
+	s.stream, s.textChunks, s.textStream = nil, nil, nil
+	s.restores, s.rewrites, s.visited = nil, nil, nil
+	root := i.svg.tree.el.clone(nil)
+	s.tree = newNode(root, i.svg.tree.style)
+	s.useCache = map[string]*Node{}
+	s.initDefs()
+	s.tree.cascade(s.tree)
+	src := i.src
+	if src == nil {
+		src = i
+	}
+	return &Image{svg: &s, baseURL: i.baseURL, src: src, env: env}
 }
 
 // NewInlineLoader returns the function that makes the image of an svg
@@ -132,5 +157,16 @@ func (i *Image) draw(s *stream.Stream, w, h float64, visited *int, depth int) {
 			logging.Debugf(s.Logger(), "Error while rendering SVG image: %v", r)
 		}
 	}()
+	if i.busy.CompareAndSwap(false, true) {
+		defer i.busy.Store(false)
+		i.svg.draw(s, w, h, i.baseURL, visited, depth)
+		return
+	}
+	if i.src != nil {
+		c := i.src.WithEnv(i.env).(*Image)
+		c.svg.draw(s, w, h, i.baseURL, visited, depth)
+		return
+	}
+	// An image that was parsed for one rendering has no other copy.
 	i.svg.draw(s, w, h, i.baseURL, visited, depth)
 }

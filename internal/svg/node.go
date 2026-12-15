@@ -91,6 +91,19 @@ func (x *idIndex) contains(e *element, id string) bool {
 	return i < len(orders) && orders[i] <= e.last
 }
 
+// clone returns a copy of the element and its descendants, with the same
+// positions and the same id index, that drawing can change without
+// affecting e. The attributes are shared: they are never written.
+func (e *element) clone(parent *element) *element {
+	c := *e
+	c.parent = parent
+	c.children = make([]*element, len(e.children))
+	for i, child := range e.children {
+		c.children[i] = child.clone(&c)
+	}
+	return &c
+}
+
 // Tag returns the tag in "{namespace}name" form, or name alone without a
 // namespace.
 func (e *element) Tag() string {
