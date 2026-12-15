@@ -20,7 +20,13 @@ import (
 //
 // Each field says when it applies: when the document is rendered (Render),
 // when the PDF file is written (WritePDF and WriteFile of Document), or
-// both. HTML.WritePDF and HTML.WriteFile do both with the same options.
+// both. HTML.WritePDF and HTML.WriteFile do both with the same options. A
+// call ignores the fields that do not apply to it, without checking them:
+// the same Options can be given to the rendering and to the writing.
+//
+// Write Options literals with field names: fields are added in new
+// versions, and a new field always defaults to its zero value, which keeps
+// the behavior of the versions without it.
 type Options struct {
 	// Stylesheets are applied after the stylesheets of the document, as user
 	// styles. Render.
