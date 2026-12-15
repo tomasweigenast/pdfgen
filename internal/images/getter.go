@@ -190,7 +190,12 @@ func load(env SVGEnv, store Store, url, forcedMIME string, orientation Orientati
 	// A response read from a local file lets unchanged images be read
 	// again from that file when they are written.
 	var localPath string
-	if f, ok := resp.Body.(*os.File); ok {
+	if f, ok := resp.Body.(urls.LocalFile); ok {
+		name, _ := f.LocalFile()
+		if abs, err := filepath.Abs(name); err == nil {
+			localPath = abs
+		}
+	} else if f, ok := resp.Body.(*os.File); ok {
 		if abs, err := filepath.Abs(f.Name()); err == nil {
 			localPath = abs
 		}

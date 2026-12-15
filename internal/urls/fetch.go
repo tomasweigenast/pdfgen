@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -514,6 +515,11 @@ func fetchFile(url string) (*Response, error) {
 		// has no reason to read them.
 		err = fmt.Errorf("%s is not a regular file", path)
 	}
+	if err == nil && info.Size() > maxDecodedBody {
+		// Consumers read a body whole: a document must not make the
+		// renderer load a disk image or a sparse file into memory.
+		err = fmt.Errorf("%s is too large: %d bytes", path, info.Size())
+	}
 	if err != nil {
 		file.Close()
 		return nil, err
@@ -527,10 +533,19 @@ func fetchFile(url string) (*Response, error) {
 	header.Set("Content-Type", mimeType)
 	header.Set("Content-Length", fmt.Sprint(info.Size()))
 	header.Set("Last-Modified", info.ModTime().UTC().Format(http.TimeFormat))
-	// The body is the *os.File itself, which consumers use to read
-	// unchanged files again.
-	return &Response{URL: url, Status: http.StatusOK, Header: header, MIMEType: mimeType, Body: file}, nil
+	body := &fileBody{decodedBody: decodedBody{src: file, open: func(r io.Reader) (io.Reader, error) { return r, nil }}, file: file, info: info}
+	return &Response{URL: url, Status: http.StatusOK, Header: header, MIMEType: mimeType, Body: body}, nil
 }
+
+// fileBody is the body of a regular file, bounded like an HTTP body in case
+// the file grows while it is read.
+type fileBody struct {
+	decodedBody
+	file *os.File
+	info os.FileInfo
+}
+
+func (b *fileBody) LocalFile() (string, os.FileInfo) { return b.file.Name(), b.info }
 
 // isUNCPath reports whether a Windows path names a network share or a
 // device namespace (\\server\share, \\?\..., \\.\..., \??\...), with either
@@ -589,4 +604,11 @@ func decodeBase64(data []byte) ([]byte, error) {
 		return nil, fmt.Errorf("malformed base64 data: %w", err)
 	}
 	return out[:n], nil
+}
+
+// LocalFile is implemented by the body of a file: URL fetched by a
+// DefaultFetcher. It names the file and describes it as it was opened, so
+// that a consumer can read it again later and check it did not change.
+type LocalFile interface {
+	LocalFile() (path string, info os.FileInfo)
 }
