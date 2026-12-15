@@ -171,7 +171,7 @@ func FuzzAttachmentNames(f *testing.F) {
 			} else {
 				a = pdfgen.AttachmentFromString("attached")
 			}
-			a.Name, a.Description, a.Relationship = name, desc, rel
+			a.Name, a.Description, a.Relationship = name, desc, pdfgen.AttachmentRelationship(rel)
 			return a
 		}
 		opts := pdfgen.Options{UncompressedPDF: true, PDFIdentifier: []byte("id")}

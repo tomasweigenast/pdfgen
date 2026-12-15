@@ -30,20 +30,16 @@ type Options struct {
 	// AttachmentRelationships are given, in order, to the attachments whose
 	// Relationship is empty; the attachments left get "Unspecified".
 	// Writing.
-	AttachmentRelationships []string
+	AttachmentRelationships []AttachmentRelationship
 	// PDFIdentifier is the first element of the file identifier. Empty
 	// derives it from the content. Writing.
 	PDFIdentifier []byte
-	// PDFVariant is the PDF standard the file conforms to: one of
-	// "pdf/a-1b", "pdf/a-2b", "pdf/a-3b", "pdf/a-2u", "pdf/a-3u",
-	// "pdf/a-4u", "pdf/a-1a", "pdf/a-2a", "pdf/a-3a", "pdf/a-4e",
-	// "pdf/a-4f", "pdf/ua-1", "pdf/ua-2", "pdf/x-1a", "pdf/x-3", "pdf/x-4"
-	// and "pdf/x-5g", or "debug", which shows the named destinations of
-	// the pages as links named after them. A variant sets the defaults of
+	// PDFVariant is the PDF standard the file conforms to, one of the
+	// PDFVariant constants such as PDFA3B. A variant sets the defaults of
 	// PDFVersion and OutputIntent, and the PDF/UA variants and the PDF/A
 	// variants of level A tag the content whatever PDFTags says. Render and
 	// writing.
-	PDFVariant string
+	PDFVariant PDFVariant
 	// PDFVersion is the version in the header of the file, such as "1.7".
 	// Empty means 1.7, or the version that PDFVariant requires. Writing.
 	PDFVersion string
@@ -69,11 +65,11 @@ type Options struct {
 	// PresentationalHints turns presentational HTML attributes, such as
 	// width and bgcolor, into styles. Render.
 	PresentationalHints bool
-	// OutputIntent is the output intent of the PDF file: "srgb",
-	// "device-cmyk" or the name of a color profile declared with
+	// OutputIntent is the output intent of the PDF file: OutputIntentSRGB,
+	// OutputIntentDeviceCMYK or the name of a color profile declared with
 	// @color-profile. Empty chooses one from the color profiles of the
 	// document, if any. Writing.
-	OutputIntent string
+	OutputIntent OutputIntent
 	// OptimizeImages recompresses images as tightly as possible, without
 	// losing quality. Render.
 	OptimizeImages bool
@@ -203,7 +199,7 @@ func (o *Options) validateVariant() error {
 	if o.PDFVariant == "" {
 		return nil
 	}
-	if _, ok := variants.Lookup(o.PDFVariant); !ok {
+	if _, ok := variants.Lookup(string(o.PDFVariant)); !ok {
 		return fmt.Errorf("invalid PDF variant %q: choose from %s", o.PDFVariant,
 			strings.Join(variants.Names(), ", "))
 	}

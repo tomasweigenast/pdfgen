@@ -48,16 +48,14 @@ type Bookmark struct {
 	Label string
 	// X and Y are the position of the entry on the page.
 	X, Y float64
-	// State is "open" or "closed".
-	State string
+	// State says how the entry is shown when the document opens.
+	State BookmarkState
 }
 
 // Link is a hyperlink of a page.
 type Link struct {
-	// Kind is "external", for a link to a URL, "internal", for a link to
-	// an anchor of the document, or "attachment", for a link to a file to
-	// attach to the document.
-	Kind string
+	// Kind is LinkExternal, LinkInternal or LinkAttachment.
+	Kind LinkKind
 	// Target is an absolute URL for an external link (or the reference as
 	// written if the document has no base URL), the name of an anchor for
 	// an internal link, and the URL of the file for an attachment. The
@@ -94,7 +92,9 @@ func newPage(p *pdf.Page) *Page {
 		page:   p,
 	}
 	for _, b := range p.Bookmarks {
-		page.Bookmarks = append(page.Bookmarks, Bookmark(b))
+		page.Bookmarks = append(page.Bookmarks, Bookmark{
+			Level: b.Level, Label: b.Label, X: b.X, Y: b.Y, State: BookmarkState(b.State),
+		})
 	}
 	for _, l := range p.Links {
 		page.Links = append(page.Links, linkOf(l))
@@ -117,12 +117,12 @@ func newPage(p *pdf.Page) *Page {
 }
 
 func linkOf(l anchors.Link) Link {
-	kind := "external"
+	kind := LinkExternal
 	switch {
 	case l.Kind == urls.LinkInternal:
-		kind = "internal"
+		kind = LinkInternal
 	case l.Attachment:
-		kind = "attachment"
+		kind = LinkAttachment
 	}
 	return Link{Kind: kind, Target: l.Target, Rect: l.Rect}
 }

@@ -193,7 +193,7 @@ func TestVeraPDF(t *testing.T) {
 			var args []string
 			for i, doc := range sources {
 				var out bytes.Buffer
-				if err := doc.WritePDF(&out, pdfgen.Options{PDFVariant: f.variant}); err != nil {
+				if err := doc.WritePDF(&out, pdfgen.Options{PDFVariant: pdfgen.PDFVariant(f.variant)}); err != nil {
 					t.Fatalf("%s: %v", docs[i], err)
 				}
 				// Documents of different folders may share their name.

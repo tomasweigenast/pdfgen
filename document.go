@@ -119,9 +119,8 @@ type BookmarkNode struct {
 	X, Y float64
 	// Children are the entries below this one.
 	Children []BookmarkNode
-	// State is "open" or "closed", as the entry is shown when the document
-	// opens.
-	State string
+	// State says how the entry is shown when the document opens.
+	State BookmarkState
 }
 
 // BookmarkTree returns the outline of the document: its bookmarks nested
@@ -147,7 +146,7 @@ func bookmarkNodes(nodes []pdf.BookmarkNode) []BookmarkNode {
 	for i, n := range nodes {
 		out[i] = BookmarkNode{
 			Label: n.Label, Page: n.Page, X: n.X, Y: n.Y,
-			Children: bookmarkNodes(n.Children), State: n.State,
+			Children: bookmarkNodes(n.Children), State: BookmarkState(n.State),
 		}
 	}
 	return out
@@ -218,14 +217,14 @@ func (d *Document) WritePDFContext(ctx context.Context, w io.Writer, opts Option
 
 		Fetcher:                 withContext(internalFetcher(d.fetcher), ctx),
 		Attachments:             attachmentsOf(ctx, opts.Attachments),
-		AttachmentRelationships: opts.AttachmentRelationships,
-		Variant:                 opts.PDFVariant,
+		AttachmentRelationships: stringsOf(opts.AttachmentRelationships),
+		Variant:                 string(opts.PDFVariant),
 		Forms:                   opts.PDFForms,
 		Tags:                    opts.PDFTags,
 		XMP:                     d.Metadata.XMPMetadata,
 		XMPMetadata:             opts.XMPMetadata,
 		CustomMetadata:          opts.CustomMetadata,
-		OutputIntent:            opts.OutputIntent,
+		OutputIntent:            string(opts.OutputIntent),
 		FullFonts:               opts.FullFonts,
 		Hinting:                 opts.Hinting,
 		Logger:                  opts.Logger,

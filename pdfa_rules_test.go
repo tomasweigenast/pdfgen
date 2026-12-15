@@ -18,7 +18,7 @@ func TestPDFA4uIdentificationHasNoConformance(t *testing.T) {
 		"pdf/a-3u": `pdfaid:conformance="U"`,
 		"pdf/a-2b": `pdfaid:conformance="B"`,
 	} {
-		opts := pdfgen.Options{PDFVariant: variant}
+		opts := pdfgen.Options{PDFVariant: pdfgen.PDFVariant(variant)}
 		if variant == "pdf/a-4f" {
 			opts.Attachments = []*pdfgen.Attachment{pdfgen.AttachmentFromString("data")}
 		}
@@ -43,7 +43,7 @@ func interpolatedImagePDF(t *testing.T, variant string) []byte {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return writeFakePDF(t, h, pdfgen.Options{PDFVariant: variant})
+	return writeFakePDF(t, h, pdfgen.Options{PDFVariant: pdfgen.PDFVariant(variant)})
 }
 
 func TestPDFAImagesAreNotInterpolated(t *testing.T) {
@@ -83,7 +83,7 @@ func TestPDFA4fWithAttachmentsAndOtherVariantsDoNotWarn(t *testing.T) {
 		Attachments: []*pdfgen.Attachment{pdfgen.AttachmentFromString("data")},
 	})
 	for _, variant := range []string{"pdf/a-4e", "pdf/a-4u", "pdf/a-3b"} {
-		writeFakePDF(t, h, pdfgen.Options{PDFVariant: variant})
+		writeFakePDF(t, h, pdfgen.Options{PDFVariant: pdfgen.PDFVariant(variant)})
 	}
 	if warnings := logs.Warnings(); len(warnings) != 0 {
 		t.Errorf("warnings = %q, want none", warnings)
@@ -103,7 +103,7 @@ func TestPDFA1MasksAreLeftOutWithAWarning(t *testing.T) {
 	} {
 		for _, variant := range []string{"pdf/a-1b", "pdf/x-3"} {
 			logs := testutil.CaptureLogs(t)
-			out := writeFakePDF(t, fakeHTML(t, html), pdfgen.Options{PDFVariant: variant})
+			out := writeFakePDF(t, fakeHTML(t, html), pdfgen.Options{PDFVariant: pdfgen.PDFVariant(variant)})
 			if bytes.Contains(bytes.ReplaceAll(out, []byte("/SMask /None"), nil), []byte("/SMask")) {
 				t.Errorf("%s, %s: the file has a soft mask", name, variant)
 			}

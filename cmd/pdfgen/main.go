@@ -84,8 +84,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 // without the cache, the stylesheets and the attachments, which need files.
 func buildOptions(cfg *config) pdfgen.Options {
 	opts := pdfgen.Options{
-		AttachmentRelationships: cfg.attachmentRelationships,
-		PDFVariant:              cfg.pdfVariant,
+		AttachmentRelationships: relationships(cfg.attachmentRelationships),
+		PDFVariant:              pdfgen.PDFVariant(cfg.pdfVariant),
 		PDFVersion:              cfg.pdfVersion,
 		PDFForms:                cfg.pdfForms,
 		PDFTags:                 cfg.pdfTags,
@@ -93,7 +93,7 @@ func buildOptions(cfg *config) pdfgen.Options {
 		XMPMetadata:             cfg.xmpMetadata,
 		CustomMetadata:          cfg.customMetadata,
 		PresentationalHints:     cfg.presentationalHints,
-		OutputIntent:            cfg.outputIntent,
+		OutputIntent:            pdfgen.OutputIntent(cfg.outputIntent),
 		OptimizeImages:          cfg.optimizeImages,
 		FullFonts:               cfg.fullFonts,
 		Hinting:                 cfg.hinting,
@@ -242,4 +242,13 @@ func newFetcher(cfg *config) (*pdfgen.DefaultFetcher, error) {
 		f.Header.Set(name, value)
 	}
 	return f, nil
+}
+
+// relationships converts the values of --attachment-relationship.
+func relationships(list []string) []pdfgen.AttachmentRelationship {
+	var out []pdfgen.AttachmentRelationship
+	for _, r := range list {
+		out = append(out, pdfgen.AttachmentRelationship(r))
+	}
+	return out
 }

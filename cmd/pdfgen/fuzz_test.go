@@ -108,7 +108,7 @@ func checkAccepted(t *testing.T, args []string, cfg *config) {
 		fail("DPI %d does not follow the option", opts.DPI)
 	}
 	if opts.PDFVariant != "" {
-		if _, ok := variants.Lookup(opts.PDFVariant); !ok {
+		if _, ok := variants.Lookup(string(opts.PDFVariant)); !ok {
 			fail("variant %q is not a variant", opts.PDFVariant)
 		}
 	}

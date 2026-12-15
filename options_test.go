@@ -423,7 +423,7 @@ func TestAttachmentsOptionEmbedsFiles(t *testing.T) {
 			pdfgen.AttachmentFromString("first file"),
 			pdfgen.AttachmentFromString("second file"),
 		},
-		AttachmentRelationships: []string{"Data"},
+		AttachmentRelationships: []pdfgen.AttachmentRelationship{pdfgen.RelationshipData},
 	})
 	if err != nil {
 		t.Fatal(err)

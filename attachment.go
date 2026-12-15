@@ -31,10 +31,10 @@ type Attachment struct {
 	// AttachmentFromFile, and to the time the attachment is made otherwise.
 	Created, Modified time.Time
 	// Relationship is the relationship between the attachment and the PDF
-	// file, such as "Data" or "Source" (ISO 32000-2 §7.11.3). Empty takes
-	// the next entry of Options.AttachmentRelationships, or "Unspecified"
-	// when there is none left.
-	Relationship string
+	// file, such as RelationshipData or RelationshipSource. Empty takes the
+	// next entry of Options.AttachmentRelationships, or
+	// RelationshipUnspecified when there is none left.
+	Relationship AttachmentRelationship
 
 	open func(ctx context.Context) (*urls.Source, error)
 }
@@ -154,7 +154,7 @@ func attachmentsOf(ctx context.Context, list []*Attachment) []pdf.Attachment {
 			Description:  a.Description,
 			Created:      a.Created,
 			Modified:     a.Modified,
-			Relationship: a.Relationship,
+			Relationship: string(a.Relationship),
 		}
 	}
 	return out

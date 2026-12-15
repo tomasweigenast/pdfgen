@@ -5,7 +5,7 @@ type Attachment struct
   field Description string
   field Created time.Time
   field Modified time.Time
-  field Relationship string
+  field Relationship AttachmentRelationship
 
 func AttachmentFromBytes(b []byte, o ...SourceOption) *Attachment
 
@@ -19,13 +19,18 @@ func AttachmentFromURL(url string, o ...SourceOption) *Attachment
 
 func AttachmentGuess(s string, o ...SourceOption) *Attachment
 
+type AttachmentRelationship string
+  comparable
+
 type Bookmark struct
   comparable
   field Level int
   field Label string
   field X float64
   field Y float64
-  field State string
+  field State BookmarkState
+
+const BookmarkClosed BookmarkState = closed
 
 type BookmarkNode struct
   field Label string
@@ -33,7 +38,12 @@ type BookmarkNode struct
   field X float64
   field Y float64
   field Children []BookmarkNode
-  field State string
+  field State BookmarkState
+
+const BookmarkOpen BookmarkState = open
+
+type BookmarkState string
+  comparable
 
 type CSS struct
   comparable
@@ -150,9 +160,18 @@ type InputError struct
 
 type Link struct
   comparable
-  field Kind string
+  field Kind LinkKind
   field Target string
   field Rect [4]float64
+
+const LinkAttachment LinkKind = attachment
+
+const LinkExternal LinkKind = external
+
+const LinkInternal LinkKind = internal
+
+type LinkKind string
+  comparable
 
 type Metadata struct
   field Title string
@@ -179,9 +198,9 @@ func NewFontConfiguration(o ...FontOption) *FontConfiguration
 type Options struct
   field Stylesheets []*CSS
   field Attachments []*Attachment
-  field AttachmentRelationships []string
+  field AttachmentRelationships []AttachmentRelationship
   field PDFIdentifier []byte
-  field PDFVariant string
+  field PDFVariant PDFVariant
   field PDFVersion string
   field PDFForms bool
   field PDFTags bool
@@ -189,7 +208,7 @@ type Options struct
   field XMPMetadata []string
   field CustomMetadata bool
   field PresentationalHints bool
-  field OutputIntent string
+  field OutputIntent OutputIntent
   field OptimizeImages bool
   field JPEGQuality int
   field DPI int
@@ -203,6 +222,52 @@ type Options struct
   field Shaper Shaper
   field Logger *log/slog.Logger
 
+type OutputIntent string
+  comparable
+
+const OutputIntentDeviceCMYK OutputIntent = device-cmyk
+
+const OutputIntentSRGB OutputIntent = srgb
+
+const PDFA1A PDFVariant = pdf/a-1a
+
+const PDFA1B PDFVariant = pdf/a-1b
+
+const PDFA2A PDFVariant = pdf/a-2a
+
+const PDFA2B PDFVariant = pdf/a-2b
+
+const PDFA2U PDFVariant = pdf/a-2u
+
+const PDFA3A PDFVariant = pdf/a-3a
+
+const PDFA3B PDFVariant = pdf/a-3b
+
+const PDFA3U PDFVariant = pdf/a-3u
+
+const PDFA4E PDFVariant = pdf/a-4e
+
+const PDFA4F PDFVariant = pdf/a-4f
+
+const PDFA4U PDFVariant = pdf/a-4u
+
+const PDFDebug PDFVariant = debug
+
+const PDFUA1 PDFVariant = pdf/ua-1
+
+const PDFUA2 PDFVariant = pdf/ua-2
+
+type PDFVariant string
+  comparable
+
+const PDFX1A PDFVariant = pdf/x-1a
+
+const PDFX3 PDFVariant = pdf/x-3
+
+const PDFX4 PDFVariant = pdf/x-4
+
+const PDFX5G PDFVariant = pdf/x-5g
+
 type Page struct
   field Width float64
   field Height float64
@@ -213,6 +278,22 @@ type Page struct
   field Forms []Form
 
 func RegisterHierarchicalScheme(scheme string)
+
+const RelationshipAlternative AttachmentRelationship = Alternative
+
+const RelationshipData AttachmentRelationship = Data
+
+const RelationshipEncryptedPayload AttachmentRelationship = EncryptedPayload
+
+const RelationshipFormData AttachmentRelationship = FormData
+
+const RelationshipSchema AttachmentRelationship = Schema
+
+const RelationshipSource AttachmentRelationship = Source
+
+const RelationshipSupplement AttachmentRelationship = Supplement
+
+const RelationshipUnspecified AttachmentRelationship = Unspecified
 
 type Response struct
   field URL string

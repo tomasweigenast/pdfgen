@@ -36,7 +36,7 @@ func TestXMPMetadataIsWrittenByVariants(t *testing.T) {
 	doc.Metadata.XMPMetadata = [][]byte{[]byte("<x:inline/>")}
 	for _, variant := range []string{"pdf/a-2b", "pdf/ua-1", "pdf/x-3"} {
 		var out bytes.Buffer
-		err := doc.WritePDF(&out, pdfgen.Options{PDFVariant: variant, UncompressedPDF: true, XMPMetadata: []string{path}})
+		err := doc.WritePDF(&out, pdfgen.Options{PDFVariant: pdfgen.PDFVariant(variant), UncompressedPDF: true, XMPMetadata: []string{path}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -98,7 +98,7 @@ func TestEveryPDFVariantIsWritten(t *testing.T) {
 			}
 			for _, uncompressed := range []bool{false, true} {
 				var out bytes.Buffer
-				if err := h.WritePDF(&out, pdfgen.Options{PDFVariant: variant, UncompressedPDF: uncompressed}); err != nil {
+				if err := h.WritePDF(&out, pdfgen.Options{PDFVariant: pdfgen.PDFVariant(variant), UncompressedPDF: uncompressed}); err != nil {
 					t.Fatal(err)
 				}
 				parsePDF(t, out.Bytes())
