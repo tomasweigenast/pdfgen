@@ -212,3 +212,19 @@
  
  // serialize into binary format, compressed with gzip, with this build's
  // stamp in the gzip header (see indexStamp)
+diff --git a/fontscan/scan_test.go b/fontscan/scan_test.go
+--- a/fontscan/scan_test.go
++++ b/fontscan/scan_test.go
+@@ -39,9 +39,12 @@
+ 			for i := 0; i < 0x300; i++ {
+ 				tu.AssertNoErr(t, binary.Write(&cmap, binary.BigEndian, uint16(i+1)))
+ 			}
++			// version 0.5 maxp, with a glyph for every cmap entry
++			maxp := []byte{0, 0, 0x50, 0, 0x03, 0x01}
+ 			data := ot.WriteOpentype([]ot.Table{
+ 				{Tag: ot.MustNewTag("OS/2"), Content: os2},
+ 				{Tag: ot.MustNewTag("cmap"), Content: cmap.Bytes()},
++				{Tag: ot.MustNewTag("maxp"), Content: maxp},
+ 			}, ot.TrueType)
+ 			ld, err := ot.NewLoader(bytes.NewReader(data))
+ 			tu.AssertNoErr(t, err)

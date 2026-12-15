@@ -104,3 +104,45 @@ diff --git a/font/variations.go b/font/variations.go
  
  	// keep a copy of the original points for the inferred deltas.
  	// Only tuples that reference a subset of the points need it.
+diff --git a/font/variations_test.go b/font/variations_test.go
+--- a/font/variations_test.go
++++ b/font/variations_test.go
+@@ -192,9 +192,17 @@
+ 	gvar, _, err := tables.ParseGvar(raw)
+ 	tu.AssertNoErr(t, err)
+ 	// check that newGvar does not crash..
+-	_, err = newGvar(gvar, glyf, 1)
+-	// ... and reports an error
+-	tu.Assert(t, err != nil)
++	gv, err := newGvar(gvar, glyf, 1)
++	tu.AssertNoErr(t, err)
++	// ... and that the glyphs whose data does not match the subset glyf
++	// table have no variations once decoded
++	invalid := 0
++	for i := range gvar.GlyphVariationDatas {
++		if len(gvar.GlyphVariationDatas[i].TupleVariationHeaders) != 0 && gv.glyphVariations(gID(i)) == nil {
++			invalid++
++		}
++	}
++	tu.Assert(t, invalid > 0)
+ }
+ 
+ func TestCFF2Var(t *testing.T) {
+@@ -812,11 +820,13 @@
+ 		},
+ 	}
+ 	gv, err := newGvar(table, glyfTable{loca: []uint32{0, 0, 0}}, 2)
+-	tu.Assert(t, err != nil)
+-	// NewFont ignores optional-table errors, so an error in a later glyph
+-	// must leave no partially initialized variations behind.
++	tu.AssertNoErr(t, err)
++	// Glyph data is decoded on first use: malformed data only drops the
++	// variations of its own glyph.
++	tu.Assert(t, len(gv.glyphVariations(0)) == 1)
++	tu.Assert(t, gv.glyphVariations(1) == nil)
+ 	points := make([]contourPoint, phantomCount)
+-	gv.applyDeltasToPoints(0, []VarCoord{0, 8192}, points)
++	gv.applyDeltasToPoints(1, []VarCoord{0, 8192}, points)
+ 	tu.Assert(t, points[0].X == 0)
+ }
+ 

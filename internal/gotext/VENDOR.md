@@ -57,13 +57,13 @@ repository's NOTICE file reproduces these texts for binary distributions.
 - `0014-decode-metrics-on-demand.patch` · SHA-256 `fd770158e272f1d23767a0f5bd820bcbcb0bb26baa89c43b1d0c133ca9110ead`
 - `0015-decode-cmap4-glyph-ids-on-demand.patch` · SHA-256 `5ebd45c5f0672f1a7a0b1a8a0e312863144e2d8f68470eb45478e3f1c171f5d7`
 - `0016-reject-conflicting-metric-counts.patch` · SHA-256 `f806eed5ae59a424472cef403b805897b49ded3cd42acd6a14a32e551ea921d1`
-- `0017-reject-missing-long-metrics.patch` · SHA-256 `aba8d8df1b20b3b99fafd9665e549cc01a251eff52c18707af27f772e9a704e3`
+- `0017-reject-missing-long-metrics.patch` · SHA-256 `09fd0e2cb477a7f6e9cc6b9bc47e60a71cce6dcab7232a33e9305991ecc84ed7`
 - `0018-check-glyf-glyphs-on-use.patch` · SHA-256 `c729f19b00d10353f8f792e13572e080a7f69d6f403d3b72fd289957c6963d53`
 - `0019-share-outline-tables-with-snapshot.patch` · SHA-256 `71857eb9b1264343406d9c049bc21668f5a827eeb0d267b65306433dd927c7b0`
 - `0020-reuse-kern-and-aat-contexts.patch` · SHA-256 `d2b693faeee848d36fc1a65ac550af7d2668aec8453b51e460a8a99d9cd69288`
 - `0021-keep-font-alive-while-reading-outlines.patch` · SHA-256 `b9011adbe2e360161b571eeab31ebd0bee72fe9eee87e2f4cc5f2b493ecf9e76`
 - `0022-probe-the-start-of-large-compressed-tables.patch` · SHA-256 `c71a3893a45ea8f9ebe714f1dc587c340621a657045731419b2c4610212d4d27`
-- `0023-decode-gvar-tuples-on-demand.patch` · SHA-256 `c3da6c6f69073b918bbcaecf6a45d38de449ef49fc172752e893872f5a77c3bd`
+- `0023-decode-gvar-tuples-on-demand.patch` · SHA-256 `de46183c670a808e73167fe24daf0fc3d74eff00812f62964e1504402c3f17bb`
 
 ## Files
 
