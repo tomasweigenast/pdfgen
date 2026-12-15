@@ -10,9 +10,10 @@ import "github.com/tomasweigenast/pdfgen/internal/logging"
 // kilobytes of HTML, a color glyph repeated in a paragraph, or a blurred
 // shadow given to every element made gigabytes of page content. A node
 // costs about 200 bytes of content and of memory while the document is
-// written, so the limit keeps these drawings under a gigabyte; real
-// documents draw a few thousand nodes per image.
-const MaxDrawnNodes = 1 << 22
+// written; measured, a node of shadows, filters or masks holds 400 to 700
+// bytes at the peak of the rendering, so the limit keeps these drawings
+// under a gigabyte. Real documents draw a few thousand nodes per image.
+const MaxDrawnNodes = 1 << 20
 
 // drawBudget counts the nodes of vector images drawn on the streams of a
 // document.
