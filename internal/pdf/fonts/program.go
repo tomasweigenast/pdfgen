@@ -3,6 +3,7 @@ package fonts
 import (
 	"errors"
 	"fmt"
+	"runtime"
 	"strings"
 
 	gtfont "github.com/tomasweigenast/pdfgen/internal/gotext/font"
@@ -119,6 +120,9 @@ func (hbWriter) write(f *Font, o BuildOptions) ([]byte, error) {
 	if f.Face.Index < 0 {
 		return nil, errors.New("negative face index")
 	}
+	// The bytes may be the mapping of a system font, which the face owns:
+	// keep it alive until HarfBuzz is done with them.
+	defer runtime.KeepAlive(f.Face)
 	face, err := harfbuzz.NewFace(f.Face.Raw, uint32(f.Face.Index))
 	if err != nil {
 		return nil, err

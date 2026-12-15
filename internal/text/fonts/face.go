@@ -182,9 +182,22 @@ func readAxes(ld *opentype.Loader) []Axis {
 	return axes
 }
 
+// parseWOFF and parseWOFF2 decode WOFF files. They are variables only so
+// that tests can replace them.
+var (
+	parseWOFF  = tdfont.ParseWOFF
+	parseWOFF2 = tdfont.ParseWOFF2
+)
+
 // Decompress returns the sfnt data inside a WOFF or WOFF2 file, and
-// returns any other data unchanged.
-func Decompress(data []byte) ([]byte, error) {
+// returns any other data unchanged. The decoders read untrusted files: a
+// panic in them is returned as an error instead of crashing the process.
+func Decompress(data []byte) (out []byte, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			out, err = nil, fmt.Errorf("decoding WOFF: %v", r)
+		}
+	}()
 	if len(data) < 4 || string(data[:3]) != "wOF" {
 		return data, nil
 	}
@@ -193,13 +206,13 @@ func Decompress(data []byte) ([]byte, error) {
 	}
 	switch data[3] {
 	case 'F':
-		out, err := tdfont.ParseWOFF(data)
+		out, err := parseWOFF(data)
 		if err != nil {
 			return nil, fmt.Errorf("decoding WOFF: %w", err)
 		}
 		return out, nil
 	case '2':
-		out, err := tdfont.ParseWOFF2(data)
+		out, err := parseWOFF2(data)
 		if err != nil {
 			return nil, fmt.Errorf("decoding WOFF2: %w", err)
 		}
