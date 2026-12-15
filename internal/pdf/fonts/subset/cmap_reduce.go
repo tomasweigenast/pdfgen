@@ -29,26 +29,40 @@ var errNoCarrier = errors.New("no font to carry a reduced cmap")
 // withReducedCmap returns a shallow copy of sf with a cmap reduced to the
 // characters of glyphs, or nil when sf is to be subset as it is. glyphs is
 // the glyph list given to the subsetter.
-func withReducedCmap(sf *tdfont.SFNT, glyphs []uint16) (out *tdfont.SFNT) {
+func withReducedCmap(sf *tdfont.SFNT, glyphs []uint16) *tdfont.SFNT {
+	out, _ := reduceCmap(sf, glyphs)
+	return out
+}
+
+// maxCmapWork bounds the characters and groups that reducing one cmap
+// reads. The subtables of a font are small, but their ranges can name
+// every code point many times over; reading them takes time in their size
+// and in the glyphs of the subset, far below this for real fonts.
+var maxCmapWork = 1 << 24
+
+// reduceCmap is withReducedCmap, also reporting that the cmap is too large
+// to be read: the subsetter, which would read it all, must then do without
+// it.
+func reduceCmap(sf *tdfont.SFNT, glyphs []uint16) (out *tdfont.SFNT, tooLarge bool) {
 	defer func() {
 		// Reading the parsed subtables relies on their layout. Anything
 		// unexpected leaves the font to the subsetter unchanged.
 		if recover() != nil {
-			out = nil
+			out, tooLarge = nil, false
 		}
 	}()
 	if sf == nil || sf.Cmap == nil || sf.Maxp == nil || len(glyphs) == 0 {
-		return nil
+		return nil, false
 	}
 	numGlyphs := int(sf.Maxp.NumGlyphs)
 	list, ok := subsetGlyphList(sf, glyphs)
 	if !ok {
-		return nil
+		return nil, false
 	}
 	var maxGlyph uint16
 	for _, g := range list {
 		if int(g) >= numGlyphs {
-			return nil
+			return nil, false
 		}
 		maxGlyph = max(maxGlyph, g)
 	}
@@ -56,6 +70,9 @@ func withReducedCmap(sf *tdfont.SFNT, glyphs []uint16) (out *tdfont.SFNT) {
 	for _, g := range list {
 		used[g] = true
 	}
+	sorted := slices.Clone(list)
+	slices.Sort(sorted)
+	sorted = slices.Compact(sorted)
 
 	// first[r] is the first glyph of the subset a subtable maps r to, and
 	// more[r] the other ones, in the order the subtables give them.
@@ -71,21 +88,22 @@ func withReducedCmap(sf *tdfont.SFNT, glyphs []uint16) (out *tdfont.SFNT) {
 			more[r] = append(more[r], id)
 		}
 	}
+	r := &cmapReader{add: add, used: sorted, work: maxCmapWork}
 	subtables := reflect.ValueOf(sf.Cmap).Elem().FieldByName("Subtables")
 	for i := 0; i < subtables.Len(); i++ {
-		if !readSubtable(reflect.Indirect(subtables.Index(i).Elem()), add) {
-			return nil
+		if !r.read(reflect.Indirect(subtables.Index(i).Elem())) {
+			return nil, r.work < 0
 		}
 	}
 
 	cmap := reducedCmap(first, more)
 	tiny, err := cmapCarrier(sf, cmap)
 	if err != nil || tiny.Cmap == nil {
-		return nil
+		return nil, false
 	}
 	cp := *sf
 	cp.Cmap = tiny.Cmap
-	return &cp
+	return &cp, false
 }
 
 // subsetGlyphList returns the glyphs the subsetter asks the cmap about:
@@ -121,16 +139,74 @@ func subsetGlyphList(sf *tdfont.SFNT, glyphs []uint16) ([]uint16, bool) {
 	return list, true
 }
 
-// readSubtable calls add for each character and glyph of a parsed cmap
-// subtable, as its inverted map pairs them. It reports false for a
-// subtable it does not know, or one whose inversion would fail.
-func readSubtable(v reflect.Value, add func(rune, uint16)) bool {
+// cmapReader reads the parsed subtables of a cmap, calling add for each
+// character and glyph of the subset that a subtable pairs. used is the
+// sorted glyph list of the subset, and work what is left of maxCmapWork.
+type cmapReader struct {
+	add  func(rune, uint16)
+	used []uint16
+	work int
+}
+
+// spend counts n units of work and reports whether some is left.
+func (c *cmapReader) spend(n int) bool {
+	c.work -= n
+	return c.work >= 0
+}
+
+// mapped calls add for each character r of [start, end] whose glyph, the
+// low 16 bits of r - start + glyph, is in the subset, as reading the
+// characters of the range one by one would, in the same order. It costs
+// time in the glyphs of the subset, not in the length of the range.
+func (c *cmapReader) mapped(start, end, glyph uint32) bool {
+	length := end - start
+	g := glyph & 0xFFFF
+	if length >= 0xFFFF {
+		// Every glyph comes back every 65536 characters.
+		if !c.spend(len(c.used) * int(length>>16+1)) {
+			return false
+		}
+		for off := uint32(0); off <= length; off += 0x10000 {
+			for _, u := range c.used {
+				if o := off + (uint32(u)-g)&0xFFFF; o <= length {
+					c.add(rune(start+o), u)
+				}
+			}
+		}
+		return true
+	}
+	// The glyphs of the range run from g to g+length, wrapping past 65535
+	// to 0.
+	intervals := [][2]uint32{{g, min(g+length, 0xFFFF)}}
+	if g+length > 0xFFFF {
+		intervals = append(intervals, [2]uint32{0, g + length - 0x10000})
+	}
+	for _, iv := range intervals {
+		i, _ := slices.BinarySearch(c.used, uint16(iv[0]))
+		for ; i < len(c.used) && uint32(c.used[i]) <= iv[1]; i++ {
+			if !c.spend(1) {
+				return false
+			}
+			c.add(rune(start+(uint32(c.used[i])-g)&0xFFFF), c.used[i])
+		}
+	}
+	return c.spend(1)
+}
+
+// read calls add for each character and glyph of a parsed cmap subtable,
+// as its inverted map pairs them. It reports false for a subtable it does
+// not know, one whose inversion would fail, or when the work runs out.
+func (c *cmapReader) read(v reflect.Value) bool {
 	if v.Kind() != reflect.Struct {
 		return false
 	}
+	add := c.add
 	switch v.Type().Name() {
 	case "cmapFormat0":
 		ids := v.FieldByName("GlyphIdArray")
+		if !c.spend(ids.Len()) {
+			return false
+		}
 		for r := 0; r < ids.Len(); r++ {
 			add(rune(r), uint16(ids.Index(r).Uint()))
 		}
@@ -145,23 +221,33 @@ func readSubtable(v reflect.Value, add func(rune, uint16)) bool {
 		for i := 0; i < n; i++ {
 			first, lastCode := uint16(start.Index(i).Uint()), uint16(end.Index(i).Uint())
 			d, o := int16(delta.Index(i).Int()), uint16(offset.Index(i).Uint())
-			for r := rune(first); r <= rune(lastCode); r++ {
-				var id uint16
-				if o == 0 {
-					id = uint16(d) + uint16(r)
-				} else {
-					j := int(o/2) + int(uint16(r)-first) - (n - i)
-					if j < 0 || j >= ids.Len() {
-						return false
-					}
-					id = uint16(ids.Index(j).Uint())
+			if first > lastCode {
+				continue
+			}
+			if o == 0 {
+				// The glyph of r is the low 16 bits of r + delta.
+				if !c.mapped(uint32(first), uint32(lastCode), uint32(uint16(d)+first)) {
+					return false
 				}
-				add(r, id)
+				continue
+			}
+			if !c.spend(int(lastCode-first) + 1) {
+				return false
+			}
+			for r := rune(first); r <= rune(lastCode); r++ {
+				j := int(o/2) + int(uint16(r)-first) - (n - i)
+				if j < 0 || j >= ids.Len() {
+					return false
+				}
+				add(r, uint16(ids.Index(j).Uint()))
 			}
 		}
 	case "cmapFormat6":
 		first := rune(v.FieldByName("FirstCode").Uint())
 		ids := v.FieldByName("GlyphIdArray")
+		if !c.spend(ids.Len()) {
+			return false
+		}
 		for i := 0; i < ids.Len(); i++ {
 			add(first+rune(i), uint16(ids.Index(i).Uint()))
 		}
@@ -176,13 +262,13 @@ func readSubtable(v reflect.Value, add func(rune, uint16)) bool {
 			if e < s || e > 0x10FFFF {
 				return false
 			}
-			for r := s; r <= e; r++ {
-				add(rune(r), uint16(r-s+g))
+			if !c.mapped(s, e, g) {
+				return false
 			}
 		}
 	case "cmapFormat14":
 		m := v.FieldByName("glyphIDMap")
-		if m.Kind() != reflect.Map {
+		if m.Kind() != reflect.Map || !c.spend(m.Len()) {
 			return false
 		}
 		for it := m.MapRange(); it.Next(); {
