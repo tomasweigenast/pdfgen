@@ -92,7 +92,9 @@ func fatalFor(f Fetcher, url string, err error) error {
 		if f.FailOnErrors {
 			return &FatalError{URL: url, Err: err}
 		}
-	case interface{ Fatal(url string, err error) error }:
+	case interface {
+		Fatal(url string, err error) error
+	}:
 		return f.Fatal(url, err)
 	}
 	return nil
