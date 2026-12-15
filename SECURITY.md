@@ -2,8 +2,8 @@
 
 ## Supported versions
 
-Fixes go into the latest release. Older releases are not patched. Once 1.0 is
-out, the latest minor release of the current major version is supported.
+Fixes go into the latest minor release of the current major version. Older
+releases are not patched.
 
 ## Reporting a vulnerability
 

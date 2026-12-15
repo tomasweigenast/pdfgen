@@ -97,8 +97,9 @@ and values. Declarations it cannot honor are ignored with a warning.
 
 ## Stability
 
-From 1.0 the exported API of the `pdfgen` and `pdfwriter` packages follows
-[semantic versioning](https://semver.org): no breaking change before 2.0.
+The exported API of the `pdfgen` and `pdfwriter` packages follows
+[semantic versioning](https://semver.org): no breaking change before the next
+major version.
 Deprecated names stay until the next major version. The exit codes and the
 first line of `pdfgen --version` are stable as well; the text of warnings and
 errors, and the output of `--info`, are not.
@@ -192,7 +193,7 @@ cat input.html | docker run --rm -i \
 
 Mount additional fonts read-only at `/usr/share/fonts/custom`, for example
 `-v "$PWD/fonts:/usr/share/fonts/custom:ro"`. Exact version tags and digests can
-be pinned; stable `latest`, minor and (from 1.0) major aliases are also available.
+be pinned; stable `latest`, minor and major aliases are also available.
 Release candidates only receive their exact version tag.
 
 ### From source
