@@ -515,10 +515,13 @@ func computeOverflow(ctx props.ComputeContext, id props.PropID, v props.Value) p
 var fontSizeKeywords = []props.Keyword{"xx-small", "x-small", "small", "medium", "large", "x-large", "xx-large"}
 
 // computeFontSize resolves keywords, percentages and font-relative units
-// against the font size of the parent (CSS Fonts 4 §2.5).
+// against the font size of the parent (CSS Fonts 4 §2.5). A font size is never
+// negative: a math function that goes below zero, such as calc(50% - 8px),
+// computes to zero (CSS Values 4 §10.1), or every em of the element and its
+// descendants would come out negative.
 func computeFontSize(ctx props.ComputeContext, id props.PropID, v props.Value) props.Value {
 	if size, ok := fontSize(ctx, id, v).(props.Pixels); ok {
-		return props.Pixels(clampPixels(float64(size)))
+		return props.Pixels(max(0, clampPixels(float64(size))))
 	}
 	return v
 }

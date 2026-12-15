@@ -470,3 +470,19 @@ func TestViewportUnitsUsePageSizes(t *testing.T) {
 		}
 	}
 }
+
+// A font size that a math function takes below zero computes to zero and is
+// not inherited as a negative one, which would turn the em lengths of the
+// descendants negative.
+func TestFontSizeFromMathIsNeverNegative(t *testing.T) {
+	s := family(t, "font-size: 16px", "font-size: calc(50% - 7.5px)", "font-size: calc(50% - 7.5px); border-spacing: 2em")
+	if got := s[1].FontSize(); got != 0.5 {
+		t.Fatalf("parent font size %v; want 0.5", got)
+	}
+	if got := s[2].FontSize(); got != 0 {
+		t.Fatalf("font size %v; want 0", got)
+	}
+	if got := s[2].BorderSpacing(); got.X != 0 || got.Y != 0 {
+		t.Fatalf("border-spacing %v; want 0", got)
+	}
+}

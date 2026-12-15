@@ -19,3 +19,13 @@ func TestSerializeURLPreservesEscapedControlCharacters(t *testing.T) {
 		t.Fatalf("got %q; want %q", serialized, want)
 	}
 }
+
+// An at-keyword followed by a number must keep a separator, or the digits
+// reparse as part of the keyword name.
+func TestSerializeSeparatesAtKeywordFromPrelude(t *testing.T) {
+	rules := ParseStylesheet(`@A/**/0;`, true, true)
+	once := Serialize(rules)
+	if got := ParseStylesheet(once, true, true)[0].(*AtRule).AtKeyword; got != "A" {
+		t.Fatalf("%q reparsed with at-keyword %q; want A", once, got)
+	}
+}
