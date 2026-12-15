@@ -119,16 +119,36 @@ type Options struct {
 }
 
 // InputError is an invalid value in the options or the input of a
-// function, such as an unknown PDF variant or shaper. Test for it with
-// errors.As.
+// function, such as an unknown PDF variant or shaper, a negative zoom or a
+// nil stylesheet. Every error of the validation of Options is an
+// *InputError. Test for it with errors.As.
 type InputError struct {
-	// Option names the invalid option, such as "Shaper"; it may be empty.
+	// Option names the invalid field of Options, such as "Shaper"; it is
+	// empty for the argument of a function.
 	Option string
 	// Message says what is wrong and what to do about it.
 	Message string
 }
 
 func (e *InputError) Error() string { return e.Message }
+
+// inputError returns an *InputError for option with a formatted message.
+func inputError(option, format string, args ...any) error {
+	return &InputError{Option: option, Message: fmt.Sprintf(format, args...)}
+}
+
+// ErrUninitialized is reported, through errors.Is, by the errors of the
+// methods called on an HTML, a Document or a FontConfiguration that was
+// not made by the functions of this package, such as a zero value.
+var ErrUninitialized = errors.New("pdfgen: value not made by the functions of the package")
+
+// uninitializedError is an error that matches ErrUninitialized with a
+// message of its own.
+type uninitializedError struct{ message string }
+
+func (e *uninitializedError) Error() string { return e.message }
+
+func (e *uninitializedError) Is(target error) bool { return target == ErrUninitialized }
 
 // shaper returns the text shaper that the options choose. The error is an
 // *InputError.
@@ -164,11 +184,11 @@ func (o *Options) validateRender() error {
 		return err
 	}
 	if o.DPI < 0 {
-		return fmt.Errorf("invalid DPI %d: must not be negative", o.DPI)
+		return inputError("DPI", "invalid DPI %d: must not be negative", o.DPI)
 	}
 	for _, css := range o.Stylesheets {
 		if css == nil {
-			return errors.New("nil stylesheet in options")
+			return inputError("Stylesheets", "nil stylesheet in options")
 		}
 	}
 	return nil
@@ -178,7 +198,7 @@ func (o *Options) validateRender() error {
 func (o *Options) validateWrite() error {
 	for _, a := range o.Attachments {
 		if a == nil {
-			return errors.New("nil attachment in options")
+			return inputError("Attachments", "nil attachment in options")
 		}
 	}
 
@@ -186,10 +206,10 @@ func (o *Options) validateWrite() error {
 		return err
 	}
 	if o.Zoom < 0 || math.IsNaN(o.Zoom) || math.IsInf(o.Zoom, 0) {
-		return fmt.Errorf("invalid zoom %g: must be a finite number, not negative", o.Zoom)
+		return inputError("Zoom", "invalid zoom %g: must be a finite number, not negative", o.Zoom)
 	}
 	if o.PDFVersion != "" && !pdfVersionPattern.MatchString(o.PDFVersion) {
-		return fmt.Errorf("invalid PDF version %q: want a version such as 1.7", o.PDFVersion)
+		return inputError("PDFVersion", "invalid PDF version %q: want a version such as 1.7", o.PDFVersion)
 	}
 	return nil
 }
@@ -200,7 +220,7 @@ func (o *Options) validateVariant() error {
 		return nil
 	}
 	if _, ok := variants.Lookup(string(o.PDFVariant)); !ok {
-		return fmt.Errorf("invalid PDF variant %q: choose from %s", o.PDFVariant,
+		return inputError("PDFVariant", "invalid PDF variant %q: choose from %s", o.PDFVariant,
 			strings.Join(variants.Names(), ", "))
 	}
 	return nil

@@ -3,7 +3,6 @@ package pdfgen
 import (
 	"bufio"
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -202,7 +201,7 @@ func (d *Document) WritePDFContext(ctx context.Context, w io.Writer, opts Option
 		return errNoDocument
 	}
 	if w == nil {
-		return errors.New("write PDF: nil writer")
+		return &InputError{Message: "write PDF: nil writer"}
 	}
 	if err := opts.validateWrite(); err != nil {
 		return err
@@ -245,7 +244,7 @@ func (d *Document) WritePDFContext(ctx context.Context, w io.Writer, opts Option
 
 // errNoDocument is the error of writing a Document that is not the result of
 // a rendering, such as the zero value.
-var errNoDocument = errors.New("write PDF: the document has no content: get it from HTML.Render or Document.Copy")
+var errNoDocument error = &uninitializedError{"write PDF: the document has no content: get it from HTML.Render or Document.Copy"}
 
 // WriteFile writes the document as a PDF file at path. A partial file is
 // removed when writing fails.

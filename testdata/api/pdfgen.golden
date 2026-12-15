@@ -90,6 +90,8 @@ type Document struct
   method (*Document) WritePDF(w io.Writer, opts Options) error
   method (*Document) WritePDFContext(ctx context.Context, w io.Writer, opts Options) error
 
+var ErrUninitialized error
+
 type FatalError struct
   comparable
   field URL string

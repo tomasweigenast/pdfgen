@@ -45,6 +45,17 @@
 // skipped; only fatal errors, such as a [FatalError] returned by a fetcher,
 // make the rendering fail.
 //
+// # Errors
+//
+// The errors of the package can be tested with errors.As and errors.Is
+// against the exported types and values only: [InputError] for an invalid
+// option or argument, [ErrUninitialized] for a value that was not made by
+// the functions of the package, [FatalError], [FetchError] and [HTTPError]
+// for fetching, and context.Canceled or context.DeadlineExceeded for a
+// rendering or a writing stopped by its context. The errors of the system,
+// such as an *fs.PathError, stay in the chain of the errors that wrap them.
+// The text of the messages is not stable and may change in any version.
+//
 // # Concurrency
 //
 // Different documents can be rendered at the same time, and a [Document] can

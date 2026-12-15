@@ -2,7 +2,6 @@ package pdfgen
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"runtime"
@@ -36,7 +35,7 @@ func (h *HTML) RenderContext(ctx context.Context, opts Options) (*Document, erro
 		return nil, fmt.Errorf("render: %w", err)
 	}
 	if h == nil || h.doc == nil {
-		return nil, errors.New("render: the HTML has no document: make it with one of the HTML functions")
+		return nil, &uninitializedError{"render: the HTML has no document: make it with one of the HTML functions"}
 	}
 	if err := opts.validateRender(); err != nil {
 		return nil, err
@@ -51,7 +50,7 @@ func (h *HTML) RenderContext(ctx context.Context, opts Options) (*Document, erro
 		fontConfig = NewFontConfiguration()
 	}
 	if fontConfig.config == nil {
-		return nil, errors.New("render: font configuration without fonts: make it with NewFontConfiguration")
+		return nil, &uninitializedError{"render: font configuration without fonts: make it with NewFontConfiguration"}
 	}
 	// The faces of a font configuration cache what they find and measure, so
 	// the renderings sharing one take turns, as do the writings of the
