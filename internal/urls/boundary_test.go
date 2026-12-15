@@ -113,7 +113,7 @@ func TestFetchNoAllowedProtocolRefusesEverything(t *testing.T) {
 // the next read started, does not cancel that next read.
 func TestIdleBodyLateTimerCallbackIsIgnored(t *testing.T) {
 	cancelled := false
-	b := newIdleBody(io.NopCloser(strings.NewReader("")), time.Hour, func() { cancelled = true })
+	b := newIdleBody(context.Background(), io.NopCloser(strings.NewReader("")), time.Hour, func() { cancelled = true })
 	defer b.timer.Stop()
 	b.setReading(true)
 	b.expire() // the late callback of the timer of an earlier read

@@ -123,15 +123,30 @@ type DefaultFetcher struct {
 	// AllowedProtocols for that.
 	BlockPrivateNetworks bool
 
+	// maxDuration bounds the whole of an HTTP fetch, from the request to
+	// the end of the body, whose bytes Timeout bounds only one wait at a
+	// time. Zero means no limit.
+	maxDuration time.Duration
+
 	once   sync.Once
 	client *http.Client
 }
 
 // NewDefaultFetcher returns a fetcher with a 10 second timeout that follows
-// redirects.
+// redirects, and whose HTTP fetches take at most DefaultMaxDuration.
 func NewDefaultFetcher() *DefaultFetcher {
-	return &DefaultFetcher{Timeout: 10 * time.Second, AllowRedirects: true}
+	return &DefaultFetcher{Timeout: 10 * time.Second, AllowRedirects: true, maxDuration: DefaultMaxDuration}
 }
+
+// DefaultMaxDuration is the longest an HTTP fetch of NewDefaultFetcher may
+// take in total: a server that sends a byte now and then, each within
+// Timeout, must not hold the rendering for hours. Resources of documents
+// arrive in a few seconds even on slow links.
+const DefaultMaxDuration = 60 * time.Second
+
+// errFetchTooLong is returned when an HTTP fetch takes longer than its
+// maximum duration.
+var errFetchTooLong = errors.New("the fetch took too long")
 
 // maxRedirects and maxRepeats bound a redirect chain and the number of times
 // it may come back to the same URL.
@@ -298,7 +313,12 @@ func (f *DefaultFetcher) fetch(ctx context.Context, url string, headers http.Hea
 }
 
 func (f *DefaultFetcher) fetchHTTP(ctx context.Context, url string, headers http.Header) (*Response, error) {
-	ctx, cancel := context.WithCancel(ctx)
+	var cancel context.CancelFunc
+	if f.maxDuration > 0 {
+		ctx, cancel = context.WithTimeoutCause(ctx, f.maxDuration, errFetchTooLong)
+	} else {
+		ctx, cancel = context.WithCancel(ctx)
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		cancel()
@@ -315,6 +335,9 @@ func (f *DefaultFetcher) fetchHTTP(ctx context.Context, url string, headers http
 
 	resp, err := f.httpClient().Do(req)
 	if err != nil {
+		if errors.Is(context.Cause(ctx), errFetchTooLong) {
+			err = errFetchTooLong
+		}
 		cancel()
 		return nil, err
 	}
@@ -324,7 +347,7 @@ func (f *DefaultFetcher) fetchHTTP(ctx context.Context, url string, headers http
 		return nil, &HTTPError{Status: resp.StatusCode, URL: url}
 	}
 
-	body := decodeBody(newIdleBody(resp.Body, f.Timeout, cancel), resp.Header.Get("Content-Encoding"))
+	body := decodeBody(newIdleBody(ctx, resp.Body, f.Timeout, cancel), resp.Header.Get("Content-Encoding"))
 	resp.Header.Del("Content-Encoding")
 	out := &Response{
 		URL:    resp.Request.URL.String(),
@@ -357,6 +380,9 @@ var errBodyTimeout = errors.New("timed out reading the response body")
 // spent inside Read counts: a caller may pause between reads for as long as
 // it likes. Closing it releases the request.
 type idleBody struct {
+	// ctx is the context of the request, whose cause tells a fetch that
+	// took too long from other cancellations.
+	ctx     context.Context
 	src     io.ReadCloser
 	timeout time.Duration
 	cancel  context.CancelFunc
@@ -371,8 +397,8 @@ type idleBody struct {
 	deadline time.Time
 }
 
-func newIdleBody(src io.ReadCloser, timeout time.Duration, cancel context.CancelFunc) *idleBody {
-	b := &idleBody{src: src, timeout: timeout, cancel: cancel}
+func newIdleBody(ctx context.Context, src io.ReadCloser, timeout time.Duration, cancel context.CancelFunc) *idleBody {
+	b := &idleBody{ctx: ctx, src: src, timeout: timeout, cancel: cancel}
 	if timeout > 0 {
 		b.timer = time.AfterFunc(timeout, b.expire)
 		b.timer.Stop()
@@ -405,7 +431,8 @@ func (b *idleBody) setReading(reading bool) {
 
 func (b *idleBody) Read(p []byte) (int, error) {
 	if b.timer == nil {
-		return b.src.Read(p)
+		n, err := b.src.Read(p)
+		return n, b.tooLong(err)
 	}
 	b.setReading(true)
 	b.timer.Reset(b.timeout)
@@ -419,7 +446,16 @@ func (b *idleBody) Read(p []byte) (int, error) {
 		}
 		b.mu.Unlock()
 	}
-	return n, err
+	return n, b.tooLong(err)
+}
+
+// tooLong returns errFetchTooLong for a read error caused by the end of
+// the time allowed for the whole fetch.
+func (b *idleBody) tooLong(err error) error {
+	if err != nil && err != io.EOF && b.ctx != nil && errors.Is(context.Cause(b.ctx), errFetchTooLong) {
+		return errFetchTooLong
+	}
+	return err
 }
 
 func (b *idleBody) Close() error {
