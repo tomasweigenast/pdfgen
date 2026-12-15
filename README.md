@@ -4,8 +4,6 @@ HTML/CSS to PDF rendering engine written in pure Go.
 
 pdfgen lays out HTML and CSS for paged media and writes PDF files. It targets print: page sizes and margins, margin boxes, running headers and footers, counters, footnotes, cross references and bookmarks.
 
-Inspired by [WeasyPrint](https://github.com/Kozea/WeasyPrint).
-
 > **Status:** usable for documents such as invoices, reports, books and tickets, including tagged, accessible and archival PDF files with forms and attachments.
 
 ## Features
@@ -96,6 +94,58 @@ and values. Declarations it cannot honor are ignored with a warning.
   .stamp { filter: sepia(.8) drop-shadow(2px 2px 3px #0006); mask: linear-gradient(black, transparent), url(#holes) subtract }
 </style>
 ```
+
+## Stability
+
+From 1.0 the exported API of the `pdfgen` and `pdfwriter` packages follows
+[semantic versioning](https://semver.org): no breaking change before 2.0.
+Deprecated names stay until the next major version. The exit codes and the
+first line of `pdfgen --version` are stable as well; the text of warnings and
+errors, and the output of `--info`, are not.
+
+- PDF output is deterministic: the same version and build, with the same input
+  and options, writes the same bytes, except where the file records the
+  current time: PDF/X files without explicit dates and attachments that
+  have no dates of their own. A minor release may change the bytes (layout
+  fixes, new features, smaller files).
+- `CGO_ENABLED=0` is a supported build and is tested on every release. The
+  release binaries and the container are built with cgo, which shapes and
+  subsets fonts with HarfBuzz; a build without cgo uses a Go engine, and its
+  PDF files may differ slightly.
+- Packages under `internal/` are not part of the API.
+
+## Not supported
+
+These are not implemented. A declaration that uses them is ignored with a
+warning, unless noted:
+
+- **Vertical writing:** `writing-mode` on anything but the root element,
+  `text-orientation: sideways`, `text-combine-upright`, and `text-emphasis`
+  in vertical text. Tables, flex, grid, floats and columns in a vertical
+  document are not split across pages.
+- **Right-to-left layout:** text is bidirectional and tables follow
+  `direction`, but flex, grid, floats, margins and positioning are not
+  mirrored.
+- **`<ruby>` and MathML:** ruby annotations take no space and `<math>` is not
+  laid out.
+- **Grid:** `subgrid` (the template is treated as empty).
+- **SVG:** `<foreignObject>` draws nothing; `url()` references to SVG filters
+  are ignored.
+- **Text:** `text-wrap: pretty` behaves as `auto`; `initial-letter` is
+  ignored; `balance` does not apply to blocks of more than 10 lines or to
+  blocks with floats; bold and italic are not synthesized when a family lacks
+  them.
+- **Colors:** `color-mix()` outside `srgb`, `srgb-linear`, `oklab` and `oklch`;
+  out-of-gamut colors are clipped per channel, not mapped.
+- **Filters:** `hue-rotate()`. Blurs nested in other blurs are drawn sharp,
+  and filters and masks are left out in PDF/A-1, PDF/X-1a and PDF/X-3, which
+  forbid transparency.
+- **Shadows:** `text-shadow` on color glyphs such as emoji is not drawn.
+- **Intrinsic sizes:** `min-content`, `max-content` and `fit-content` on
+  tables and replaced elements, `stretch`, and keywords in `flex-basis`.
+- **Other:** `overflow-clip-margin` and `all`.
+- Servers: pdfgen has no HTTP server; see [Running pdfgen in a
+  server](docs/server.md).
 
 ## Quick start
 
@@ -415,7 +465,9 @@ by several goroutines. What the renderings share decides how they behave:
   for its pages and resources (images and fonts) as well as the fonts, and
   size the pool so the total fits your limit. Measure with your own documents.
 
-Nothing in the API changes between the two.
+Nothing in the API changes between the two. [Running pdfgen in a
+server](docs/server.md) says what else is safe to share and how to bound
+concurrency, memory and time.
 
 ### Cache images between renderings
 
@@ -536,25 +588,40 @@ decoded image size, decompressed fonts, response bodies and the number of
 pages, among others. Reaching a limit logs a warning and leaves out that part
 of the document.
 
-Connections to loopback, private and link-local addresses are refused by
-default; allow them with `--allow-private-networks` or the
-`AllowPrivateNetworks` field of `DefaultFetcher` to render documents served
-from such hosts. Two things are left to you, because the defaults suit
-documents you wrote yourself:
+Fetching is restrictive by default:
 
-- A document may load the URLs of every protocol, `file:` included. For HTML
-  you do not control, restrict the fetcher with
-  `--allowed-protocols https,data`, or in Go:
+- Connections to loopback, private and link-local addresses are refused; allow
+  them with `--allow-private-networks` or the `AllowPrivateNetworks` field of
+  `DefaultFetcher` to render documents served from such hosts. While they are
+  refused, proxy environment variables are not used.
+- Only a document whose base URL is a local `file:` URL can load `file:`
+  URLs, with any fetcher; HTML from a string with no base URL, or from an
+  `http(s)` URL, cannot. Name `file` in `--allowed-protocols` or in
+  `DefaultFetcher.AllowedProtocols` to allow it for every document. Do not
+  give untrusted HTML a local base URL (`WithBaseURL`, `-u`).
+- Request headers are not sent to another origin after a redirect, and an
+  https URL does not redirect to http.
+- A rendering makes at most 10000 fetches (`data:` URLs and redirects are not
+  counted) and fetches at most 4 GiB; the default fetcher limits a body to
+  256 MiB. A rendering embeds at most 4096 `@font-face` rules and
+  256 MiB of font data, and at most 256 instances of a variable font. The
+  document is drawn up to a budget of about a million nodes, with filters and
+  masks counted. Past a limit, that part of the document is left out with a
+  warning.
 
-  ```go
-  fetcher := pdfgen.NewDefaultFetcher()
-  fetcher.AllowedProtocols = []string{"https", "data"}
-  html, err := pdfgen.HTMLFromString(src, pdfgen.WithFetcher(fetcher))
-  ```
+To restrict the protocols further for HTML you do not control, use
+`--allowed-protocols https,data`, or in Go:
 
-- The limits bound memory and time, but a large document still costs what it
-  costs. Give renderings of untrusted input a memory limit and a timeout of
-  your own.
+```go
+fetcher := pdfgen.NewDefaultFetcher()
+fetcher.AllowedProtocols = []string{"https", "data"}
+html, err := pdfgen.HTMLFromString(src, pdfgen.WithFetcher(fetcher))
+```
+
+The limits bound memory and time, but a large document still costs what it
+costs, and the total time of a fetch or a render is not bounded by pdfgen.
+Give renderings of untrusted input a memory limit and a deadline of your own;
+see [Running pdfgen in a server](docs/server.md).
 
 If a document crashes pdfgen or makes it use an unreasonable amount of memory
 or time, please open an issue with the input. To report a way around the
