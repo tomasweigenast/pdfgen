@@ -504,8 +504,14 @@ func (fc *FontConfiguration) instance(base *Face, d Description) *Face {
 	if inst, ok := fc.instances[key]; ok {
 		return inst
 	}
+	// Each instance is embedded on its own: a rendering makes a bounded
+	// number of them.
+	if inst := fc.closestInstance(base, key, vars); inst != nil {
+		return inst
+	}
 	inst := base.Instance(vars)
 	fc.instances[key] = inst
+	fc.madeInstance(base, inst)
 	return inst
 }
 

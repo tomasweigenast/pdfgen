@@ -3,6 +3,7 @@ package fonts
 import (
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 
 	"github.com/tomasweigenast/pdfgen/internal/gotext/font"
@@ -22,6 +23,11 @@ var (
 	maxDocumentFontBytes = 256 << 20
 	// maxDocumentFontRules bounds the @font-face rules registered.
 	maxDocumentFontRules = 4096
+	// maxFaceInstances bounds the instances of a variable font made for
+	// distinct variation coordinates, each embedded on its own: a text in
+	// many weights and sizes, each with its optical size, uses a few
+	// dozen.
+	maxFaceInstances = 256
 )
 
 // errFontBudget is returned for a source that would take a rendering past
@@ -37,6 +43,11 @@ type ledger struct {
 	bytes   int
 	rules   int
 	warned  bool
+	// instances keeps the instances made in the rendering, by the ID of
+	// the face they are made of.
+	instances      map[string][]*Face
+	closest        map[string]*Face
+	warnedVariants bool
 }
 
 // sourceKey names a font source: an installed font, or a URL together with
@@ -68,6 +79,71 @@ func (s *loadedSource) ruleFace() *Face {
 
 func (l *ledger) reset() {
 	*l = ledger{sources: map[sourceKey]*loadedSource{}}
+}
+
+// closestInstance returns the instance of base made in the rendering whose
+// coordinates are the closest to vars, each axis counted in proportion to
+// its range, when the rendering already made maxFaceInstances of them. It
+// warns once.
+func (fc *FontConfiguration) closestInstance(base *Face, key string, vars []font.Variation) *Face {
+	l := fc.ledger
+	if inst, ok := l.closest[key]; ok {
+		return inst
+	}
+	made := l.instances[base.ID]
+	if len(made) < maxFaceInstances {
+		return nil
+	}
+	if !l.warnedVariants {
+		l.warnedVariants = true
+		logging.Warnf(fc.logger(), "The document asks for too many variations of the font %s: the closest ones are used", logging.Repr(base.Family))
+	}
+	var best *Face
+	bestDistance := math.Inf(1)
+	for _, inst := range made {
+		if d := variationDistance(base.axes, inst.Variations, vars); d < bestDistance {
+			best, bestDistance = inst, d
+		}
+	}
+	// The choice holds for this rendering only: the next one may make the
+	// instance itself.
+	if l.closest == nil {
+		l.closest = map[string]*Face{}
+	}
+	l.closest[key] = best
+	return best
+}
+
+// variationDistance measures how far apart two sets of coordinates are,
+// each axis in proportion to its range; a missing axis is at its default.
+func variationDistance(axes []Axis, a, b []font.Variation) float64 {
+	value := func(vars []font.Variation, ax Axis) float64 {
+		for _, v := range vars {
+			if v.Tag == ax.Tag {
+				return float64(v.Value)
+			}
+		}
+		return float64(ax.Default)
+	}
+	sum := 0.0
+	for _, ax := range axes {
+		span := float64(ax.Max - ax.Min)
+		if span <= 0 {
+			continue
+		}
+		d := (value(a, ax) - value(b, ax)) / span
+		sum += d * d
+	}
+	return sum
+}
+
+// madeInstance records an instance made in the rendering.
+func (fc *FontConfiguration) madeInstance(base, inst *Face) {
+	l := fc.ledger
+	if l.instances == nil {
+		l.instances = map[string][]*Face{}
+	}
+	l.instances[base.ID] = append(l.instances[base.ID], inst)
 }
 
 // overBudget warns, once per rendering, that the fonts of the document go
