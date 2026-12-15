@@ -46,7 +46,11 @@ func CSSFromString(s string, o ...SourceOption) *CSS
 
 func CSSFromURL(url string, o ...SourceOption) (*CSS, error)
 
+func CSSFromURLContext(ctx context.Context, url string, o ...SourceOption) (*CSS, error)
+
 func CSSGuess(s string, o ...SourceOption) (*CSS, error)
+
+func CSSGuessContext(ctx context.Context, s string, o ...SourceOption) (*CSS, error)
 
 type Cache struct
   comparable
@@ -71,8 +75,10 @@ type Document struct
   field Metadata Metadata
   method (*Document) BookmarkTree(scale float64, transformPages bool) []BookmarkNode
   method (*Document) Copy(pages []*Page) *Document
-  method (*Document) WriteFile(path string, opts Options) (err error)
+  method (*Document) WriteFile(path string, opts Options) error
+  method (*Document) WriteFileContext(ctx context.Context, path string, opts Options) (err error)
   method (*Document) WritePDF(w io.Writer, opts Options) error
+  method (*Document) WritePDFContext(ctx context.Context, w io.Writer, opts Options) error
 
 type FatalError struct
   comparable
@@ -110,8 +116,11 @@ type FormControl struct
 
 type HTML struct
   method (*HTML) Render(opts Options) (*Document, error)
+  method (*HTML) RenderContext(ctx context.Context, opts Options) (*Document, error)
   method (*HTML) WriteFile(path string, opts Options) error
+  method (*HTML) WriteFileContext(ctx context.Context, path string, opts Options) error
   method (*HTML) WritePDF(w io.Writer, opts Options) error
+  method (*HTML) WritePDFContext(ctx context.Context, w io.Writer, opts Options) error
 
 func HTMLFromFile(path string, o ...SourceOption) (*HTML, error)
 
@@ -121,7 +130,11 @@ func HTMLFromString(s string, o ...SourceOption) (*HTML, error)
 
 func HTMLFromURL(url string, o ...SourceOption) (*HTML, error)
 
+func HTMLFromURLContext(ctx context.Context, url string, o ...SourceOption) (*HTML, error)
+
 func HTMLGuess(s string, o ...SourceOption) (*HTML, error)
+
+func HTMLGuessContext(ctx context.Context, s string, o ...SourceOption) (*HTML, error)
 
 type HTTPError struct
   comparable

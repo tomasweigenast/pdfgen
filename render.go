@@ -22,7 +22,19 @@ import (
 // such as a broken declaration or an image that cannot be loaded, is
 // reported through the logging output and skipped. The error is fatal: the
 // document cannot be rendered at all.
+//
+// Render is RenderContext with context.Background().
 func (h *HTML) Render(opts Options) (*Document, error) {
+	return h.RenderContext(context.Background(), opts)
+}
+
+// RenderContext is Render with a context. The resources are fetched with
+// ctx, and the rendering stops once ctx is done, with an error for which
+// errors.Is reports context.Canceled or context.DeadlineExceeded.
+func (h *HTML) RenderContext(ctx context.Context, opts Options) (*Document, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("render: %w", err)
+	}
 	if h == nil || h.doc == nil {
 		return nil, errors.New("render: the HTML has no document: make it with one of the HTML functions")
 	}
@@ -56,7 +68,7 @@ func (h *HTML) Render(opts Options) (*Document, error) {
 	fontConfig.config.Trim()
 	env := &cascade.Environment{
 		MediaType:    h.mediaType,
-		Fetcher:      internalFetcher(h.fetcher),
+		Fetcher:      withContext(internalFetcher(h.fetcher), ctx),
 		FontConfig:   fontConfig.config,
 		CounterStyle: opts.CounterStyle.registry(),
 
@@ -73,7 +85,7 @@ func (h *HTML) Render(opts Options) (*Document, error) {
 		Forms:               opts.PDFForms,
 	}
 	for _, css := range h.uaStylesheets {
-		sheet, err := css.stylesheet(env)
+		sheet, err := css.stylesheet(ctx, env)
 		if err != nil {
 			return nil, fmt.Errorf("load user agent stylesheet: %w", err)
 		}
@@ -84,7 +96,7 @@ func (h *HTML) Render(opts Options) (*Document, error) {
 		cascadeOpts.UAStylesheets = append(cascadeOpts.UAStylesheets, cascade.UAStylesheets(true)[1])
 	}
 	for _, css := range opts.Stylesheets {
-		sheet, err := css.stylesheet(env)
+		sheet, err := css.stylesheet(ctx, env)
 		if err != nil {
 			return nil, fmt.Errorf("load stylesheet: %w", err)
 		}
@@ -94,9 +106,12 @@ func (h *HTML) Render(opts Options) (*Document, error) {
 	if err != nil {
 		return nil, fmt.Errorf("compute styles: %w", err)
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("render: %w", err)
+	}
 
 	logging.Progressf("Step 4 - Creating formatting structure")
-	getImage := images.NewGetter(context.Background(), internalFetcher(h.fetcher), opts.Cache.imageCache(), images.Options{
+	getImage := images.NewGetter(ctx, internalFetcher(h.fetcher), opts.Cache.imageCache(), images.Options{
 		OptimizeImages: opts.OptimizeImages,
 		JPEGQuality:    opts.jpegQuality(),
 		DPI:            opts.DPI,
@@ -107,7 +122,7 @@ func (h *HTML) Render(opts Options) (*Document, error) {
 	builder := &boxes.Builder{
 		StyleFor:     styleFor,
 		GetImage:     getImage,
-		InlineSVG:    svg.NewInlineLoader(context.Background(), internalFetcher(h.fetcher), getImage, fontConfig.config, shaper, opts.Logger),
+		InlineSVG:    svg.NewInlineLoader(ctx, internalFetcher(h.fetcher), getImage, fontConfig.config, shaper, opts.Logger),
 		Targets:      collector,
 		CounterStyle: env.CounterStyle,
 		Shaper:       shaper,
@@ -117,9 +132,14 @@ func (h *HTML) Render(opts Options) (*Document, error) {
 	if err != nil {
 		return nil, fmt.Errorf("build boxes: %w", err)
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("render: %w", err)
+	}
 
 	logging.Progressf("Step 5 - Creating layout")
-	pages, err := layout.LayoutDocument(h.doc, root, layout.NewContext(builder), 0)
+	layoutCtx := layout.NewContext(builder)
+	layoutCtx.Cancel = ctx
+	pages, err := layout.LayoutDocument(h.doc, root, layoutCtx, 0)
 	if err != nil {
 		return nil, fmt.Errorf("lay out document: %w", err)
 	}
@@ -151,18 +171,30 @@ func closeIdle(h *HTML, stylesheets []*CSS) {
 
 // WritePDF renders the document and writes it as a PDF file to w.
 func (h *HTML) WritePDF(w io.Writer, opts Options) error {
-	doc, err := h.Render(opts)
+	return h.WritePDFContext(context.Background(), w, opts)
+}
+
+// WritePDFContext is WritePDF with a context, which the rendering and the
+// writing use as RenderContext and Document.WritePDFContext do.
+func (h *HTML) WritePDFContext(ctx context.Context, w io.Writer, opts Options) error {
+	doc, err := h.RenderContext(ctx, opts)
 	if err != nil {
 		return err
 	}
-	return doc.WritePDF(w, opts)
+	return doc.WritePDFContext(ctx, w, opts)
 }
 
 // WriteFile renders the document and writes it as a PDF file at path.
 func (h *HTML) WriteFile(path string, opts Options) error {
-	doc, err := h.Render(opts)
+	return h.WriteFileContext(context.Background(), path, opts)
+}
+
+// WriteFileContext is WriteFile with a context, which the rendering and the
+// writing use as RenderContext and Document.WriteFileContext do.
+func (h *HTML) WriteFileContext(ctx context.Context, path string, opts Options) error {
+	doc, err := h.RenderContext(ctx, opts)
 	if err != nil {
 		return err
 	}
-	return doc.WriteFile(path, opts)
+	return doc.WriteFileContext(ctx, path, opts)
 }

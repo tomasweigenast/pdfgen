@@ -2,6 +2,7 @@ package pdfgen
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -184,7 +185,20 @@ func metadataOf(m *html.Metadata) Metadata {
 // and compress their files. Separate documents can be rendered and written
 // concurrently; the renderings and writings that share a FontConfiguration
 // take turns to use it.
+//
+// WritePDF is WritePDFContext with context.Background().
 func (d *Document) WritePDF(w io.Writer, opts Options) error {
+	return d.WritePDFContext(context.Background(), w, opts)
+}
+
+// WritePDFContext is WritePDF with a context. The attachments and the
+// files of the options are fetched with ctx, and the writing stops once ctx
+// is done, with an error for which errors.Is reports context.Canceled or
+// context.DeadlineExceeded. Nothing is written to w then.
+func (d *Document) WritePDFContext(ctx context.Context, w io.Writer, opts Options) error {
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("write PDF: %w", err)
+	}
 	if d == nil || d.doc == nil {
 		return errNoDocument
 	}
@@ -202,8 +216,8 @@ func (d *Document) WritePDF(w io.Writer, opts Options) error {
 		PDFVersion:   opts.PDFVersion,
 		Identifier:   opts.PDFIdentifier,
 
-		Fetcher:                 internalFetcher(d.fetcher),
-		Attachments:             attachmentsOf(opts.Attachments),
+		Fetcher:                 withContext(internalFetcher(d.fetcher), ctx),
+		Attachments:             attachmentsOf(ctx, opts.Attachments),
 		AttachmentRelationships: opts.AttachmentRelationships,
 		Variant:                 opts.PDFVariant,
 		Forms:                   opts.PDFForms,
@@ -215,6 +229,7 @@ func (d *Document) WritePDF(w io.Writer, opts Options) error {
 		FullFonts:               opts.FullFonts,
 		Hinting:                 opts.Hinting,
 		Logger:                  opts.Logger,
+		Cancel:                  ctx,
 	}
 	if pdfOpts.Logger == nil {
 		pdfOpts.Logger = d.logger
@@ -235,7 +250,16 @@ var errNoDocument = errors.New("write PDF: the document has no content: get it f
 
 // WriteFile writes the document as a PDF file at path. A partial file is
 // removed when writing fails.
-func (d *Document) WriteFile(path string, opts Options) (err error) {
+//
+// WriteFile is WriteFileContext with context.Background().
+func (d *Document) WriteFile(path string, opts Options) error {
+	return d.WriteFileContext(context.Background(), path, opts)
+}
+
+// WriteFileContext is WriteFile with a context, which the writing uses as
+// WritePDFContext does. No file is left at path when ctx is done before the
+// writing ends.
+func (d *Document) WriteFileContext(ctx context.Context, path string, opts Options) (err error) {
 	if d == nil || d.doc == nil {
 		return errNoDocument
 	}
@@ -252,7 +276,7 @@ func (d *Document) WriteFile(path string, opts Options) (err error) {
 		}
 	}()
 	out := bufio.NewWriter(f)
-	if err = d.WritePDF(out, opts); err == nil {
+	if err = d.WritePDFContext(ctx, out, opts); err == nil {
 		err = out.Flush()
 	}
 	if cerr := f.Close(); err == nil && cerr != nil {

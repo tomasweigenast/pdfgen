@@ -47,11 +47,23 @@ func HTMLFromFile(path string, o ...SourceOption) (*HTML, error) {
 // HTMLFromURL fetches and parses an HTML document. Unless WithBaseURL says
 // otherwise, relative references resolve against the final URL of the
 // response, after redirects.
+//
+// HTMLFromURL is HTMLFromURLContext with context.Background().
 func HTMLFromURL(url string, o ...SourceOption) (*HTML, error) {
+	return HTMLFromURLContext(context.Background(), url, o...)
+}
+
+// HTMLFromURLContext is HTMLFromURL with a context, which the fetch uses.
+// The resources of the document are fetched when it is rendered, with the
+// context of the rendering.
+func HTMLFromURLContext(ctx context.Context, url string, o ...SourceOption) (*HTML, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("fetch document: %w", err)
+	}
 	c := newSourceConfig(o)
 	c.fetcher = c.fetcherOrDefault()
 	defer closeIdleFetcher(c.fetcher)
-	src, err := urls.OpenURL(context.Background(), internalFetcher(c.fetcher), url, c.baseURL)
+	src, err := urls.OpenURL(ctx, internalFetcher(c.fetcher), url, c.baseURL)
 	if err != nil {
 		return nil, fmt.Errorf("fetch document: %w", err)
 	}
@@ -70,11 +82,21 @@ func HTMLFromReader(r io.Reader, o ...SourceOption) (*HTML, error) {
 
 // HTMLGuess opens s as a URL when it starts with a scheme, and as a file
 // path otherwise.
+//
+// HTMLGuess is HTMLGuessContext with context.Background().
 func HTMLGuess(s string, o ...SourceOption) (*HTML, error) {
+	return HTMLGuessContext(context.Background(), s, o...)
+}
+
+// HTMLGuessContext is HTMLGuess with a context, which fetching a URL uses.
+func HTMLGuessContext(ctx context.Context, s string, o ...SourceOption) (*HTML, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("fetch document: %w", err)
+	}
 	c := newSourceConfig(o)
 	c.fetcher = c.fetcherOrDefault()
 	defer closeIdleFetcher(c.fetcher)
-	src, err := urls.Guess(context.Background(), internalFetcher(c.fetcher), s, c.baseURL)
+	src, err := urls.Guess(ctx, internalFetcher(c.fetcher), s, c.baseURL)
 	if err != nil {
 		return nil, err
 	}

@@ -1,6 +1,7 @@
 package layout
 
 import (
+	"context"
 	"errors"
 	"github.com/tomasweigenast/pdfgen/internal/css/computed"
 	"log/slog"
@@ -79,6 +80,9 @@ type Context struct {
 	// the current pass of the layout (see cachedIntrinsicWidth).
 	intrinsicWidths map[intrinsicKey]float64
 	err             error
+	// Cancel, when not nil, stops the layout once it is done: Err
+	// returns its error.
+	Cancel context.Context
 
 	// repeatedBoxes counts the boxes that pages repeat, up to
 	// maxRepeatedBoxes; repeatedBoxesLimit lowers that limit in tests.
@@ -154,6 +158,11 @@ func NewContext(builder *boxes.Builder) *Context {
 func (ctx *Context) Err() error {
 	if ctx.err != nil {
 		return ctx.err
+	}
+	if ctx.Cancel != nil {
+		if err := ctx.Cancel.Err(); err != nil {
+			return err
+		}
 	}
 	if ctx.Builder != nil {
 		return ctx.Builder.Err()

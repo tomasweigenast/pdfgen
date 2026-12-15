@@ -1,6 +1,7 @@
 package pdf
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"log/slog"
@@ -78,6 +79,17 @@ type Options struct {
 	// Logger receives the warnings and errors of the writing; nil means
 	// logging.Logger.
 	Logger *slog.Logger
+	// Cancel, when not nil, stops the writing once it is done, between
+	// pages and before the file is written.
+	Cancel context.Context
+}
+
+// canceled returns the error of opts.Cancel once it is done.
+func (opts *Options) canceled() error {
+	if opts.Cancel == nil {
+		return nil
+	}
+	return opts.Cancel.Err()
 }
 
 // Attachment is a file to embed in the PDF file.
@@ -146,6 +158,9 @@ func Generate(doc *Document, w io.Writer, opts Options) error {
 		return err
 	}
 
+	if err := opts.canceled(); err != nil {
+		return err
+	}
 	if opts.Finisher != nil {
 		if err := opts.Finisher(file); err != nil {
 			return fmt.Errorf("finisher: %w", err)
@@ -210,6 +225,9 @@ func paintDocument(file *writer.PDF, doc *Document, scale float64, compress bool
 	var pages []variants.Page
 	linkedFiles := &anchors.LinkedFiles{Logger: opts.Logger}
 	for i, page := range doc.Pages {
+		if err := opts.canceled(); err != nil {
+			return err
+		}
 		var marks *stream.Tags
 		var links, widgets anchors.BoxAnnotations
 		if opts.Tags {

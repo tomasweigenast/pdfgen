@@ -233,3 +233,30 @@ func (a fetcherAdapter) Fetch(ctx context.Context, url string, headers http.Head
 	}
 	return out, nil
 }
+
+// contextFetcher fetches with ctx the resources that are requested with a
+// context that cannot be canceled, so that the context of a rendering or a
+// writing reaches every fetch made for it.
+type contextFetcher struct {
+	f   urls.Fetcher
+	ctx context.Context
+}
+
+// withContext returns f fetching with ctx, or f itself when ctx cannot be
+// canceled.
+func withContext(f urls.Fetcher, ctx context.Context) urls.Fetcher {
+	if f == nil || ctx.Done() == nil {
+		return f
+	}
+	return contextFetcher{f, ctx}
+}
+
+func (c contextFetcher) Fetch(ctx context.Context, url string, headers http.Header) (*urls.Response, error) {
+	if err := c.ctx.Err(); err != nil {
+		return nil, err
+	}
+	if ctx.Done() == nil {
+		ctx = c.ctx
+	}
+	return c.f.Fetch(ctx, url, headers)
+}

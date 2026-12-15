@@ -40,11 +40,21 @@ func CSSFromFile(path string, o ...SourceOption) (*CSS, error) {
 
 // CSSFromURL fetches a stylesheet. Unless WithBaseURL says otherwise,
 // relative URLs in it resolve against the final URL of the response.
+//
+// CSSFromURL is CSSFromURLContext with context.Background().
 func CSSFromURL(url string, o ...SourceOption) (*CSS, error) {
+	return CSSFromURLContext(context.Background(), url, o...)
+}
+
+// CSSFromURLContext is CSSFromURL with a context, which the fetch uses.
+func CSSFromURLContext(ctx context.Context, url string, o ...SourceOption) (*CSS, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("fetch stylesheet: %w", err)
+	}
 	c := newSourceConfig(o)
 	fetcher := c.fetcherOrDefault()
 	defer closeIdleFetcher(fetcher)
-	src, err := urls.OpenURL(context.Background(), internalFetcher(fetcher), url, c.baseURL)
+	src, err := urls.OpenURL(ctx, internalFetcher(fetcher), url, c.baseURL)
 	if err != nil {
 		return nil, fmt.Errorf("fetch stylesheet: %w", err)
 	}
@@ -61,11 +71,21 @@ func CSSFromReader(r io.Reader, o ...SourceOption) (*CSS, error) {
 
 // CSSGuess opens s as a URL when it starts with a scheme, and as a file path
 // otherwise.
+//
+// CSSGuess is CSSGuessContext with context.Background().
 func CSSGuess(s string, o ...SourceOption) (*CSS, error) {
+	return CSSGuessContext(context.Background(), s, o...)
+}
+
+// CSSGuessContext is CSSGuess with a context, which fetching a URL uses.
+func CSSGuessContext(ctx context.Context, s string, o ...SourceOption) (*CSS, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("fetch stylesheet: %w", err)
+	}
 	c := newSourceConfig(o)
 	fetcher := c.fetcherOrDefault()
 	defer closeIdleFetcher(fetcher)
-	src, err := urls.Guess(context.Background(), internalFetcher(fetcher), s, c.baseURL)
+	src, err := urls.Guess(ctx, internalFetcher(fetcher), s, c.baseURL)
 	if err != nil {
 		return nil, err
 	}
@@ -91,13 +111,13 @@ func readCSS(src *urls.Source, c *sourceConfig) (*CSS, error) {
 // stylesheet parses the stylesheet in env. A stylesheet made with its own
 // media type or fetcher keeps them for its @media and @import rules. The
 // error is a fatal fetching error met while importing other stylesheets.
-func (c *CSS) stylesheet(env *cascade.Environment) (*cascade.Stylesheet, error) {
+func (c *CSS) stylesheet(ctx context.Context, env *cascade.Environment) (*cascade.Stylesheet, error) {
 	local := *env
 	if c.mediaType != "" {
 		local.MediaType = c.mediaType
 	}
 	if c.fetcher != nil {
-		local.Fetcher = internalFetcher(c.fetcher)
+		local.Fetcher = withContext(internalFetcher(c.fetcher), ctx)
 	}
 	sheet := cascade.ParseStylesheet(c.text, c.baseURL, &local)
 	if err := local.Err(); err != nil {
