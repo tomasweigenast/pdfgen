@@ -28,6 +28,7 @@ func TestInstalledFaceReadsOnlyTheOutlinesItUses(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	fontfile.MapWritableFilesForTest(t)
 	file, err := fontfile.Open(path)
 	if err != nil {
 		t.Fatal(err)

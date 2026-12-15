@@ -77,7 +77,7 @@ func fetchBody(t *testing.T, f Fetcher, url string, headers http.Header) (*Respo
 
 func TestFetchHTTPDecodesGzip(t *testing.T) {
 	root := newTestServer(t)
-	resp, body := fetchBody(t, NewDefaultFetcher(), root+"/gzip", nil)
+	resp, body := fetchBody(t, loopbackFetcher(), root+"/gzip", nil)
 	if body != "<html test=ok>" {
 		t.Errorf("body = %q", body)
 	}
@@ -94,7 +94,7 @@ func TestFetchHTTPDecodesGzip(t *testing.T) {
 
 func TestFetchHTTPEmptyGzipBodyFailsOnRead(t *testing.T) {
 	root := newTestServer(t)
-	resp, err := NewDefaultFetcher().Fetch(context.Background(), root+"/empty-gzip", nil)
+	resp, err := loopbackFetcher().Fetch(context.Background(), root+"/empty-gzip", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +106,7 @@ func TestFetchHTTPEmptyGzipBodyFailsOnRead(t *testing.T) {
 
 func TestFetchHTTPFollowsRedirects(t *testing.T) {
 	root := newTestServer(t)
-	resp, body := fetchBody(t, NewDefaultFetcher(), root+"/redirect", nil)
+	resp, body := fetchBody(t, loopbackFetcher(), root+"/redirect", nil)
 	if body != "<html test=ok>" {
 		t.Errorf("body = %q", body)
 	}
@@ -124,10 +124,10 @@ func TestFetchHTTPErrors(t *testing.T) {
 		path    string
 		want    string
 	}{
-		{"missing", NewDefaultFetcher(), "/bad", "404"},
-		{"unauthorized", NewDefaultFetcher(), "/auth", "401"},
+		{"missing", loopbackFetcher(), "/bad", "404"},
+		{"unauthorized", loopbackFetcher(), "/auth", "401"},
 		{"redirect not followed", noRedirects, "/redirect", "301"},
-		{"redirect loop", NewDefaultFetcher(), "/redirect-loop", "infinite loop"},
+		{"redirect loop", loopbackFetcher(), "/redirect-loop", "infinite loop"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -145,7 +145,7 @@ func TestFetchHTTPErrors(t *testing.T) {
 
 func TestFetchHTTPStatusError(t *testing.T) {
 	root := newTestServer(t)
-	_, err := NewDefaultFetcher().Fetch(context.Background(), root+"/bad", nil)
+	_, err := loopbackFetcher().Fetch(context.Background(), root+"/bad", nil)
 	var he *HTTPError
 	if !errors.As(err, &he) || he.Status != http.StatusNotFound {
 		t.Fatalf("err = %v, want *HTTPError with status 404", err)
@@ -154,7 +154,7 @@ func TestFetchHTTPStatusError(t *testing.T) {
 
 func TestFetchFailOnErrors(t *testing.T) {
 	root := newTestServer(t)
-	f := NewDefaultFetcher()
+	f := loopbackFetcher()
 	f.FailOnErrors = true
 	fetchBody(t, f, root+"/redirect", nil)
 
@@ -193,7 +193,7 @@ func TestFetchHTTPHeaders(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			f := NewDefaultFetcher()
+			f := loopbackFetcher()
 			f.Header = tt.header
 			_, err := f.Fetch(context.Background(), root+"/auth", tt.perCall)
 			if (err == nil) != tt.ok {
@@ -205,7 +205,7 @@ func TestFetchHTTPHeaders(t *testing.T) {
 
 func TestFetchHTTPDefaultHeaders(t *testing.T) {
 	root := newTestServer(t)
-	f := NewDefaultFetcher()
+	f := loopbackFetcher()
 	f.Header = http.Header{"X-Test": {"1"}, "Accept": {"text/css"}}
 	_, body := fetchBody(t, f, root+"/echo-ua", nil)
 	if want := UserAgent + "|text/css|1"; body != want {
@@ -224,7 +224,7 @@ func TestFetchHTTPTimeout(t *testing.T) {
 	t.Cleanup(srv.Close)
 	t.Cleanup(func() { close(release) })
 
-	f := NewDefaultFetcher()
+	f := loopbackFetcher()
 	f.Timeout = 50 * time.Millisecond
 	start := time.Now()
 	if _, err := f.Fetch(context.Background(), srv.URL, nil); err == nil {
@@ -239,7 +239,7 @@ func TestFetchHTTPContextCancelled(t *testing.T) {
 	root := newTestServer(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := NewDefaultFetcher().Fetch(ctx, root+"/gzip", nil); !errors.Is(err, context.Canceled) {
+	if _, err := loopbackFetcher().Fetch(ctx, root+"/gzip", nil); !errors.Is(err, context.Canceled) {
 		t.Errorf("err = %v, want context.Canceled", err)
 	}
 }
@@ -276,7 +276,7 @@ func TestFetchAllowedProtocols(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			f := NewDefaultFetcher()
+			f := loopbackFetcher()
 			f.AllowedProtocols = tt.allowed
 			resp, err := f.Fetch(context.Background(), tt.url, nil)
 			if tt.ok {
@@ -294,7 +294,7 @@ func TestFetchAllowedProtocols(t *testing.T) {
 }
 
 func TestFetchUnsupportedSchemes(t *testing.T) {
-	f := NewDefaultFetcher()
+	f := loopbackFetcher()
 	tests := []struct{ url, want string }{
 		{"ftp://example.org/file.css", "FTP is not supported"},
 		{"gopher://example.org/", "unknown url type: gopher"},
@@ -328,7 +328,7 @@ func TestFetchData(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			resp, body := fetchBody(t, NewDefaultFetcher(), tt.url, nil)
+			resp, body := fetchBody(t, loopbackFetcher(), tt.url, nil)
 			if body != tt.body {
 				t.Errorf("body = %q, want %q", body, tt.body)
 			}
@@ -341,7 +341,7 @@ func TestFetchData(t *testing.T) {
 
 func TestFetchDataMalformed(t *testing.T) {
 	for _, url := range []string{"data:text/plain", "data:text/plain;base64,A"} {
-		if _, err := NewDefaultFetcher().Fetch(context.Background(), url, nil); err == nil {
+		if _, err := loopbackFetcher().Fetch(context.Background(), url, nil); err == nil {
 			t.Errorf("Fetch(%q) succeeded", url)
 		}
 	}
@@ -373,7 +373,7 @@ func TestFetchFile(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			resp, body := fetchBody(t, NewDefaultFetcher(), tt.url, nil)
+			resp, body := fetchBody(t, loopbackFetcher(), tt.url, nil)
 			if body != tt.body || resp.MIMEType != tt.mime || resp.Status != 200 {
 				t.Errorf("got %q (%s, %d), want %q (%s)", body, resp.MIMEType, resp.Status, tt.body, tt.mime)
 			}
@@ -393,7 +393,7 @@ func TestFetchFileErrors(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if _, err := NewDefaultFetcher().Fetch(context.Background(), tt.url, nil); err == nil {
+			if _, err := loopbackFetcher().Fetch(context.Background(), tt.url, nil); err == nil {
 				t.Error("no error")
 			}
 		})
@@ -436,7 +436,7 @@ func TestFetchHTTPLeavesOtherCodingsUndecoded(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	for coding, want := range bodies {
-		resp, body := fetchBody(t, NewDefaultFetcher(), srv.URL+"/"+coding, nil)
+		resp, body := fetchBody(t, loopbackFetcher(), srv.URL+"/"+coding, nil)
 		if body != string(want) {
 			t.Errorf("%s: body decoded, got %q", coding, body)
 		}
@@ -452,11 +452,11 @@ func TestFetchHTTPSUsesTLSConfig(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	if _, err := NewDefaultFetcher().Fetch(context.Background(), srv.URL, nil); err == nil {
+	if _, err := loopbackFetcher().Fetch(context.Background(), srv.URL, nil); err == nil {
 		t.Error("certificate of an unknown authority accepted")
 	}
 
-	f := NewDefaultFetcher()
+	f := loopbackFetcher()
 	f.TLSConfig = srv.Client().Transport.(*http.Transport).TLSClientConfig
 	if _, body := fetchBody(t, f, srv.URL, nil); body != "secure" {
 		t.Errorf("body = %q", body)

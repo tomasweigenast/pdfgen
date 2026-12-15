@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"reflect"
 	"sync"
 	"time"
 
@@ -159,6 +160,7 @@ func (f *DefaultFetcher) internal() *urls.DefaultFetcher {
 			Header:               f.Header.Clone(),
 			AllowedProtocols:     f.AllowedProtocols,
 			AllowRedirects:       f.AllowRedirects,
+			FailOnErrors:         f.FailOnErrors,
 			BlockPrivateNetworks: !f.AllowPrivateNetworks,
 		}
 	})
@@ -170,7 +172,13 @@ func (f *DefaultFetcher) internal() *urls.DefaultFetcher {
 func (f *DefaultFetcher) Fetch(ctx context.Context, url string, headers http.Header) (*Response, error) {
 	resp, err := f.internal().Fetch(ctx, url, headers)
 	if err != nil {
-		var cause error = err
+		// The internal fetcher makes the errors fatal itself, since the
+		// internal packages call it directly. Here that is done below.
+		var internalFatal *urls.FatalError
+		if errors.As(err, &internalFatal) {
+			err = internalFatal.Err
+		}
+		var cause error = publicCause(err)
 		var fetchErr *urls.FetchError
 		if errors.As(err, &fetchErr) {
 			cause = publicCause(fetchErr.Err)
@@ -208,6 +216,43 @@ func closeIdleFetcher(f Fetcher) {
 	}
 }
 
+// publicFatalError is the error of a fatal fetch of an internal default
+// fetcher, which errors.As also matches to a *FatalError.
+type publicFatalError struct {
+	err error
+	pub *FatalError
+}
+
+func (e *publicFatalError) Error() string { return e.err.Error() }
+func (e *publicFatalError) Unwrap() error { return e.err }
+
+func (e *publicFatalError) As(target any) bool {
+	if t, ok := target.(**FatalError); ok {
+		*t = e.pub
+		return true
+	}
+	return false
+}
+
+// publicFatal returns err so that errors.As finds a *FatalError in it when it
+// holds the fatal error of an internal default fetcher.
+func publicFatal(err error) error {
+	var pub *FatalError
+	if err == nil || errors.As(err, &pub) {
+		return err
+	}
+	var fatal *urls.FatalError
+	if !errors.As(err, &fatal) {
+		return err
+	}
+	cause := fatal.Err
+	var fetchErr *urls.FetchError
+	if errors.As(cause, &fetchErr) {
+		cause = publicCause(fetchErr.Err)
+	}
+	return &publicFatalError{err: err, pub: &FatalError{URL: fatal.URL, Err: cause}}
+}
+
 // fetcherAdapter serves a Fetcher to the internal packages. It is a
 // comparable value, so that adapters of the same fetcher are equal.
 type fetcherAdapter struct{ f Fetcher }
@@ -216,6 +261,17 @@ type fetcherAdapter struct{ f Fetcher }
 func internalFetcher(f Fetcher) urls.Fetcher {
 	if f == nil {
 		return nil
+	}
+	if d, ok := f.(*DefaultFetcher); ok {
+		// The internal packages see the policy of a default fetcher, to
+		// restrict the documents that may load local files and to share
+		// what renderings with the same policy fetched.
+		return d.internal()
+	}
+	if !reflect.TypeOf(f).Comparable() {
+		// Adapters are map keys of the caches: a fetcher that cannot be
+		// compared is the same only as itself.
+		return &fetcherAdapter{f}
 	}
 	return fetcherAdapter{f}
 }

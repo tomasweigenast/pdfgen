@@ -78,11 +78,15 @@ func (m *Matcher) Match(el Element) []Match {
 // elements can reuse the storage of the previous result. The result is
 // only valid until out is reused.
 func (m *Matcher) MatchInto(el Element, out []Match) []Match {
+	return m.MatchIntoCache(el, out, nil)
+}
+
+// matchInto is MatchInto with the memo of the element.
+func (m *Matcher) matchInto(el Element, out []Match, cache *memo) []Match {
 	out = out[:0]
-	var cache memo
 
 	if id := el.ID(); id != "" {
-		out = collect(el, m.byID[id], &cache, out)
+		out = collect(el, m.byID[id], cache, out)
 	}
 	if len(m.byClass) > 0 {
 		classes := el.Classes()
@@ -90,15 +94,15 @@ func (m *Matcher) MatchInto(el Element, out []Match) []Match {
 			if !firstOccurrence(classes, i) {
 				continue
 			}
-			out = collect(el, m.byClass[c], &cache, out)
+			out = collect(el, m.byClass[c], cache, out)
 		}
 	}
-	out = collect(el, m.byLocalName[syntax.AsciiLower(el.LocalName())], &cache, out)
-	out = collect(el, m.byNamespace[el.Namespace()], &cache, out)
+	out = collect(el, m.byLocalName[syntax.AsciiLower(el.LocalName())], cache, out)
+	out = collect(el, m.byNamespace[el.Namespace()], cache, out)
 	if _, ok := el.Attr("", "lang"); ok {
-		out = collect(el, m.langAttr, &cache, out)
+		out = collect(el, m.langAttr, cache, out)
 	}
-	out = collect(el, m.other, &cache, out)
+	out = collect(el, m.other, cache, out)
 
 	// Orders are unique, so the order does not depend on the sort being
 	// stable.
@@ -132,4 +136,24 @@ func collect(el Element, entries []entry, m *memo, out []Match) []Match {
 		}
 	}
 	return out
+}
+
+// Cache keeps what matching learns about the siblings of the elements, for
+// the matching of the other elements of the same document. Use one per
+// document and pass, never across documents changed in between. The zero
+// value is ready to use.
+type Cache struct {
+	m memo
+}
+
+// MatchIntoCache is MatchInto keeping in cache what can serve the next
+// elements. A nil cache keeps nothing.
+func (m *Matcher) MatchIntoCache(el Element, out []Match, cache *Cache) []Match {
+	if cache == nil {
+		return m.matchInto(el, out, &memo{})
+	}
+	// The results of the element itself are not kept for the next ones,
+	// which would make the memo grow with the document.
+	cache.m.results = nil
+	return m.matchInto(el, out, &cache.m)
 }

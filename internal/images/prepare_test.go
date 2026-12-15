@@ -48,7 +48,7 @@ func TestPreparedReducedImageReusesBothStreams(t *testing.T) {
 					source := loadResource(t, tc.file, Orientation{}, Options{DPI: 144})
 					r := *source
 					r.id = tc.file
-					if err := r.moveTo(store, ""); err != nil {
+					if err := r.moveTo(store, "", nil); err != nil {
 						t.Fatal(err)
 					}
 					for _, ratio := range []float64{rounded, tiny} {
@@ -105,7 +105,7 @@ func (s checkedReadStore) Get(key string) ([]byte, error) {
 func TestPrepareReadsCachedDiskStreamsWithinBudget(t *testing.T) {
 	disk := testStores(t)["disk"]
 	r := loadResource(t, "logo_small.png", Orientation{}, Options{DPI: 144})
-	if err := r.moveTo(disk, ""); err != nil {
+	if err := r.moveTo(disk, "", nil); err != nil {
 		t.Fatal(err)
 	}
 	saved := preparing
@@ -144,7 +144,7 @@ func TestPreparedReducedImageRequiresItsSoftMask(t *testing.T) {
 	source := loadResource(t, "logo_small.png", Orientation{}, Options{DPI: 144})
 	r := *source
 	store := NewMemoryStore()
-	if err := r.moveTo(store, ""); err != nil {
+	if err := r.moveTo(store, "", nil); err != nil {
 		t.Fatal(err)
 	}
 	// Simulate a preparation that only wrote the color stream.
@@ -189,7 +189,7 @@ func TestReducedStreamReusedByAnotherRaster(t *testing.T) {
 				t.Run(file, func(t *testing.T) {
 					first := loadResource(t, file, Orientation{}, opts)
 					first.id = file
-					if err := first.moveTo(store, ""); err != nil {
+					if err := first.moveTo(store, "", nil); err != nil {
 						t.Fatal(err)
 					}
 					if err := first.Prepare(nil, ratio); err != nil {
@@ -198,7 +198,7 @@ func TestReducedStreamReusedByAnotherRaster(t *testing.T) {
 
 					second := loadResource(t, file, Orientation{}, opts)
 					second.id = file
-					if err := second.moveTo(store, ""); err != nil {
+					if err := second.moveTo(store, "", nil); err != nil {
 						t.Fatal(err)
 					}
 					// Only a hit on the reduced streams can prepare the image

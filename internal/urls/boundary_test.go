@@ -28,7 +28,7 @@ func TestFetchHTTPBodyLimitIsExact(t *testing.T) {
 	}))
 	defer srv.Close()
 	for path, wantErr := range map[string]bool{"/at": false, "/over": true} {
-		resp, err := NewDefaultFetcher().Fetch(context.Background(), srv.URL+path, nil)
+		resp, err := loopbackFetcher().Fetch(context.Background(), srv.URL+path, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -61,7 +61,7 @@ func TestFetchHTTPRedirectChainsAreBounded(t *testing.T) {
 	defer srv.Close()
 	for _, path := range []string{"/loop", "/chain/0"} {
 		hits.Store(0)
-		_, err := NewDefaultFetcher().Fetch(context.Background(), srv.URL+path, nil)
+		_, err := loopbackFetcher().Fetch(context.Background(), srv.URL+path, nil)
 		if err == nil || !strings.Contains(err.Error(), "redirect") {
 			t.Errorf("%s: err = %v; want a redirect error", path, err)
 		}
@@ -83,7 +83,7 @@ func TestFetchHTTPRedirectDropsCredentialsForOtherHosts(t *testing.T) {
 	target := strings.Replace(other.URL, "127.0.0.1", "localhost", 1) + "/x"
 	srv := httptest.NewServer(http.RedirectHandler(target, http.StatusFound))
 	defer srv.Close()
-	f := NewDefaultFetcher()
+	f := loopbackFetcher()
 	f.Header = http.Header{"Authorization": {"Bearer secret"}, "Cookie": {"session=secret"}}
 	resp, err := f.Fetch(context.Background(), srv.URL, nil)
 	if err != nil {
@@ -100,7 +100,7 @@ func TestFetchHTTPRedirectDropsCredentialsForOtherHosts(t *testing.T) {
 
 // An empty AllowedProtocols refuses every scheme, local ones included.
 func TestFetchNoAllowedProtocolRefusesEverything(t *testing.T) {
-	f := NewDefaultFetcher()
+	f := loopbackFetcher()
 	f.AllowedProtocols = []string{}
 	for _, u := range []string{"data:,x", PathToURL(t.TempDir()), "http://127.0.0.1:1/", "https://example.invalid/"} {
 		if _, err := f.Fetch(context.Background(), u, nil); err == nil || !strings.Contains(err.Error(), "disallowed protocol") {
@@ -113,7 +113,7 @@ func TestFetchNoAllowedProtocolRefusesEverything(t *testing.T) {
 // the next read started, does not cancel that next read.
 func TestIdleBodyLateTimerCallbackIsIgnored(t *testing.T) {
 	cancelled := false
-	b := newIdleBody(io.NopCloser(strings.NewReader("")), time.Hour, func() { cancelled = true })
+	b := newIdleBody(context.Background(), io.NopCloser(strings.NewReader("")), time.Hour, func() { cancelled = true })
 	defer b.timer.Stop()
 	b.setReading(true)
 	b.expire() // the late callback of the timer of an earlier read

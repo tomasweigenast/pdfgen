@@ -23,7 +23,8 @@ func TestOutputIntentOfSRGBEmbedsTheProfile(t *testing.T) {
 func TestOutputIntentFromDeclaredCMYKProfile(t *testing.T) {
 	testutil.AssertNoLogs(t)
 	h := fromString(t, `<style>@color-profile device-cmyk { src: url(`+testutil.ResourceURL(t, "cmyk.icc")+
-		`); components: c, m, y, k }</style><div style="color: device-cmyk(1 0 0 0)">test`)
+		`); components: c, m, y, k }</style><div style="color: device-cmyk(1 0 0 0)">test`,
+		pdfgen.WithBaseURL(testutil.ResourceURL(t, "")))
 	out := render(t, h, pdfgen.Options{UncompressedPDF: true})
 	if !bytes.Contains(out, []byte("/OutputIntents")) {
 		t.Error("PDF has no output intent")

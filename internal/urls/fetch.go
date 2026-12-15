@@ -12,6 +12,8 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
+	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -115,22 +117,43 @@ type DefaultFetcher struct {
 	// document cannot make the renderer reach the machine or network it
 	// runs on. The check is made on the address being dialled, after name
 	// resolution, so that it also holds for redirects and for names that
-	// resolve differently from one lookup to the next. When a proxy is
-	// configured in the environment, the proxy is what is dialled and
-	// checked, not the final host, and a proxy on a private address makes
-	// every HTTP fetch fail. It does not restrict file: URLs; use
-	// AllowedProtocols for that.
+	// resolve differently from one lookup to the next. The proxy of the
+	// environment (HTTP_PROXY, HTTPS_PROXY) is not used while it is set.
+	// It does not restrict file: URLs; use AllowedProtocols for that.
+	// NewDefaultFetcher sets it.
 	BlockPrivateNetworks bool
+
+	// maxDuration bounds the whole of an HTTP fetch, from the request to
+	// the end of the body, whose bytes Timeout bounds only one wait at a
+	// time. Zero means no limit.
+	maxDuration time.Duration
+	// proxy chooses the proxy of a request, like http.Transport.Proxy.
+	// Nil uses the proxy of the environment, unless private networks
+	// are blocked: then no proxy is used.
+	proxy func(*http.Request) (*url.URL, error)
+	// fileRoot, when set, is the only folder that file: URLs may name:
+	// files outside it, also through symbolic links, are refused.
+	fileRoot string
 
 	once   sync.Once
 	client *http.Client
 }
 
 // NewDefaultFetcher returns a fetcher with a 10 second timeout that follows
-// redirects.
+// redirects, and whose HTTP fetches take at most DefaultMaxDuration.
 func NewDefaultFetcher() *DefaultFetcher {
-	return &DefaultFetcher{Timeout: 10 * time.Second, AllowRedirects: true}
+	return &DefaultFetcher{Timeout: 10 * time.Second, AllowRedirects: true, BlockPrivateNetworks: true, maxDuration: DefaultMaxDuration}
 }
+
+// DefaultMaxDuration is the longest an HTTP fetch of NewDefaultFetcher may
+// take in total: a server that sends a byte now and then, each within
+// Timeout, must not hold the rendering for hours. Resources of documents
+// arrive in a few seconds even on slow links.
+const DefaultMaxDuration = 60 * time.Second
+
+// errFetchTooLong is returned when an HTTP fetch takes longer than its
+// maximum duration.
+var errFetchTooLong = errors.New("the fetch took too long")
 
 // maxRedirects and maxRepeats bound a redirect chain and the number of times
 // it may come back to the same URL.
@@ -139,17 +162,52 @@ const (
 	maxRepeats   = 4
 )
 
+// envProxy is the proxy of the environment. It is a variable only so that
+// tests can replace it.
+var envProxy = http.ProxyFromEnvironment
+
 func (f *DefaultFetcher) httpClient() *http.Client {
 	f.once.Do(func() {
 		dialer := &net.Dialer{Timeout: f.Timeout}
+		dial := dialer.DialContext
+		proxy := f.proxy
 		if f.BlockPrivateNetworks {
-			dialer.Control = func(_, address string, _ syscall.RawConn) error {
+			// The check is made on the dialled address. Through a proxy,
+			// that is the proxy's: the proxy of the environment is not
+			// used, and a proxy set on the fetcher is trusted, the hosts
+			// it is asked for being checked before the request instead.
+			checked := *dialer
+			checked.Control = func(_, address string, _ syscall.RawConn) error {
 				return blockedAddress(address)
 			}
+			dial = checked.DialContext
+			if proxy != nil {
+				var proxies sync.Map
+				explicit := proxy
+				proxy = func(req *http.Request) (*url.URL, error) {
+					u, err := explicit(req)
+					if u == nil || err != nil {
+						return u, err
+					}
+					if err := checkHost(req.Context(), req.URL); err != nil {
+						return nil, err
+					}
+					proxies.Store(canonicalAddr(u), true)
+					return u, nil
+				}
+				dial = func(ctx context.Context, network, addr string) (net.Conn, error) {
+					if _, ok := proxies.Load(addr); ok {
+						return dialer.DialContext(ctx, network, addr)
+					}
+					return checked.DialContext(ctx, network, addr)
+				}
+			}
+		} else if proxy == nil {
+			proxy = func(req *http.Request) (*url.URL, error) { return envProxy(req) }
 		}
 		transport := &http.Transport{
-			Proxy:                 http.ProxyFromEnvironment,
-			DialContext:           dialer.DialContext,
+			Proxy:                 proxy,
+			DialContext:           dial,
 			TLSClientConfig:       f.TLSConfig,
 			TLSHandshakeTimeout:   f.Timeout,
 			ResponseHeaderTimeout: f.Timeout,
@@ -174,7 +232,7 @@ const idleConnTimeout = 90 * time.Second
 // the goroutines that serve it, behind. The requests in progress are not
 // affected, and later ones open new connections.
 func CloseIdle(f Fetcher) {
-	if d, ok := f.(*DefaultFetcher); ok && d != nil {
+	if d, ok := Unwrap(f).(*DefaultFetcher); ok && d != nil {
 		d.httpClient().CloseIdleConnections()
 	}
 }
@@ -185,6 +243,20 @@ func (f *DefaultFetcher) checkRedirect(req *http.Request, via []*http.Request) e
 	}
 	if !f.protocolAllowed(req.URL.Scheme) {
 		return fmt.Errorf("redirect to a URI that uses a disallowed protocol: %s", req.URL)
+	}
+	prev := via[len(via)-1].URL
+	if strings.EqualFold(prev.Scheme, "https") && !strings.EqualFold(req.URL.Scheme, "https") {
+		return fmt.Errorf("redirect from HTTPS to an insecure URI: %s", req.URL)
+	}
+	if origin(req.URL) != origin(via[0].URL) {
+		// The headers of the caller are meant for the server it asked:
+		// net/http forwards them all, credentials aside, to whatever host
+		// a redirect names.
+		custom, _ := req.Context().Value(customHeadersKey{}).([]string)
+		for _, k := range custom {
+			req.Header.Del(k)
+		}
+		setDefaultHeaders(req.Header)
 	}
 	target := req.URL.String()
 	seen := map[string]int{target: 1}
@@ -263,6 +335,42 @@ func blockedAddress(address string) error {
 	return nil
 }
 
+// checkHost returns an error when the host of u is, or resolves to, an
+// address that blockedAddress refuses. It is used for requests sent
+// through a proxy, which resolves the name again: a name that resolves
+// differently from one lookup to the next can still reach a private
+// address through it.
+func checkHost(ctx context.Context, u *url.URL) error {
+	host := u.Hostname()
+	port := u.Port()
+	if port == "" {
+		port = "80"
+	}
+	if ip, err := netip.ParseAddr(host); err == nil {
+		return blockedAddress(netip.AddrPortFrom(ip, 0).String())
+	}
+	ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+	if err != nil {
+		return err
+	}
+	for _, ip := range ips {
+		if err := blockedAddress(net.JoinHostPort(ip.String(), port)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// canonicalAddr returns the host:port that the transport dials for a proxy
+// URL.
+func canonicalAddr(u *url.URL) string {
+	port := u.Port()
+	if port == "" {
+		port = map[string]string{"http": "80", "https": "443", "socks5": "1080", "socks5h": "1080"}[u.Scheme]
+	}
+	return net.JoinHostPort(u.Hostname(), port)
+}
+
 // Fetch implements Fetcher.
 func (f *DefaultFetcher) Fetch(ctx context.Context, url string, headers http.Header) (*Response, error) {
 	resp, err := f.fetch(ctx, url, headers)
@@ -285,7 +393,7 @@ func (f *DefaultFetcher) fetch(ctx context.Context, url string, headers http.Hea
 	}
 	switch scheme {
 	case "file":
-		return fetchFile(url)
+		return fetchFile(url, f.fileRoot)
 	case "data":
 		return fetchData(url)
 	case "http", "https":
@@ -297,23 +405,35 @@ func (f *DefaultFetcher) fetch(ctx context.Context, url string, headers http.Hea
 }
 
 func (f *DefaultFetcher) fetchHTTP(ctx context.Context, url string, headers http.Header) (*Response, error) {
-	ctx, cancel := context.WithCancel(ctx)
+	var cancel context.CancelFunc
+	if f.maxDuration > 0 {
+		ctx, cancel = context.WithTimeoutCause(ctx, f.maxDuration, errFetchTooLong)
+	} else {
+		ctx, cancel = context.WithCancel(ctx)
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		cancel()
 		return nil, err
 	}
-	req.Header.Set("User-Agent", UserAgent)
-	req.Header.Set("Accept", "*/*")
-	req.Header.Set("Accept-Encoding", "gzip")
+	setDefaultHeaders(req.Header)
+	var custom []string
 	for _, h := range []http.Header{f.Header, headers} {
 		for k, v := range h {
-			req.Header[http.CanonicalHeaderKey(k)] = slices.Clone(v)
+			k = http.CanonicalHeaderKey(k)
+			req.Header[k] = slices.Clone(v)
+			custom = append(custom, k)
 		}
+	}
+	if len(custom) > 0 {
+		req = req.WithContext(context.WithValue(req.Context(), customHeadersKey{}, custom))
 	}
 
 	resp, err := f.httpClient().Do(req)
 	if err != nil {
+		if errors.Is(context.Cause(ctx), errFetchTooLong) {
+			err = errFetchTooLong
+		}
 		cancel()
 		return nil, err
 	}
@@ -323,7 +443,7 @@ func (f *DefaultFetcher) fetchHTTP(ctx context.Context, url string, headers http
 		return nil, &HTTPError{Status: resp.StatusCode, URL: url}
 	}
 
-	body := decodeBody(newIdleBody(resp.Body, f.Timeout, cancel), resp.Header.Get("Content-Encoding"))
+	body := decodeBody(newIdleBody(ctx, resp.Body, f.Timeout, cancel), resp.Header.Get("Content-Encoding"))
 	resp.Header.Del("Content-Encoding")
 	out := &Response{
 		URL:    resp.Request.URL.String(),
@@ -336,6 +456,23 @@ func (f *DefaultFetcher) fetchHTTP(ctx context.Context, url string, headers http
 		out.RedirectedTo = out.URL
 	}
 	return out, nil
+}
+
+// setDefaultHeaders sets the headers that every request carries unless the
+// caller replaces them.
+func setDefaultHeaders(h http.Header) {
+	h.Set("User-Agent", UserAgent)
+	h.Set("Accept", "*/*")
+	h.Set("Accept-Encoding", "gzip")
+}
+
+// customHeadersKey is the context key of the names of the headers that the
+// caller added to a request.
+type customHeadersKey struct{}
+
+// origin returns the scheme, host and port of an HTTP URL.
+func origin(u *url.URL) string {
+	return strings.ToLower(u.Scheme) + "://" + strings.ToLower(canonicalAddr(u))
 }
 
 // parseContentType splits a Content-Type value into its lower-cased media
@@ -356,6 +493,9 @@ var errBodyTimeout = errors.New("timed out reading the response body")
 // spent inside Read counts: a caller may pause between reads for as long as
 // it likes. Closing it releases the request.
 type idleBody struct {
+	// ctx is the context of the request, whose cause tells a fetch that
+	// took too long from other cancellations.
+	ctx     context.Context
 	src     io.ReadCloser
 	timeout time.Duration
 	cancel  context.CancelFunc
@@ -370,8 +510,8 @@ type idleBody struct {
 	deadline time.Time
 }
 
-func newIdleBody(src io.ReadCloser, timeout time.Duration, cancel context.CancelFunc) *idleBody {
-	b := &idleBody{src: src, timeout: timeout, cancel: cancel}
+func newIdleBody(ctx context.Context, src io.ReadCloser, timeout time.Duration, cancel context.CancelFunc) *idleBody {
+	b := &idleBody{ctx: ctx, src: src, timeout: timeout, cancel: cancel}
 	if timeout > 0 {
 		b.timer = time.AfterFunc(timeout, b.expire)
 		b.timer.Stop()
@@ -404,7 +544,8 @@ func (b *idleBody) setReading(reading bool) {
 
 func (b *idleBody) Read(p []byte) (int, error) {
 	if b.timer == nil {
-		return b.src.Read(p)
+		n, err := b.src.Read(p)
+		return n, b.tooLong(err)
 	}
 	b.setReading(true)
 	b.timer.Reset(b.timeout)
@@ -418,7 +559,16 @@ func (b *idleBody) Read(p []byte) (int, error) {
 		}
 		b.mu.Unlock()
 	}
-	return n, err
+	return n, b.tooLong(err)
+}
+
+// tooLong returns errFetchTooLong for a read error caused by the end of
+// the time allowed for the whole fetch.
+func (b *idleBody) tooLong(err error) error {
+	if err != nil && err != io.EOF && b.ctx != nil && errors.Is(context.Cause(b.ctx), errFetchTooLong) {
+		return errFetchTooLong
+	}
+	return err
 }
 
 func (b *idleBody) Close() error {
@@ -480,7 +630,7 @@ func (d *decodedBody) Read(p []byte) (int, error) {
 
 func (d *decodedBody) Close() error { return d.src.Close() }
 
-func fetchFile(url string) (*Response, error) {
+func fetchFile(url, root string) (*Response, error) {
 	u, err := split(url)
 	if err != nil {
 		return nil, err
@@ -498,6 +648,11 @@ func fetchFile(url string) (*Response, error) {
 		// user's credentials, which a document must not be able to trigger.
 		return nil, fmt.Errorf("file URL names a network share: %s", url)
 	}
+	if root != "" {
+		if path, err = confine(path, root); err != nil {
+			return nil, err
+		}
+	}
 	// The type is checked on the open descriptor: openFile never blocks, so
 	// a FIFO without a writer cannot hang the rendering.
 	file, err := openFile(path)
@@ -514,6 +669,11 @@ func fetchFile(url string) (*Response, error) {
 		// has no reason to read them.
 		err = fmt.Errorf("%s is not a regular file", path)
 	}
+	if err == nil && info.Size() > maxDecodedBody {
+		// Consumers read a body whole: a document must not make the
+		// renderer load a disk image or a sparse file into memory.
+		err = fmt.Errorf("%s is too large: %d bytes", path, info.Size())
+	}
 	if err != nil {
 		file.Close()
 		return nil, err
@@ -527,9 +687,38 @@ func fetchFile(url string) (*Response, error) {
 	header.Set("Content-Type", mimeType)
 	header.Set("Content-Length", fmt.Sprint(info.Size()))
 	header.Set("Last-Modified", info.ModTime().UTC().Format(http.TimeFormat))
-	// The body is the *os.File itself, which consumers use to read
-	// unchanged files again.
-	return &Response{URL: url, Status: http.StatusOK, Header: header, MIMEType: mimeType, Body: file}, nil
+	body := &fileBody{decodedBody: decodedBody{src: file, open: func(r io.Reader) (io.Reader, error) { return r, nil }}, file: file, info: info}
+	return &Response{URL: url, Status: http.StatusOK, Header: header, MIMEType: mimeType, Body: body}, nil
+}
+
+// fileBody is the body of a regular file, bounded like an HTTP body in case
+// the file grows while it is read.
+type fileBody struct {
+	decodedBody
+	file *os.File
+	info os.FileInfo
+}
+
+func (b *fileBody) LocalFile() (string, os.FileInfo) { return b.file.Name(), b.info }
+
+// confine returns the real path of path, with its symbolic links
+// resolved, or an error if that is not inside the folder root. A link
+// changed between this check and the opening of the file can still lead
+// outside: the root guards against documents, not against writers of the
+// folder.
+func confine(path, root string) (string, error) {
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return "", err
+	}
+	real, err := filepath.EvalSymlinks(filepath.Clean(path))
+	if err != nil {
+		return "", err
+	}
+	if rel, err := filepath.Rel(realRoot, real); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		return "", fmt.Errorf("%s is outside the allowed folder", path)
+	}
+	return real, nil
 }
 
 // isUNCPath reports whether a Windows path names a network share or a
@@ -589,4 +778,13 @@ func decodeBase64(data []byte) ([]byte, error) {
 		return nil, fmt.Errorf("malformed base64 data: %w", err)
 	}
 	return out[:n], nil
+}
+
+// LocalFile is implemented by the body of a file: URL fetched by a
+// DefaultFetcher. It names the file and describes it as it was opened, so
+// that a consumer can read it again later and check it did not change. A
+// body that wraps others may implement it and return "" and nil when it is
+// not a local file.
+type LocalFile interface {
+	LocalFile() (path string, info os.FileInfo)
 }

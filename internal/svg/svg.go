@@ -235,6 +235,19 @@ func (s *SVG) visit() {
 	s.chargeDocument(1)
 }
 
+// visitGroup counts a group that costs as much as nodes drawn nodes, like
+// visit.
+func (s *SVG) visitGroup(nodes int) {
+	if s.visited == nil {
+		s.visited = new(int)
+	}
+	*s.visited += nodes
+	if *s.visited > s.elements+maxExpandedNodes {
+		fail("too many nodes drawn")
+	}
+	s.chargeDocument(nodes)
+}
+
 // chargeDocument counts nodes drawn or measured against the budget shared
 // by every vector image of the page's document, and stops the drawing when
 // it is exhausted: the limit of each document does not bound how often it

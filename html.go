@@ -16,6 +16,9 @@ import (
 type HTML struct {
 	doc       *html.Document
 	fetcher   Fetcher
+	// base is the base URL of the source, before any <base> element, which
+	// decides whether the document may load local files (see urls.ForSource).
+	base      string
 	mediaType string
 	// uaStylesheets replace the default user agent stylesheets when not
 	// nil. Only the tests set them.
@@ -31,7 +34,7 @@ func HTMLFromString(s string, o ...SourceOption) (*HTML, error) {
 	if err != nil {
 		return nil, err
 	}
-	return newHTML(doc, c), nil
+	return newHTML(doc, c, baseURLOf(c.baseURL)), nil
 }
 
 // HTMLFromBytes parses HTML held in b, decoding it as a browser would: with
@@ -121,15 +124,18 @@ func parseSource(src *urls.Source, c *sourceConfig) (*HTML, error) {
 	if err != nil {
 		return nil, err
 	}
-	return newHTML(doc, c), nil
+	return newHTML(doc, c, src.BaseURL), nil
 }
 
-func newHTML(doc *html.Document, c *sourceConfig) *HTML {
+// newHTML returns the document parsed from a source whose base URL is base,
+// before any <base> element: it decides whether the document may load
+// local files (see urls.ForSource).
+func newHTML(doc *html.Document, c *sourceConfig, base string) *HTML {
 	mediaType := c.mediaType
 	if mediaType == "" {
 		mediaType = DefaultMediaType
 	}
-	return &HTML{doc: doc, fetcher: c.fetcherOrDefault(), mediaType: mediaType}
+	return &HTML{doc: doc, fetcher: c.fetcherOrDefault(), base: base, mediaType: mediaType}
 }
 
 // baseURLOf turns a base URL option into a URL: file paths become file URLs

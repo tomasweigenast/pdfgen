@@ -116,12 +116,16 @@ func TestLocalImagesAreReadWhenEmbedded(t *testing.T) {
 	}
 
 	// The file is read again when the image is written.
+	if got := embed(t, r, false, 1); !bytes.Equal(got.obj.Data, readResource(t, "not-optimized.jpg")) {
+		t.Error("the embedded data is not the file's content")
+	}
+	// A file changed since is not embedded under the old image dictionary.
 	changed := readResource(t, "blue.jpg")
 	if err := os.WriteFile(path, changed, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := embed(t, r, false, 1); !bytes.Equal(got.obj.Data, changed) {
-		t.Error("the embedded data is not the file's current content")
+	if _, err := r.load(false); !errors.Is(err, errLocalFileChanged) {
+		t.Errorf("reading a changed file: err = %v, want errLocalFileChanged", err)
 	}
 
 	// Recompressed files are not read again.

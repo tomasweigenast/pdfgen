@@ -55,6 +55,14 @@ jobs:
         run: go install honnef.co/go/tools/cmd/staticcheck@2026.2.2
       - run: echo "$RUNNER_TEMP/tools" >> "$GITHUB_PATH"
       - run: staticcheck ./...
+      # Known vulnerabilities in the standard library and the dependencies
+      # that the code reaches. github.com/tdewolff/font has no advisory
+      # channel: review its updates by hand.
+      - name: Install govulncheck
+        env:
+          GOBIN: ${{ runner.temp }}/tools
+        run: go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+      - run: govulncheck ./...
 
   build:
     # Release PRs only touch version metadata; "CI result" still reports.
