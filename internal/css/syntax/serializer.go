@@ -164,7 +164,12 @@ func serializationType(n Node) string {
 }
 
 func serializeNodes(nodes []Node, w *strings.Builder) {
-	previous := ""
+	serializeNodesAfter("", nodes, w)
+}
+
+// serializeNodesAfter serializes nodes that follow a token of serialization
+// type previous (already written), separating the two when they would merge.
+func serializeNodesAfter(previous string, nodes []Node, w *strings.Builder) {
 	for _, n := range nodes {
 		t := serializationType(n)
 		if badPairs[[2]string{previous, t}] {
