@@ -48,6 +48,8 @@ type BookmarkState string
 type CSS struct
   comparable
 
+func CSSFromBytes(b []byte, o ...SourceOption) *CSS
+
 func CSSFromFile(path string, o ...SourceOption) (*CSS, error)
 
 func CSSFromReader(r io.Reader, o ...SourceOption) (*CSS, error)
@@ -87,7 +89,7 @@ type Document struct
   method (*Document) Copy(pages []*Page) *Document
   method (*Document) Outline(opts OutlineOptions) []BookmarkNode
   method (*Document) WriteFile(path string, opts Options) error
-  method (*Document) WriteFileContext(ctx context.Context, path string, opts Options) (err error)
+  method (*Document) WriteFileContext(ctx context.Context, path string, opts Options) error
   method (*Document) WritePDF(w io.Writer, opts Options) error
   method (*Document) WritePDFContext(ctx context.Context, w io.Writer, opts Options) error
 
@@ -134,6 +136,8 @@ type HTML struct
   method (*HTML) WriteFileContext(ctx context.Context, path string, opts Options) error
   method (*HTML) WritePDF(w io.Writer, opts Options) error
   method (*HTML) WritePDFContext(ctx context.Context, w io.Writer, opts Options) error
+
+func HTMLFromBytes(b []byte, o ...SourceOption) (*HTML, error)
 
 func HTMLFromFile(path string, o ...SourceOption) (*HTML, error)
 
@@ -186,6 +190,7 @@ type Metadata struct
   field Created string
   field Modified string
   field Custom map[string]string
+  field XMPFragments [][]byte
   field XMPMetadata [][]byte
 
 func NewCache() *Cache

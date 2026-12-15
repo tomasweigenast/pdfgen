@@ -33,6 +33,15 @@ func HTMLFromString(s string, o ...SourceOption) (*HTML, error) {
 	return newHTML(doc, c), nil
 }
 
+// HTMLFromBytes parses HTML held in b, decoding it as a browser would: with
+// the encoding given by WithEncoding, a byte order mark, a meta element or,
+// failing those, windows-1252. Relative references resolve against the
+// base URL given with WithBaseURL, if any.
+func HTMLFromBytes(b []byte, o ...SourceOption) (*HTML, error) {
+	c := newSourceConfig(o)
+	return parseSource(urls.FromBytes(b, c.baseURL), c)
+}
+
 // HTMLFromFile reads and parses an HTML file. Unless WithBaseURL says
 // otherwise, relative references resolve against the file.
 func HTMLFromFile(path string, o ...SourceOption) (*HTML, error) {

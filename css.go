@@ -27,6 +27,17 @@ func CSSFromString(s string, o ...SourceOption) *CSS {
 	return &CSS{text: s, baseURL: baseURLOf(c.baseURL), mediaType: c.mediaType, fetcher: c.fetcher}
 }
 
+// CSSFromBytes makes a stylesheet from b, decoding it as a browser would:
+// with the encoding given by WithEncoding, a byte order mark, an @charset
+// rule or, failing those, UTF-8. Relative URLs in it resolve against the
+// base URL given with WithBaseURL, if any.
+func CSSFromBytes(b []byte, o ...SourceOption) *CSS {
+	c := newSourceConfig(o)
+	// Reading bytes cannot fail.
+	css, _ := readCSS(urls.FromBytes(b, c.baseURL), c)
+	return css
+}
+
 // CSSFromFile reads a stylesheet from a file. Unless WithBaseURL says
 // otherwise, relative URLs in it resolve against the file.
 func CSSFromFile(path string, o ...SourceOption) (*CSS, error) {
