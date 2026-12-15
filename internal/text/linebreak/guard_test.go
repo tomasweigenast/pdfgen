@@ -1,6 +1,8 @@
 package linebreak
 
 import (
+	"bytes"
+	"log/slog"
 	"strings"
 	"testing"
 
@@ -29,5 +31,24 @@ func TestLayoutSurvivesAPanicWhileShaping(t *testing.T) {
 	w := c.Warnings()
 	if len(w) != 1 || !strings.Contains(w[0], "shaper bug") {
 		t.Errorf("warnings = %q, want exactly one", w)
+	}
+}
+
+func TestShapingWarningGoesToTheLoggerOfTheRendering(t *testing.T) {
+	global := logging.StartCapture()
+	defer global.Close()
+
+	var buf bytes.Buffer
+	ctx := newTestContext(t)
+	fc := ctx.Fonts
+	fc.SetLogger(slog.New(slog.NewTextHandler(&buf, nil)))
+	ctx = NewContextShaper(fc, panickingShaper{})
+	l := layoutOf(t, ctx, testStyle(), "abc def abc", 80)
+	l.FirstLineAndRemainder()
+	if n := strings.Count(buf.String(), "shaper bug"); n != 1 {
+		t.Errorf("the logger of the rendering got %d warnings (%q), want 1", n, buf.String())
+	}
+	if w := global.Warnings(); len(w) != 0 {
+		t.Errorf("the global logger got %q, want none", w)
 	}
 }

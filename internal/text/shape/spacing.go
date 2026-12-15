@@ -57,7 +57,7 @@ func ApplySpacing(glyphs []Glyph, text []rune, rtl bool, s Spacing, e Edges) {
 		first, last := i, j-1
 		i = j
 
-		c := glyphs[first].Cluster
+		c := int(glyphs[first].Cluster)
 		sep := at[c] == ' ' || at[c] == '\u00a0'
 		space := s.Letter
 		if sep {

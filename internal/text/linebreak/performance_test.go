@@ -14,7 +14,7 @@ func widthTestRun(tb testing.TB) (*Layout, *item, []Glyph) {
 	it := &item{end: len(text)}
 	glyphs := make([]Glyph, len(text))
 	for i := range glyphs {
-		glyphs[i] = Glyph{Glyph: shape.Glyph{Cluster: i, XAdvance: 1024}}
+		glyphs[i] = Glyph{Glyph: shape.Glyph{Cluster: int32(i), XAdvance: 1024}}
 	}
 	return layout, it, glyphs
 }

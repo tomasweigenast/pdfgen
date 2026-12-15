@@ -483,8 +483,16 @@ func withCompositeCycle(t *testing.T) []byte {
 
 // addCompositeCycle returns the sfnt data with its last outline glyph that
 // the tests do not draw turned into a composite glyph that uses itself.
-// Only the own subsetter, which checks every glyph, sees the cycle.
+// The regular parser, which checks every glyph, sees the cycle; the
+// subsetters only see it when the glyph is used.
 func addCompositeCycle(t *testing.T, data []byte) []byte {
+	t.Helper()
+	return addCompositeCycleAt(t, data, -1)
+}
+
+// addCompositeCycleAt does the same for glyph only, or for the last glyph
+// the tests do not draw when glyph is negative.
+func addCompositeCycleAt(t *testing.T, data []byte, glyph int) []byte {
 	t.Helper()
 	long := binary.BigEndian.Uint16(sfntTable(t, data, "head")[50:]) == 1
 	loca := sfntTable(t, data, "loca")
@@ -502,7 +510,7 @@ func addCompositeCycle(t *testing.T, data []byte) []byte {
 	drawn := map[int]bool{0: true, 1: true, 2: true, 3: true, 36: true, 37: true}
 	for g := count - 1; g > 0; g-- {
 		start, end := offset(g), offset(g+1)
-		if drawn[g] || end-start < 16 {
+		if glyph >= 0 && g != glyph || glyph < 0 && drawn[g] || end-start < 16 {
 			continue
 		}
 		// numberOfContours -1, the bounding box kept, then one component:
@@ -605,7 +613,40 @@ func TestMalformedCmapIsReadInBoundedTime(t *testing.T) {
 	}
 }
 
-func TestTrueTypeTheOwnSubsetterRejectsIsSubsetWithHarfBuzz(t *testing.T) {
+// TestTrueTypeUsedCompositeCycleFallsBack checks that a cycle in a glyph the
+// text draws does not stop the PDF: the font is subset by another writer or
+// embedded whole.
+func TestTrueTypeUsedCompositeCycleFallsBack(t *testing.T) {
+	data, err := os.ReadFile(programFixtures[0].path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data = addCompositeCycleAt(t, data, 27)
+	if _, err := subset.Parse(data, 0); err == nil {
+		t.Fatal("the own subsetter reads the fixture")
+	}
+	face, err := textfonts.NewFace(data, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := fonts.NewRegistry(false)
+	r.ForcePaths(fonts.PathOwn, fonts.PathWhole)
+	pdf := buildPDF(t, 60, 14, fonts.BuildOptions{}, r, func(s *stream.Stream) {
+		drawText(s, face, 12, 1, 11, "Ag Bh")
+	})
+	program, err := r.Fonts()[0].Program(fonts.BuildOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	glyphs, _ := subset.GlyphCount(program, 0)
+	all, _ := subset.GlyphCount(data, 0)
+	if glyphs != all {
+		t.Errorf("order %v: program has %d of %d glyphs, want the whole font", r.Fonts()[0].Order(), glyphs, all)
+	}
+	validate(t, pdf)
+}
+
+func TestTrueTypeUnusedCompositeCycleIsSubset(t *testing.T) {
 	data := withCompositeCycle(t)
 	if _, err := subset.Parse(data, 0); err == nil {
 		t.Fatal("the own subsetter reads the fixture")
@@ -626,11 +667,8 @@ func TestTrueTypeTheOwnSubsetterRejectsIsSubsetWithHarfBuzz(t *testing.T) {
 	}
 	glyphs, _ := subset.GlyphCount(program, 0)
 	all, _ := subset.GlyphCount(data, 0)
-	if harfbuzz.Available() {
-		if glyphs >= all || len(warnings) != 0 {
-			t.Errorf("program has %d of %d glyphs, warnings %q", glyphs, all, warnings)
-		}
-	} else if glyphs != all || len(warnings) != 1 {
+	// The cycle is in a glyph the text does not use, so the subset leaves it out.
+	if glyphs >= all || len(warnings) != 0 {
 		t.Errorf("program has %d of %d glyphs, warnings %q", glyphs, all, warnings)
 	}
 

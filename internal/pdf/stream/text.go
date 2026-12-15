@@ -51,7 +51,11 @@ func (s *Stream) ShowRun(run *linebreak.Run, text string, shift *float64) {
 	// toTJ converts px to thousandths of the font size.
 	toTJ := func(px float64) float64 { return px * 1000 / size }
 
-	var elements []fonts.TJElement
+	// The elements are kept between runs. A run drawn while this one is
+	// (an emoji drawn from its SVG document) gets its own.
+	elements := s.tjElements[:0]
+	s.tjElements = nil
+	defer func() { s.tjElements = elements[:0] }()
 	flush := func() {
 		s.ShowGlyphs(elements)
 		elements = elements[:0]
@@ -65,8 +69,15 @@ func (s *Stream) ShowRun(run *linebreak.Run, text string, shift *float64) {
 
 		var cid uint16
 		switch {
+		case g.Failed() && run.Ellipsis == "":
+			// The shaper failed on the run, and said so once: the
+			// glyph is drawn as .notdef without a warning for each
+			// character. An ellipsis takes the default branch, which
+			// keeps its ToUnicode mapping.
+			r, _ := utf8.DecodeRuneInString(text[min(run.Start+int(g.Cluster), len(text)):])
+			cid = font.MissingCID(r, math.RoundToEven(toTJ(advance)))
 		case g.Missing() && run.Ellipsis == "":
-			r, _ := utf8.DecodeRuneInString(text[min(run.Start+g.Cluster, len(text)):])
+			r, _ := utf8.DecodeRuneInString(text[min(run.Start+int(g.Cluster), len(text)):])
 			logging.Warnf(s.opts.Logger, ".notdef glyph rendered for Unicode string unsupported by fonts: \"%s\" (U+%04X)", string(r), r)
 			cid = font.MissingCID(r, math.RoundToEven(toTJ(advance)))
 		default:
@@ -128,20 +139,20 @@ func clusterText(run *linebreak.Run, i int, text string) string {
 		return run.Ellipsis
 	}
 	glyphs := run.Glyphs
-	cluster := glyphs[i].Cluster
+	cluster := int(glyphs[i].Cluster)
 	rtl := run.RTL()
 	// The glyph that comes before in reading order.
-	if prev := i - 1; !rtl && prev >= 0 && glyphs[prev].Cluster == cluster {
+	if prev := i - 1; !rtl && prev >= 0 && int(glyphs[prev].Cluster) == cluster {
 		return ""
 	}
-	if next := i + 1; rtl && next < len(glyphs) && glyphs[next].Cluster == cluster {
+	if next := i + 1; rtl && next < len(glyphs) && int(glyphs[next].Cluster) == cluster {
 		return ""
 	}
 	// The end of the cluster is the nearest other cluster after it in
 	// reading order.
 	end := run.End - run.Start
 	for j := range glyphs {
-		c := glyphs[j].Cluster
+		c := int(glyphs[j].Cluster)
 		if c > cluster && c < end {
 			end = c
 		}

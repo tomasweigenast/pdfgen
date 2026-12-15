@@ -325,7 +325,11 @@ func (f *Font) Subset(glyphs []uint16, opts Options) ([]byte, error) {
 	}
 	// Subset gives up on glyphs it cannot find, and modifies the slice it is
 	// given.
-	sub, err := subsetSFNT(f.sfnt, append([]uint16(nil), glyphs...), tags)
+	src := f.sfnt
+	if reduced := withReducedCmap(f.sfnt, glyphs); reduced != nil {
+		src = reduced
+	}
+	sub, err := subsetSFNT(src, append([]uint16(nil), glyphs...), tags)
 	if err != nil && strings.Contains(err.Error(), "cmap:") {
 		// The subsetter writes a new cmap for the glyphs it keeps, and
 		// the table it writes for some fonts (for example, a segment that

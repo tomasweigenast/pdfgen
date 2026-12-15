@@ -1,0 +1,230 @@
+--- a/font/font.go
++++ b/font/font.go
+@@ -193,10 +193,14 @@
+ 	nGlyphs int
+ }
+ 
+-// ValidateFont checks the required OpenType tables without loading optional data.
++// ValidateFont checks the required OpenType tables and the long metric counts
++// that [NewFont] rejects, without decoding optional data.
+ func ValidateFont(ld *ot.Loader) error {
+ 	var f Font
+-	return f.loadRequiredTables(ld)
++	if err := f.loadRequiredTables(ld); err != nil {
++		return err
++	}
++	return validateLoaderMetrics(ld, f.nGlyphs)
+ }
+ 
+ func (out *Font) loadRequiredTables(ld *ot.Loader) error {
+@@ -239,7 +243,8 @@
+ 
+ // NewFont loads all the font tables, sanitizing them.
+ // An error is returned when a required table ('cmap', 'head', 'maxp') is
+-// invalid or missing, or when a long metric count exceeds the glyph count.
++// invalid or missing, or when a long metric count exceeds the glyph count or
++// is zero for a font with glyphs.
+ // More control on errors is available by using package [tables].
+ func NewFont(ld *ot.Loader) (*Font, error) {
+ 	out := Font{Flavor: ld.Type}
+--- a/font/glyph_metrics.go
++++ b/font/glyph_metrics.go
+@@ -49,11 +49,11 @@
+ 	}
+ 
+ 	longCount := int(hhea.NumOfLongMetrics)
+-	if longCount > numGlyphs {
+-		return nil, glyphMetrics{}, fmt.Errorf("%d long metrics exceed the %d glyphs in maxp", longCount, numGlyphs)
++	if err := checkLongCount(longCount, numGlyphs); err != nil {
++		return nil, glyphMetrics{}, err
+ 	}
+ 	size := 4*longCount + 2*(numGlyphs-longCount)
+-	if len(htmxRaw) < size || (longCount == 0 && numGlyphs != 0) {
++	if len(htmxRaw) < size {
+ 		return nil, glyphMetrics{}, nil
+ 	}
+ 	hmtx := glyphMetrics{
+@@ -63,8 +63,67 @@
+ 	return &hhea, hmtx, nil
+ }
+ 
++// checkLongCount rejects a long metric count that contradicts maxp: more
++// long metrics than glyphs, or none at all for a font that has glyphs.
++func checkLongCount(longCount, numGlyphs int) error {
++	if longCount > numGlyphs {
++		return fmt.Errorf("%d long metrics exceed the %d glyphs in maxp", longCount, numGlyphs)
++	}
++	if longCount == 0 && numGlyphs != 0 {
++		return fmt.Errorf("no long metrics for the %d glyphs in maxp", numGlyphs)
++	}
++	return nil
++}
++
++const (
++	hheaSize = 36 // size of hhea and vhea headers
++	maxpSize = 32 // size of a version 1.0 maxp table
++)
++
++// validateMetrics applies the long metric count checks of [loadMetrics]. It
++// treats unreadable tables as [loadMetrics] does, and reads only the first
++// bytes of the header table, never the metrics themselves.
++func validateMetrics(ld *ot.Loader, headerTag, metricsTag ot.Tag, numGlyphs int) error {
++	if !ld.TableReadable(metricsTag) {
++		return nil
++	}
++	rawHead, err := ld.TablePrefix(headerTag, hheaSize)
++	if err != nil {
++		return nil
++	}
++	hhea, _, err := tables.ParseHhea(rawHead)
++	if err != nil {
++		return nil
++	}
++	if err := checkLongCount(int(hhea.NumOfLongMetrics), numGlyphs); err != nil {
++		return fmt.Errorf("malformed font tables: %s: %w", headerTag, err)
++	}
++	return nil
++}
++
++func validateLoaderMetrics(ld *ot.Loader, numGlyphs int) error {
++	if err := validateMetrics(ld, ot.MustNewTag("hhea"), ot.MustNewTag("hmtx"), numGlyphs); err != nil {
++		return err
++	}
++	return validateMetrics(ld, ot.MustNewTag("vhea"), ot.MustNewTag("vmtx"), numGlyphs)
++}
++
++// ValidateMetrics applies to a loader the long metric count checks [NewFont]
++// performs, without decoding any table.
++func ValidateMetrics(ld *ot.Loader) error {
++	raw, err := ld.TablePrefix(ot.MustNewTag("maxp"), maxpSize)
++	if err != nil {
++		return err
++	}
++	maxp, _, err := tables.ParseMaxp(raw)
++	if err != nil {
++		return err
++	}
++	return validateLoaderMetrics(ld, int(maxp.NumGlyphs))
++}
++
+ // loadMetrics drops unusable optional tables. A long metric count that
+-// exceeds maxp makes the font malformed.
++// exceeds maxp, or is zero for a font with glyphs, makes the font malformed.
+ func loadMetrics(ld *ot.Loader, headerTag, metricsTag ot.Tag, numGlyphs int) (*tables.Hhea, glyphMetrics, error) {
+ 	rawHead, err := ld.RawTable(headerTag)
+ 	if err != nil {
+--- a/font/opentype/reader.go
++++ b/font/opentype/reader.go
+@@ -203,8 +203,70 @@
+ 		}
+ 	}
+ 	return dst, nil
++}
++
++// maxProbedTable bounds the work done to decide whether a compressed table
++// is readable: a larger table is assumed to decompress.
++const maxProbedTable = 1 << 24
++
++// TableReadable reports whether [RawTable] would succeed for [tag], without
++// keeping the table in memory.
++func (pr *Loader) TableReadable(tag Tag) bool {
++	s, found := pr.tables[tag]
++	if !found {
++		return false
++	}
++	if s.length != 0 && s.length < s.zLength {
++		if s.zLength > maxProbedTable {
++			return true
++		}
++		zbuf := io.NewSectionReader(pr.file, int64(s.offset), int64(s.length))
++		r, err := zlib.NewReader(zbuf)
++		if err != nil {
++			return false
++		}
++		defer r.Close()
++		_, err = io.CopyN(io.Discard, r, int64(s.zLength))
++		return err == nil
++	}
++	if s.length == 0 {
++		// An empty read is the one [RawTable] makes: it fails past the end
++		// of an in-memory source.
++		_, err := pr.file.ReadAt(nil, int64(s.offset))
++		return err == nil
++	}
++	var last [1]byte
++	_, err := pr.file.ReadAt(last[:], int64(s.offset)+int64(s.length)-1)
++	return err == nil
+ }
+ 
++// TablePrefix returns at most the first [n] bytes of a table that
++// [TableReadable] accepts, so that a header can be inspected without loading
++// a table of any declared size.
++func (pr *Loader) TablePrefix(tag Tag, n int) ([]byte, error) {
++	s, found := pr.tables[tag]
++	if !found {
++		return nil, fmt.Errorf("missing table %s", tag)
++	}
++	if !pr.TableReadable(tag) {
++		return nil, fmt.Errorf("unreadable table %s", tag)
++	}
++	if s.length != 0 && s.length < s.zLength {
++		zbuf := io.NewSectionReader(pr.file, int64(s.offset), int64(s.length))
++		r, err := zlib.NewReader(zbuf)
++		if err != nil {
++			return nil, err
++		}
++		defer r.Close()
++		out := make([]byte, min(n, int(s.zLength)))
++		_, err = io.ReadFull(r, out)
++		return out, err
++	}
++	out := make([]byte, min(n, int(s.length)))
++	_, err := pr.file.ReadAt(out, int64(s.offset))
++	return out, err
++}
++
+ // HasTable returns true if [table] is present.
+ func (pr *Loader) HasTable(table Tag) bool {
+ 	_, has := pr.tables[table]
+--- a/fontscan/footprint.go
++++ b/fontscan/footprint.go
+@@ -92,6 +92,11 @@
+ 		return Footprint{}, buffer, err
+ 	}
+ 
++	// the face must also be accepted by font.NewFont
++	if err := font.ValidateMetrics(ld); err != nil {
++		return Footprint{}, buffer, err
++	}
++
+ 	out.Runes, out.Scripts, buffer.cmapBuffer = newCoveragesFromCmap(cmap, buffer.cmapBuffer) // ... and build the corresponding rune set
+ 
+ 	out.Langs = newLangsetFromCoverage(out.Runes)
+--- a/fontscan/serialize.go
++++ b/fontscan/serialize.go
+@@ -185,7 +185,8 @@
+ }
+ 
+ // Version 8 excludes code points mapped to glyph 0 from rune coverage.
+-const cacheFormatVersion = 8
++// Version 9 drops faces whose long metric counts contradict maxp.
++const cacheFormatVersion = 9
+ 
+ // serialize into binary format, compressed with gzip, with this build's
+ // stamp in the gzip header (see indexStamp)
+diff --git a/fontscan/scan_test.go b/fontscan/scan_test.go
+--- a/fontscan/scan_test.go
++++ b/fontscan/scan_test.go
+@@ -39,9 +39,12 @@
+ 			for i := 0; i < 0x300; i++ {
+ 				tu.AssertNoErr(t, binary.Write(&cmap, binary.BigEndian, uint16(i+1)))
+ 			}
++			// version 0.5 maxp, with a glyph for every cmap entry
++			maxp := []byte{0, 0, 0x50, 0, 0x03, 0x01}
+ 			data := ot.WriteOpentype([]ot.Table{
+ 				{Tag: ot.MustNewTag("OS/2"), Content: os2},
+ 				{Tag: ot.MustNewTag("cmap"), Content: cmap.Bytes()},
++				{Tag: ot.MustNewTag("maxp"), Content: maxp},
+ 			}, ot.TrueType)
+ 			ld, err := ot.NewLoader(bytes.NewReader(data))
+ 			tu.AssertNoErr(t, err)

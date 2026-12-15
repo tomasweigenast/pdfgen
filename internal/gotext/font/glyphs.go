@@ -8,6 +8,7 @@ import (
 	"image"
 	"image/jpeg"
 	"image/png"
+	"runtime"
 
 	ot "github.com/tomasweigenast/pdfgen/internal/gotext/font/opentype"
 	"github.com/tomasweigenast/pdfgen/internal/gotext/font/opentype/tables"
@@ -44,6 +45,9 @@ const (
 type glyphSet map[tables.GlyphID]struct{}
 
 func (f *Face) getPointsForGlyph(gid tables.GlyphID) []contourPoint {
+	// The outline tables may be views of a file that is released when the
+	// font is collected: keep the font alive until they are read.
+	defer runtime.KeepAlive(f)
 	var out []contourPoint
 	seenGlyphs := make(glyphSet) // used to deny loops
 	f.getPointsForGlyphRec(gid, 0, seenGlyphs, &out)

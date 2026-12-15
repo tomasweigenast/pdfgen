@@ -16,6 +16,7 @@ import (
 	"github.com/tomasweigenast/pdfgen/internal/gotext/font/opentype/tables"
 
 	"github.com/tomasweigenast/pdfgen/internal/harfbuzz"
+	"github.com/tomasweigenast/pdfgen/internal/logging"
 	"github.com/tomasweigenast/pdfgen/internal/text/fonts"
 )
 
@@ -81,7 +82,11 @@ func (h HarfBuzz) c() *hbCache {
 }
 
 // Shape implements Shaper.
-func (h HarfBuzz) Shape(r Run) []Glyph {
+func (h HarfBuzz) Shape(r Run) []Glyph { return h.shapeReporting(r, warnRun) }
+
+// shapeReporting is Shape telling report of a run HarfBuzz failed on, which
+// GoText then shapes.
+func (h HarfBuzz) shapeReporting(r Run, report func(Run, error)) []Glyph {
 	if !shapeable(&r) {
 		return nil
 	}
@@ -91,13 +96,19 @@ func (h HarfBuzz) Shape(r Run) []Glyph {
 	ctx := getHBContext()
 	defer putHBContext(ctx)
 	ctx.one[0] = r
-	h.c().shape(ctx, ctx.one[:], ctx.oneOut[:])
+	h.c().shape(ctx, ctx.one[:], ctx.oneOut[:], report)
 	return ctx.oneOut[0]
 }
 
 // ShapeBatch implements BatchShaper. All the runs are shaped in one call to
-// HarfBuzz, whatever their faces, sizes, variations and orientations.
+// HarfBuzz, whatever their faces, sizes, variations and orientations. When
+// the call fails the runs are shaped one at a time, and only the runs that
+// fail are shaped by GoText, with a warning that names them.
 func (h HarfBuzz) ShapeBatch(runs []Run, out [][]Glyph) {
+	h.shapeBatchReporting(runs, out, warnRun)
+}
+
+func (h HarfBuzz) shapeBatchReporting(runs []Run, out [][]Glyph, report func(Run, error)) {
 	out = out[:len(runs)]
 	if !harfbuzz.Available() {
 		for i, r := range runs {
@@ -107,7 +118,43 @@ func (h HarfBuzz) ShapeBatch(runs []Run, out [][]Glyph) {
 	}
 	ctx := getHBContext()
 	defer putHBContext(ctx)
-	h.c().shape(ctx, runs, out)
+	for len(runs) > 0 {
+		n := batchLength(runs, maxBatchText)
+		h.c().shape(ctx, runs[:n], out[:n], report)
+		runs, out = runs[n:], out[n:]
+	}
+}
+
+// warnRun is the report of a HarfBuzz used without a guard.
+func warnRun(r Run, err error) {
+	family := ""
+	if r.Face != nil {
+		family = r.Face.Family
+	}
+	logging.Warnf(nil, "Text shaping failed for font %q, the run %s falls back from HarfBuzz: %v", family, describeRun(r), err)
+}
+
+// maxBatchText bounds the UTF-8 text of the runs shaped in one call, which
+// HarfBuzz takes up to 2 GiB with the languages of the runs.
+const maxBatchText = 1 << 30
+
+// batchLength returns how many of the first runs to shape in one call: at
+// least one, and no more than fit in limit bytes of text with their context,
+// counting 4 bytes a character.
+func batchLength(runs []Run, limit int) int {
+	total := 0
+	for i := range runs {
+		r := &runs[i]
+		size := 0
+		if shapeable(r) {
+			size = (r.End - r.Start + 2*contextLength + 1) * utf8.UTFMax
+		}
+		if i > 0 && size > limit-total {
+			return i
+		}
+		total += size
+	}
+	return len(runs)
 }
 
 func shapeable(r *Run) bool {
@@ -174,7 +221,7 @@ func putHBContext(ctx *hbContext) {
 }
 
 // shape sets out[i] to the glyphs of runs[i].
-func (c *hbCache) shape(ctx *hbContext, runs []Run, out [][]Glyph) {
+func (c *hbCache) shape(ctx *hbContext, runs []Run, out [][]Glyph, report func(Run, error)) {
 	if ctx.shaper == nil {
 		s, err := harfbuzz.NewShaper()
 		if err != nil {
@@ -264,16 +311,18 @@ func (c *hbCache) shape(ctx *hbContext, runs []Run, out [][]Glyph) {
 		}
 	}
 	total := 0
+	var errs []error
 	if len(ctx.shaped) > 0 {
 		ctx.nativeCalls++
-		n, err := ctx.shaper.ShapeEach(ctx.fonts, ctx.shaped, ctx.glyphs, ctx.counts)
+		n, err := c.shapeEach(ctx, ctx.fonts, ctx.shaped, ctx.glyphs, ctx.counts)
 		if errors.Is(err, harfbuzz.ErrShortBuffer) {
 			ctx.glyphs = make([]harfbuzz.Glyph, n+n/4)
 			ctx.nativeCalls++
-			_, err = ctx.shaper.ShapeEach(ctx.fonts, ctx.shaped, ctx.glyphs, ctx.counts)
+			_, err = c.shapeEach(ctx, ctx.fonts, ctx.shaped, ctx.glyphs, ctx.counts)
 		}
 		if err != nil {
-			panic(fmt.Errorf("shaping with HarfBuzz: %w", err))
+			// Find the runs HarfBuzz fails on: they go to GoText.
+			errs = c.retryEach(ctx, runs)
 		}
 	}
 	shaped := 0
@@ -303,7 +352,7 @@ func (c *hbCache) shape(ctx *hbContext, runs []Run, out [][]Glyph) {
 			} else {
 				cluster = max(cluster-m.start, 0)
 			}
-			out := Glyph{ID: g.ID, Cluster: cluster}
+			out := Glyph{ID: g.ID, Cluster: clusterOffset(cluster)}
 			switch {
 			case m.zero:
 			case m.upright:
@@ -322,9 +371,87 @@ func (c *hbCache) shape(ctx *hbContext, runs []Run, out [][]Glyph) {
 	// The runs whose font HarfBuzz cannot open go to GoText.
 	for i := range runs {
 		if ctx.meta[i].fallback {
-			out[i] = GoText{}.Shape(runs[i])
+			var err error
+			if errs != nil {
+				err = errs[i]
+			}
+			out[i] = fallbackShape(runs[i], err, report)
 		}
 	}
+}
+
+// goTextFallback serializes the runs shaped by GoText in place of HarfBuzz:
+// GoText keeps caches in the face that its callers otherwise own for the
+// length of a layout, and two renderings can fall back on the same face
+// at once.
+var goTextFallback sync.Mutex
+
+// fallbackShape shapes r with GoText, because HarfBuzz failed on it with err
+// (nil when it cannot open the face). When GoText fails too the run is laid
+// out as .notdef glyphs. Either failure is told to report, once for the run;
+// without a report a GoText panic goes on.
+func fallbackShape(r Run, err error, report func(Run, error)) (glyphs []Glyph) {
+	goTextFallback.Lock()
+	defer goTextFallback.Unlock()
+	defer func() {
+		if p := recover(); p != nil {
+			if report == nil {
+				panic(p)
+			}
+			if err != nil {
+				err = fmt.Errorf("%w; the GoText fallback failed too: %v", err, p)
+			} else {
+				err = fmt.Errorf("the GoText fallback failed: %v", p)
+			}
+			glyphs = notdefGlyphs(r)
+		}
+		if err != nil && report != nil {
+			report(r, err)
+		}
+	}()
+	return goTextShape(r)
+}
+
+// goTextShape is GoText{}.Shape, replaced in tests.
+var goTextShape = func(r Run) []Glyph { return GoText{}.Shape(r) }
+
+// shapeEach calls HarfBuzz to shape runs, each with its font.
+func (c *hbCache) shapeEach(ctx *hbContext, fonts []*harfbuzz.Font, runs []harfbuzz.Run, dst []harfbuzz.Glyph, counts []int) (int, error) {
+	if c.shapeEachHook != nil {
+		return c.shapeEachHook(ctx.shaper, fonts, runs, dst, counts)
+	}
+	return ctx.shaper.ShapeEach(fonts, runs, dst, counts)
+}
+
+// retryEach shapes the runs of a failed batch one by one, and marks those
+// that fail, with their errors, to be shaped by GoText. It leaves in ctx the
+// glyphs and counts of the others, in the order of the batch.
+func (c *hbCache) retryEach(ctx *hbContext, runs []Run) (errs []error) {
+	errs = make([]error, len(runs))
+	pos, k := 0, 0
+	for i := range runs {
+		if ctx.meta[i].font == nil {
+			continue
+		}
+		fonts, shaped, counts := ctx.fonts[k:k+1], ctx.shaped[k:k+1], ctx.counts[k:k+1]
+		ctx.nativeCalls++
+		n, err := c.shapeEach(ctx, fonts, shaped, ctx.glyphs[pos:], counts)
+		if errors.Is(err, harfbuzz.ErrShortBuffer) {
+			grown := make([]harfbuzz.Glyph, pos+n+n/4+8)
+			copy(grown, ctx.glyphs[:pos])
+			ctx.glyphs = grown
+			ctx.nativeCalls++
+			_, err = c.shapeEach(ctx, fonts, shaped, ctx.glyphs[pos:], counts)
+		}
+		if err != nil {
+			counts[0] = 0
+			ctx.meta[i].fallback = true
+			errs[i] = fmt.Errorf("shaping with HarfBuzz: %w", err)
+		}
+		pos += counts[0]
+		k++
+	}
+	return errs
 }
 
 // prepare writes the text and features of r to the scratch space and opens
@@ -412,6 +539,8 @@ func hbLanguage(lang string) string {
 // hbCache keeps the HarfBuzz faces and fonts of a HarfBuzz shaper.
 type hbCache struct {
 	limits HarfBuzzLimits
+	// shapeEachHook replaces the native call, for tests.
+	shapeEachHook func(*harfbuzz.Shaper, []*harfbuzz.Font, []harfbuzz.Run, []harfbuzz.Glyph, []int) (int, error)
 
 	mu         sync.Mutex
 	faces      map[string]*hbFaceEntry

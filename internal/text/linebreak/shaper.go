@@ -2,6 +2,7 @@ package linebreak
 
 import (
 	"fmt"
+	"log/slog"
 	"os"
 	"testing"
 
@@ -71,9 +72,15 @@ func NewContextShaper(fc *fonts.FontConfiguration, s shape.Shaper) *Context {
 	if s == nil {
 		s, _ = ResolveShaper(ShaperAuto)
 	}
+	// The warnings of the guard go to the logger of the rendering, which the
+	// font configuration carries.
+	var logger func() *slog.Logger
+	if fc != nil {
+		logger = fc.Logger
+	}
 	return &Context{
 		Fonts:       fc,
-		Shaper:      shape.NewCache(shape.Guard(s)),
+		Shaper:      shape.NewCache(shape.GuardWith(s, logger)),
 		hyphenators: map[hyphenatorKey]*hyphen.Hyphenator{},
 		charWidths:  map[faceSize]int{},
 	}

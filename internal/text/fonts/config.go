@@ -285,6 +285,11 @@ func writable(dir string) error {
 // with another one running at the same time.
 func (fc *FontConfiguration) SetLogger(l *slog.Logger) { fc.log.Store(l) }
 
+// Logger returns the logger set with SetLogger, nil for logging.Logger. It
+// is read at each call, so that a configuration reused by another rendering
+// follows its logger.
+func (fc *FontConfiguration) Logger() *slog.Logger { return fc.logger() }
+
 // logger returns the logger set with SetLogger.
 func (fc *FontConfiguration) logger() *slog.Logger {
 	if l := fc.log.Load(); l != nil || fc.parent == nil {

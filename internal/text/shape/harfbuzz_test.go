@@ -114,7 +114,7 @@ func TestHarfBuzzMatchesReferenceCorpus(t *testing.T) {
 			want := make([]Glyph, len(tc.Glyphs))
 			for i, g := range tc.Glyphs {
 				want[i] = Glyph{
-					ID: uint32(g[0]), Cluster: g[1] - tc.Offset,
+					ID: uint32(g[0]), Cluster: int32(g[1] - tc.Offset),
 					XAdvance: int32(g[2]), YAdvance: int32(g[3]), XOffset: int32(g[4]), YOffset: int32(g[5]),
 				}
 			}
@@ -214,7 +214,7 @@ func TestHarfBuzzInvalidCharacters(t *testing.T) {
 	got := (HarfBuzz{}).Shape(Run{Text: text, End: len(text), Face: face, Size: 16})
 	var clusters []int
 	for _, g := range got {
-		clusters = append(clusters, g.Cluster)
+		clusters = append(clusters, int(g.Cluster))
 	}
 	if want := []int{0, 1, 4, 5, 8}; !slices.Equal(clusters, want) {
 		t.Errorf("clusters = %v, want %v", clusters, want)
@@ -576,7 +576,7 @@ func TestHarfBuzzShapeBatchIsOneNativeCall(t *testing.T) {
 	defer putHBContext(ctx)
 	out := make([][]Glyph, len(runs))
 	ctx.nativeCalls = 0
-	h.cache.shape(ctx, runs, out)
+	h.cache.shape(ctx, runs, out, nil)
 	if ctx.nativeCalls != 1 {
 		t.Errorf("a batch of %d runs made %d native calls, want 1", len(runs), ctx.nativeCalls)
 	}

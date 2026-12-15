@@ -118,7 +118,7 @@ func (r *Run) appendClusterSpans(spans []Span, x int) []Span {
 	// ends where the next greater one starts, whatever the direction.
 	starts := make([]int, 0, len(r.Glyphs)+1)
 	for _, g := range r.Glyphs {
-		starts = append(starts, g.Cluster)
+		starts = append(starts, int(g.Cluster))
 	}
 	starts = append(starts, r.End-r.Start)
 	slices.Sort(starts)
@@ -132,10 +132,10 @@ func (r *Run) appendClusterSpans(spans []Span, x int) []Span {
 	}
 
 	for i := 0; i < len(r.Glyphs); {
-		cluster := r.Glyphs[i].Cluster
+		cluster := int(r.Glyphs[i].Cluster)
 		start := x
 		empty := true
-		for ; i < len(r.Glyphs) && r.Glyphs[i].Cluster == cluster; i++ {
+		for ; i < len(r.Glyphs) && int(r.Glyphs[i].Cluster) == cluster; i++ {
 			g := r.Glyphs[i]
 			empty = empty && g.Empty
 			x += int(g.XAdvance)

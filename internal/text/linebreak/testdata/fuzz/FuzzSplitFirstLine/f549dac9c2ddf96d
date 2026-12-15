@@ -1,0 +1,8 @@
+go test fuzz v1
+string("\r000BA")
+float64(-60)
+float64(1e+300)
+float64(-2.0833333333333334e+298)
+byte('@')
+byte('n')
+int8(1)

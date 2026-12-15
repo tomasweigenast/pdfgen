@@ -1,6 +1,8 @@
 package shape
 
 import (
+	"math"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/tomasweigenast/pdfgen/internal/gotext/font"
@@ -24,13 +26,22 @@ import (
 type Glyph struct {
 	// ID is the glyph index in the face. Zero is .notdef.
 	ID uint32
+	// failed marks a .notdef that stands for a character the shaper failed
+	// on, as opposed to one the face has no glyph for. It sits after ID and
+	// takes 4 bytes of the glyph with its padding.
+	failed bool
 	// Cluster is the byte offset, in the UTF-8 encoding of the shaped text,
-	// of the first character of the cluster the glyph belongs to.
-	Cluster int
+	// of the first character of the cluster the glyph belongs to. It is 32
+	// bits wide, as HarfBuzz clusters are.
+	Cluster int32
 
 	XAdvance, YAdvance int32
 	XOffset, YOffset   int32
 }
+
+// Failed reports whether the glyph is a .notdef that replaces a run the
+// shaper failed on. The failure was already warned of, once for the run.
+func (g Glyph) Failed() bool { return g.failed }
 
 // Missing reports whether the glyph is .notdef, which means the face has
 // no glyph for the character.
@@ -141,7 +152,13 @@ func (GoText) Shape(r Run) []Glyph {
 
 	// Clusters index the paragraph in characters; callers work in bytes of
 	// the shaped text.
-	offsets := make([]int, r.End-r.Start+1)
+	scratch := offsetPool.Get().(*[]int)
+	defer offsetPool.Put(scratch)
+	if cap(*scratch) < len(runes)+1 {
+		*scratch = make([]int, len(runes)+1)
+	}
+	offsets := (*scratch)[:len(runes)+1]
+	offsets[0] = 0
 	for i, c := range runes {
 		offsets[i+1] = offsets[i] + utf8.RuneLen(c)
 	}
@@ -151,7 +168,7 @@ func (GoText) Shape(r Run) []Glyph {
 		pos := buf.Pos[i]
 		glyphs[i] = Glyph{
 			ID:       uint32(info.Glyph),
-			Cluster:  offsets[info.Cluster-r.Start],
+			Cluster:  clusterOffset(offsets[info.Cluster-r.Start]),
 			XAdvance: pos.XAdvance,
 			YAdvance: pos.YAdvance,
 			XOffset:  pos.XOffset,
@@ -163,6 +180,17 @@ func (GoText) Shape(r Run) []Glyph {
 	}
 	return glyphs
 }
+
+// clusterOffset returns a byte offset as a Glyph.Cluster. Runs are kept
+// shorter than 2 GiB of UTF-8 by the callers; a longer one gets the last
+// offset that fits rather than a negative one.
+func clusterOffset(offset int) int32 {
+	return int32(min(offset, math.MaxInt32))
+}
+
+// offsetPool keeps the cluster offset tables of GoText.Shape, which are
+// only needed while a run is converted.
+var offsetPool = sync.Pool{New: func() any { return new([]int) }}
 
 func detectScript(text []rune) language.Script {
 	for _, c := range text {

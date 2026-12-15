@@ -4,10 +4,8 @@ package fontfile
 
 import "os"
 
-func load(path string) ([]byte, func([]byte) error, error) {
-	data, err := os.ReadFile(path)
-	if data == nil && err == nil {
-		data = []byte{}
-	}
+// load copies size bytes of fd into the heap; see readCopy.
+func load(fd *os.File, size int64) ([]byte, func([]byte) error, error) {
+	data, err := readCopy(fd, size)
 	return data, nil, err
 }

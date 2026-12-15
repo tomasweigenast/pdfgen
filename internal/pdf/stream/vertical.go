@@ -145,7 +145,7 @@ func (s *Stream) showUprightPlaced(run *linebreak.Run, text string, font *fonts.
 func (s *Stream) cid(font *fonts.Font, run *linebreak.Run, i int, text string, advance float64) uint16 {
 	g := run.Glyphs[i]
 	if g.Missing() && run.Ellipsis == "" {
-		r, _ := utf8.DecodeRuneInString(text[min(run.Start+g.Cluster, len(text)):])
+		r, _ := utf8.DecodeRuneInString(text[min(run.Start+int(g.Cluster), len(text)):])
 		logging.Warnf(s.opts.Logger, ".notdef glyph rendered for Unicode string unsupported by fonts: \"%s\" (U+%04X)", string(r), r)
 		return font.MissingCID(r, math.RoundToEven(advance*1000/run.Size))
 	}

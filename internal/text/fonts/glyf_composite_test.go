@@ -94,8 +94,20 @@ func component(flags, index uint16, body ...byte) []byte {
 	return append(rec, body...)
 }
 
+// triangle is the 'glyf' record of a simple glyph with one contour of three
+// on-curve points.
+var triangle = []byte{
+	0, 1, 0, 0, 0, 0, 0, 100, 0, 100, // contours, bounding box
+	0, 2, // end point of the contour
+	0, 0, // no instructions
+	1, 1, 1, // on-curve points, word coordinates
+	0, 0, 0, 100, 0xff, 0xce, // x deltas: 0, 100, -50
+	0, 0, 0, 0, 0, 100, // y deltas: 0, 0, 100
+}
+
 // The lazy table must accept and reject composite glyphs exactly like the eager
-// parser, including the component transformation and instruction layouts.
+// parser, including the component transformation and instruction layouts. A
+// rejected glyph is drawn empty, and the other glyphs keep their outlines.
 func TestGlyfCompositeFlagsMatchEagerParse(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -123,16 +135,20 @@ func TestGlyfCompositeFlagsMatchEagerParse(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			face, err := NewFace(glyfFont([][]byte{nil, tc.glyph}), 0)
+			face, err := NewFace(glyfFont([][]byte{nil, triangle, tc.glyph}), 0)
 			if err != nil {
 				t.Fatalf("NewFace: %v", err)
 			}
 			if got := glyfAccepted(t, face); got != tc.valid {
 				t.Fatalf("eager parser accepts the table: %v, want %v", got, tc.valid)
 			}
-			for gid := 0; gid < 2; gid++ {
-				if _, ok := face.GoText.GlyphDataOutline(font.GID(gid)); ok != tc.valid {
-					t.Errorf("glyph %d: lazy outline present: %v, eager parser accepts: %v", gid, ok, tc.valid)
+			for gid, want := range []bool{false, true, tc.valid} {
+				outline, ok := face.GoText.GlyphDataOutline(font.GID(gid))
+				if !ok {
+					t.Fatalf("glyph %d has no outline", gid)
+				}
+				if got := len(outline.Segments) > 0; got != want {
+					t.Errorf("glyph %d: drawn: %v, want %v", gid, got, want)
 				}
 			}
 		})
