@@ -242,6 +242,20 @@ func (f *DefaultFetcher) checkRedirect(req *http.Request, via []*http.Request) e
 	if !f.protocolAllowed(req.URL.Scheme) {
 		return fmt.Errorf("redirect to a URI that uses a disallowed protocol: %s", req.URL)
 	}
+	prev := via[len(via)-1].URL
+	if strings.EqualFold(prev.Scheme, "https") && !strings.EqualFold(req.URL.Scheme, "https") {
+		return fmt.Errorf("redirect from HTTPS to an insecure URI: %s", req.URL)
+	}
+	if origin(req.URL) != origin(via[0].URL) {
+		// The headers of the caller are meant for the server it asked:
+		// net/http forwards them all, credentials aside, to whatever host
+		// a redirect names.
+		custom, _ := req.Context().Value(customHeadersKey{}).([]string)
+		for _, k := range custom {
+			req.Header.Del(k)
+		}
+		setDefaultHeaders(req.Header)
+	}
 	target := req.URL.String()
 	seen := map[string]int{target: 1}
 	for _, r := range via[1:] {
@@ -400,13 +414,17 @@ func (f *DefaultFetcher) fetchHTTP(ctx context.Context, url string, headers http
 		cancel()
 		return nil, err
 	}
-	req.Header.Set("User-Agent", UserAgent)
-	req.Header.Set("Accept", "*/*")
-	req.Header.Set("Accept-Encoding", "gzip")
+	setDefaultHeaders(req.Header)
+	var custom []string
 	for _, h := range []http.Header{f.Header, headers} {
 		for k, v := range h {
-			req.Header[http.CanonicalHeaderKey(k)] = slices.Clone(v)
+			k = http.CanonicalHeaderKey(k)
+			req.Header[k] = slices.Clone(v)
+			custom = append(custom, k)
 		}
+	}
+	if len(custom) > 0 {
+		req = req.WithContext(context.WithValue(req.Context(), customHeadersKey{}, custom))
 	}
 
 	resp, err := f.httpClient().Do(req)
@@ -436,6 +454,23 @@ func (f *DefaultFetcher) fetchHTTP(ctx context.Context, url string, headers http
 		out.RedirectedTo = out.URL
 	}
 	return out, nil
+}
+
+// setDefaultHeaders sets the headers that every request carries unless the
+// caller replaces them.
+func setDefaultHeaders(h http.Header) {
+	h.Set("User-Agent", UserAgent)
+	h.Set("Accept", "*/*")
+	h.Set("Accept-Encoding", "gzip")
+}
+
+// customHeadersKey is the context key of the names of the headers that the
+// caller added to a request.
+type customHeadersKey struct{}
+
+// origin returns the scheme, host and port of an HTTP URL.
+func origin(u *url.URL) string {
+	return strings.ToLower(u.Scheme) + "://" + strings.ToLower(canonicalAddr(u))
 }
 
 // parseContentType splits a Content-Type value into its lower-cased media
