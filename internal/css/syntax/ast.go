@@ -512,7 +512,7 @@ func (n *AtRule) Serialize() string { return serializeNode(n) }
 func (n *AtRule) serializeTo(w *strings.Builder) {
 	w.WriteByte('@')
 	w.WriteString(SerializeIdentifier(n.AtKeyword))
-	serializeNodes(n.Prelude, w)
+	serializeNodesAfter("at-keyword", n.Prelude, w)
 	if n.Content == nil {
 		w.WriteByte(';')
 		return

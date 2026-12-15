@@ -19,3 +19,12 @@ func TestSerializeURLPreservesEscapedControlCharacters(t *testing.T) {
 		t.Fatalf("got %q; want %q", serialized, want)
 	}
 }
+
+func TestSerializeAtRulePreludeDoesNotMergeWithKeyword(t *testing.T) {
+	for _, input := range []string{"@A/**/0;", "@A/**/0/**/0/**/0", "@a/**/-b;", "@x/**/f();"} {
+		once := Serialize(ParseStylesheet(input, true, true))
+		if twice := Serialize(ParseStylesheet(once, true, true)); twice != once {
+			t.Errorf("%q: %q became %q", input, once, twice)
+		}
+	}
+}

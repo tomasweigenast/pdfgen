@@ -164,7 +164,12 @@ func serializationType(n Node) string {
 }
 
 func serializeNodes(nodes []Node, w *strings.Builder) {
-	previous := ""
+	serializeNodesAfter("", nodes, w)
+}
+
+// serializeNodesAfter is serializeNodes for nodes written right after a token
+// of serialization type previous, such as the prelude after an at-keyword.
+func serializeNodesAfter(previous string, nodes []Node, w *strings.Builder) {
 	for _, n := range nodes {
 		t := serializationType(n)
 		if badPairs[[2]string{previous, t}] {
