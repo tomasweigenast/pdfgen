@@ -106,7 +106,7 @@ func FuzzScanJPEG(f *testing.F) {
 		if err != nil {
 			return
 		}
-		if info.width != config.Width || info.height != config.Height || info.model() != config.ColorModel {
+		if info.width != config.Width || info.height != config.Height || info.config != config.ColorModel {
 			t.Fatalf("scan reads %d×%d with %d components, the decoder %d×%d %T",
 				info.width, info.height, info.components, config.Width, config.Height, config.ColorModel)
 		}
@@ -128,5 +128,25 @@ func TestScanJPEGModelOfRGBComponents(t *testing.T) {
 	jfif := append([]byte("\xff\xd8\xff\xe0\x00\x07JFIF\x00"), frame[2:]...)
 	if info, err = scanJPEG(jfif); err != nil || info.model() != color.YCbCrModel {
 		t.Fatalf("with JFIF: %v, %v; want YCbCr", info.model(), err)
+	}
+}
+
+// The scan follows the decoder: a short APP0 leaves the JFIF state alone, and
+// an Adobe segment after the first scan makes the final model RGBA while
+// DecodeConfig still reports what it saw before the scan.
+func TestScanJPEGFollowsTheDecoderState(t *testing.T) {
+	frame := []byte("\xff\xd8\xff\xe0\x00\x07JFIF\x00\xff\xe0\x00\x04ab" +
+		"\xff\xc0\x00\x11\x080000\x03A\x11\x00B\x11\x01C\x11\x01\xff\xda00")
+	info, err := scanJPEG(frame)
+	if err != nil || !info.jfif || info.model() != color.YCbCrModel {
+		t.Fatalf("short APP0: %+v, %v; want JFIF kept", info, err)
+	}
+	late := []byte("\xff\xd8\xff\xc0\x00\x11\x080000\x03A\x11\x00B\x11\x01C\x11\x01\xff\xda\x00\x02" +
+		"\xff\xee\x00\x0eAdobe\x00\x64\x00\x00\x00\x00\x00")
+	if info, err = scanJPEG(late); err != nil {
+		t.Fatal(err)
+	}
+	if info.config != color.YCbCrModel || info.model() != color.RGBAModel || info.costModel() != color.RGBAModel {
+		t.Fatalf("config %v, final %v, cost %v", info.config, info.model(), info.costModel())
 	}
 }

@@ -20,6 +20,13 @@ type jpegInfo struct {
 	// jfif reports that the last APP0 segment is a JFIF one, which makes the
 	// decoder read three components as YCbCr whatever else it finds.
 	jfif bool
+	// config is the color model that image/jpeg DecodeConfig reports: the
+	// state when it stops, at the frame header of a JFIF file and at the first
+	// scan otherwise. The full decoder goes on to read the APP0 and APP14
+	// segments between and after the scans, so model, the state at the end,
+	// may differ.
+	config    color.Model
+	configSet bool
 	// adobeUnknown reports an APP14 segment with the transform 0, "unknown",
 	// which the decoder reads as RGB for three components.
 	adobeUnknown bool
@@ -34,7 +41,23 @@ type jpegInfo struct {
 	ids []byte
 }
 
-// model is the color model that the Go decoder reports for the JPEG, which
+// freezeConfig keeps the color model that DecodeConfig reports.
+func (info *jpegInfo) freezeConfig() {
+	if !info.configSet {
+		info.config, info.configSet = info.model(), true
+	}
+}
+
+// costModel is the color model whose pixels cost the most to decode among the
+// ones that the decoder may end with.
+func (info jpegInfo) costModel() color.Model {
+	if info.config == color.RGBAModel {
+		return info.config
+	}
+	return info.model()
+}
+
+// model is the color model that the Go decoder ends with for the JPEG, which
 // it picks with the same rules from the same segments (image/jpeg isRGB).
 func (info jpegInfo) model() color.Model {
 	switch info.components {
@@ -141,21 +164,32 @@ walk:
 				info.ids = append(info.ids, segment[i])
 				info.sampling = append(info.sampling, segment[i+1])
 			}
+			if info.jfif {
+				// DecodeConfig stops here for a JFIF file.
+				info.freezeConfig()
+			}
 		case marker == 0xee:
 			info.adobe = true
 			if len(segment) >= 12 && string(segment[:5]) == "Adobe" {
 				info.adobeUnknown = segment[11] == 0
 			}
 		case marker == 0xe0:
-			info.jfif = len(segment) >= 5 && string(segment[:5]) == "JFIF\x00"
+			if len(segment) >= 5 {
+				info.jfif = string(segment[:5]) == "JFIF\x00"
+			}
 		case marker == 0xda:
-			break walk
+			// The decoder keeps reading the segments that follow the scan,
+			// so the walk goes on, over the entropy-coded data.
+			if info.components != 0 {
+				info.freezeConfig()
+			}
 		}
 		pos += size
 	}
 	if info.components == 0 {
 		return info, errors.New("missing JPEG frame header")
 	}
+	info.freezeConfig()
 	if info.precision != 8 {
 		return info, fmt.Errorf("unsupported JPEG precision %d", info.precision)
 	}

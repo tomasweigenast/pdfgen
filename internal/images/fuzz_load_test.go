@@ -205,7 +205,7 @@ func tooLargeToFuzz(data []byte) bool {
 	if err != nil || info.width*info.height <= 1<<18 {
 		return false
 	}
-	return checkDecodeCost(info.width, info.height, info.model()) == nil
+	return checkDecodeCost(info.width, info.height, info.costModel()) == nil
 }
 
 var watchHeap sync.Once

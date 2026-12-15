@@ -190,7 +190,7 @@ func (pr *Loader) findTableBuffer(s tableSection, dst []byte) ([]byte, error) {
 		}
 		defer r.Close()
 
-		if cap(dst) >= int(s.zLength) {
+		if uint64(cap(dst)) >= uint64(s.zLength) {
 			dst = dst[0:s.zLength]
 			if _, err := io.ReadFull(r, dst); err != nil {
 				return nil, err
@@ -206,7 +206,7 @@ func (pr *Loader) findTableBuffer(s tableSection, dst []byte) ([]byte, error) {
 		}
 		return buf.Bytes(), nil
 	}
-	if cap(dst) >= int(s.length) || s.length == 0 {
+	if uint64(cap(dst)) >= uint64(s.length) || s.length == 0 {
 		dst = dst[0:s.length]
 		if _, err := pr.file.ReadAt(dst, int64(s.offset)); err != nil {
 			return nil, err
@@ -218,7 +218,7 @@ func (pr *Loader) findTableBuffer(s tableSection, dst []byte) ([]byte, error) {
 	const chunk = 1 << 20
 	dst = nil
 	for uint32(len(dst)) < s.length {
-		n := min(chunk, int(s.length)-len(dst))
+		n := int(min(int64(chunk), int64(s.length)-int64(len(dst))))
 		dst = append(dst, make([]byte, n)...)
 		if _, err := pr.file.ReadAt(dst[len(dst)-n:], int64(s.offset)+int64(len(dst)-n)); err != nil {
 			return nil, err
@@ -278,11 +278,11 @@ func (pr *Loader) TablePrefix(tag Tag, n int) ([]byte, error) {
 			return nil, err
 		}
 		defer r.Close()
-		out := make([]byte, min(n, int(s.zLength)))
+		out := make([]byte, int(min(int64(n), int64(s.zLength))))
 		_, err = io.ReadFull(r, out)
 		return out, err
 	}
-	out := make([]byte, min(n, int(s.length)))
+	out := make([]byte, int(min(int64(n), int64(s.length))))
 	_, err := pr.file.ReadAt(out, int64(s.offset))
 	return out, err
 }

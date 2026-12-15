@@ -5,4 +5,4 @@ package fontscan
 // copyDigest is the SHA-256 of the names and contents of this copy's
 // non-test files, other than this one, after patching. Any change to the
 // copied sources or to the patches changes it.
-const copyDigest = "73aaa475d7e400b9fe6c2e328e38810458fa59bfdf1276ab87cffbee33e388f8"
+const copyDigest = "b317328e53cde4de4e45557436ae8946f38b8f8a09496261dd33f81b6cd30273"
