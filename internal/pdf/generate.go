@@ -120,7 +120,9 @@ func Generate(doc *Document, w io.Writer, opts Options) error {
 
 	// The XMP metadata files are read before the fonts are locked, as their
 	// fetching may take time.
-	files, err := metadata.FetchXMP(opts.Fetcher, opts.XMPMetadata)
+	// The XMP files are named by the caller, not by the document: they are
+	// fetched without the restrictions of the document's sources.
+	files, err := metadata.FetchXMP(urls.Unwrap(opts.Fetcher), opts.XMPMetadata)
 	if err != nil {
 		return err
 	}

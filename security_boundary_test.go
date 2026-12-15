@@ -111,3 +111,90 @@ func TestDefaultFetcherKeepsPrivateNetworksFromDocuments(t *testing.T) {
 		t.Error("HTMLFromURL fetched a loopback URL with the default fetcher")
 	}
 }
+
+// exfiltrationPage returns a page that refers to a local secret file in
+// every way a document can load one, and the secret.
+func exfiltrationPage(t *testing.T) (page, secret string) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "secret.txt")
+	secret = "SECRET-4d7a"
+	if err := os.WriteFile(path, []byte(secret), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	u := urls.PathToURL(path)
+	return `<!DOCTYPE html>
+<link rel="attachment" href="` + u + `">
+<link rel="stylesheet" href="` + u + `">
+<style>@import url("` + u + `"); @font-face { font-family: s; src: url("` + u + `") }</style>
+<p style="font-family: s">x<a rel="attachment" href="` + u + `">a</a><img src="` + u + `">
+<svg width="10" height="10"><image href="` + u + `" width="10" height="10"/></svg>`, secret
+}
+
+// fileReader is a fetcher of the application that serves file: URLs
+// itself, without any policy.
+type fileReader struct{}
+
+func (fileReader) Fetch(_ context.Context, url string, _ http.Header) (*pdfgen.Response, error) {
+	if !strings.HasPrefix(url, "file://") {
+		return nil, os.ErrNotExist
+	}
+	f, err := os.Open(strings.TrimPrefix(url, "file://"))
+	if err != nil {
+		return nil, err
+	}
+	return &pdfgen.Response{URL: url, Status: 200, MIMEType: "text/plain", Body: f}, nil
+}
+
+// A document that is not a local file, fetched over HTTP or passed as a
+// string without a file base URL, cannot load local files, whatever the
+// fetcher; a document read from a file can, and so can any document when
+// the fetcher's AllowedProtocols name file explicitly.
+func TestOnlyLocalDocumentsLoadLocalFiles(t *testing.T) {
+	page, secret := exfiltrationPage(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		io.WriteString(w, page)
+	}))
+	defer srv.Close()
+	optIn := loopbackFetcher()
+	optIn.AllowedProtocols = []string{"http", "FILE"}
+
+	for _, tt := range []struct {
+		name    string
+		fetcher pdfgen.Fetcher
+		open    func(o ...pdfgen.SourceOption) (*pdfgen.HTML, error)
+		loads   bool
+	}{
+		{"URL", loopbackFetcher(), func(o ...pdfgen.SourceOption) (*pdfgen.HTML, error) { return pdfgen.HTMLFromURL(srv.URL, o...) }, false},
+		{"URL with a custom fetcher", fileReader{}, func(o ...pdfgen.SourceOption) (*pdfgen.HTML, error) {
+			return pdfgen.HTMLFromString(page, append(o, pdfgen.WithBaseURL(srv.URL))...)
+		}, false},
+		{"string", loopbackFetcher(), func(o ...pdfgen.SourceOption) (*pdfgen.HTML, error) { return pdfgen.HTMLFromString(page, o...) }, false},
+		{"string with the default fetcher", nil, func(o ...pdfgen.SourceOption) (*pdfgen.HTML, error) { return pdfgen.HTMLFromString(page) }, false},
+		{"reader", loopbackFetcher(), func(o ...pdfgen.SourceOption) (*pdfgen.HTML, error) {
+			return pdfgen.HTMLFromReader(strings.NewReader(page), o...)
+		}, false},
+		{"string with a file base", loopbackFetcher(), func(o ...pdfgen.SourceOption) (*pdfgen.HTML, error) {
+			return pdfgen.HTMLFromString(page, append(o, pdfgen.WithBaseURL(t.TempDir()+"/"))...)
+		}, true},
+		{"URL with file allowed", optIn, func(o ...pdfgen.SourceOption) (*pdfgen.HTML, error) { return pdfgen.HTMLFromURL(srv.URL, o...) }, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var opts []pdfgen.SourceOption
+			if tt.fetcher != nil {
+				opts = append(opts, pdfgen.WithFetcher(tt.fetcher))
+			}
+			h, err := tt.open(opts...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var out strings.Builder
+			if err := h.WritePDF(&out, pdfgen.Options{UncompressedPDF: true}); err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Contains(out.String(), secret); got != tt.loads {
+				t.Errorf("local file in the PDF: %t, want %t", got, tt.loads)
+			}
+		})
+	}
+}

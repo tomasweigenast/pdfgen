@@ -229,7 +229,9 @@ func TestBookmarks(t *testing.T) {
 			if strings.Contains(source, "%s") {
 				source = fmt.Sprintf(source, testutil.ResourceURL(t, "pattern.png"))
 			}
-			document := docRender(t, fakeHTML(t, source), pdfgen.Options{})
+			// The base URL makes the document a local file, which may
+			// load the image.
+			document := docRender(t, fakeHTML(t, source, pdfgen.WithBaseURL(testutil.ResourceURL(t, ""))), pdfgen.Options{})
 			round := func(bookmarks []pdfgen.Bookmark) []pdfgen.Bookmark {
 				out := append([]pdfgen.Bookmark(nil), bookmarks...)
 				if tt.roundPoint {

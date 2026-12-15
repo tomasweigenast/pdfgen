@@ -132,6 +132,9 @@ type DefaultFetcher struct {
 	// Nil uses the proxy of the environment, unless private networks
 	// are blocked: then no proxy is used.
 	proxy func(*http.Request) (*url.URL, error)
+	// fileRoot, when set, is the only folder that file: URLs may name:
+	// files outside it, also through symbolic links, are refused.
+	fileRoot string
 
 	once   sync.Once
 	client *http.Client
@@ -230,7 +233,7 @@ const idleConnTimeout = 90 * time.Second
 // the goroutines that serve it, behind. The requests in progress are not
 // affected, and later ones open new connections.
 func CloseIdle(f Fetcher) {
-	if d, ok := f.(*DefaultFetcher); ok && d != nil {
+	if d, ok := Unwrap(f).(*DefaultFetcher); ok && d != nil {
 		d.httpClient().CloseIdleConnections()
 	}
 }
@@ -391,7 +394,7 @@ func (f *DefaultFetcher) fetch(ctx context.Context, url string, headers http.Hea
 	}
 	switch scheme {
 	case "file":
-		return fetchFile(url)
+		return fetchFile(url, f.fileRoot)
 	case "data":
 		return fetchData(url)
 	case "http", "https":
@@ -628,7 +631,7 @@ func (d *decodedBody) Read(p []byte) (int, error) {
 
 func (d *decodedBody) Close() error { return d.src.Close() }
 
-func fetchFile(url string) (*Response, error) {
+func fetchFile(url, root string) (*Response, error) {
 	u, err := split(url)
 	if err != nil {
 		return nil, err
@@ -645,6 +648,11 @@ func fetchFile(url string) (*Response, error) {
 		// Opening a share makes Windows authenticate to its host with the
 		// user's credentials, which a document must not be able to trigger.
 		return nil, fmt.Errorf("file URL names a network share: %s", url)
+	}
+	if root != "" {
+		if path, err = confine(path, root); err != nil {
+			return nil, err
+		}
 	}
 	// The type is checked on the open descriptor: openFile never blocks, so
 	// a FIFO without a writer cannot hang the rendering.
@@ -693,6 +701,26 @@ type fileBody struct {
 }
 
 func (b *fileBody) LocalFile() (string, os.FileInfo) { return b.file.Name(), b.info }
+
+// confine returns the real path of path, with its symbolic links
+// resolved, or an error if that is not inside the folder root. A link
+// changed between this check and the opening of the file can still lead
+// outside: the root guards against documents, not against writers of the
+// folder.
+func confine(path, root string) (string, error) {
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return "", err
+	}
+	real, err := filepath.EvalSymlinks(filepath.Clean(path))
+	if err != nil {
+		return "", err
+	}
+	if rel, err := filepath.Rel(realRoot, real); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		return "", fmt.Errorf("%s is outside the allowed folder", path)
+	}
+	return real, nil
+}
 
 // isUNCPath reports whether a Windows path names a network share or a
 // device namespace (\\server\share, \\?\..., \\.\..., \??\...), with either

@@ -99,6 +99,13 @@ func (c *CSS) stylesheet(env *cascade.Environment) (*cascade.Stylesheet, error) 
 	if c.fetcher != nil {
 		local.Fetcher = c.fetcher
 	}
+	// The stylesheets of the caller are not restricted by the document they
+	// style: one without a base URL is the caller's own text and may load
+	// local files, one from elsewhere only if it is a local file itself.
+	local.Fetcher = urls.Unwrap(local.Fetcher)
+	if c.baseURL != "" {
+		local.Fetcher = urls.ForSource(local.Fetcher, c.baseURL)
+	}
 	sheet := cascade.ParseStylesheet(c.text, c.baseURL, &local)
 	if err := local.Err(); err != nil {
 		return nil, err

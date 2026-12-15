@@ -1,0 +1,58 @@
+package urls
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strings"
+)
+
+// errLocalFromRemote is returned for a file: URL referenced by a document
+// that is not itself a local file.
+var errLocalFromRemote = errors.New("a document that is not a local file cannot load local files")
+
+// ForSource returns the fetcher for the resources of a document or
+// stylesheet whose base URL is base. Only a source with a file: base URL
+// may load file: URLs, as in browsers: a document fetched over HTTP, or
+// passed as a string by a server, could otherwise read any file of the
+// machine and embed it in the PDF as an attachment. The rule is enforced
+// here, around the fetcher, so that it holds for fetchers of the
+// application too. A DefaultFetcher whose AllowedProtocols name file
+// explicitly lifts it.
+func ForSource(f Fetcher, base string) Fetcher {
+	f = Unwrap(f)
+	if f == nil || strings.EqualFold(Scheme(base), "file") || allowsLocalFromAnySource(f) {
+		return f
+	}
+	return &sourceFetcher{inner: f}
+}
+
+// allowsLocalFromAnySource reports whether the caller of f asked for local
+// files to be available to every document.
+func allowsLocalFromAnySource(f Fetcher) bool {
+	d, ok := f.(*DefaultFetcher)
+	return ok && d.AllowedProtocols != nil && d.protocolAllowed("file")
+}
+
+// Unwrap returns the fetcher that ForSource wrapped, or f itself.
+func Unwrap(f Fetcher) Fetcher {
+	if s, ok := f.(*sourceFetcher); ok {
+		return s.inner
+	}
+	return f
+}
+
+// sourceFetcher is the fetcher of a source that may not load local files.
+type sourceFetcher struct {
+	inner Fetcher
+}
+
+func (s *sourceFetcher) Fetch(ctx context.Context, url string, headers http.Header) (*Response, error) {
+	if strings.EqualFold(Scheme(url), "file") {
+		if d, ok := s.inner.(*DefaultFetcher); ok && d.FailOnErrors {
+			return nil, &FatalError{URL: url, Err: errLocalFromRemote}
+		}
+		return nil, &FetchError{URL: url, Err: errLocalFromRemote}
+	}
+	return s.inner.Fetch(ctx, url, headers)
+}

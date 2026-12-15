@@ -30,7 +30,7 @@ func HTMLFromString(s string, o ...SourceOption) (*HTML, error) {
 	if err != nil {
 		return nil, err
 	}
-	return newHTML(doc, c), nil
+	return newHTML(doc, c, baseURLOf(c.baseURL)), nil
 }
 
 // HTMLFromFile reads and parses an HTML file. Unless WithBaseURL says
@@ -89,15 +89,18 @@ func parseSource(src *urls.Source, c *sourceConfig) (*HTML, error) {
 	if err != nil {
 		return nil, err
 	}
-	return newHTML(doc, c), nil
+	return newHTML(doc, c, src.BaseURL), nil
 }
 
-func newHTML(doc *html.Document, c *sourceConfig) *HTML {
+// newHTML returns the document parsed from a source whose base URL is base,
+// before any <base> element: it decides whether the document may load
+// local files (see urls.ForSource).
+func newHTML(doc *html.Document, c *sourceConfig, base string) *HTML {
 	mediaType := c.mediaType
 	if mediaType == "" {
 		mediaType = DefaultMediaType
 	}
-	return &HTML{doc: doc, fetcher: c.fetcherOrDefault(), mediaType: mediaType}
+	return &HTML{doc: doc, fetcher: urls.ForSource(c.fetcherOrDefault(), base), mediaType: mediaType}
 }
 
 // baseURLOf turns a base URL option into a URL: file paths become file URLs
