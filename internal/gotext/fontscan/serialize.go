@@ -185,7 +185,8 @@ func (ff *fileFootprints) deserializeFrom(src []byte) error {
 }
 
 // Version 8 excludes code points mapped to glyph 0 from rune coverage.
-const cacheFormatVersion = 8
+// Version 9 drops faces whose long metric counts contradict maxp.
+const cacheFormatVersion = 9
 
 // serialize into binary format, compressed with gzip, with this build's
 // stamp in the gzip header (see indexStamp)
