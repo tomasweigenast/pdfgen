@@ -156,7 +156,7 @@ func TestCopyKeepsTheOrderOfTheGivenPages(t *testing.T) {
 	if len(reversed.Pages) != 2 || reversed.Pages[0] != document.Pages[2] || reversed.Pages[1] != document.Pages[0] {
 		t.Fatalf("copy has pages %v", reversed.Pages)
 	}
-	tree := reversed.BookmarkTree(1, false)
+	tree := reversed.Outline(pdfgen.OutlineOptions{Scale: 1})
 	if len(tree) != 2 || tree[0].Label != "c" || tree[1].Label != "a" {
 		t.Errorf("outline of the copy = %+v, want c then a", tree)
 	}
@@ -223,7 +223,7 @@ func TestCopyOfNoPages(t *testing.T) {
 	if empty.Metadata.Title != "Three pages" {
 		t.Errorf("empty copy has title %q", empty.Metadata.Title)
 	}
-	if tree := empty.BookmarkTree(1, false); len(tree) != 0 {
+	if tree := empty.Outline(pdfgen.OutlineOptions{Scale: 1}); len(tree) != 0 {
 		t.Errorf("outline of an empty copy = %+v", tree)
 	}
 	pdf := docPDF(t, empty)

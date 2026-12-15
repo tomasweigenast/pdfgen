@@ -85,6 +85,7 @@ type Document struct
   field Metadata Metadata
   method (*Document) BookmarkTree(scale float64, transformPages bool) []BookmarkNode
   method (*Document) Copy(pages []*Page) *Document
+  method (*Document) Outline(opts OutlineOptions) []BookmarkNode
   method (*Document) WriteFile(path string, opts Options) error
   method (*Document) WriteFileContext(ctx context.Context, path string, opts Options) (err error)
   method (*Document) WritePDF(w io.Writer, opts Options) error
@@ -124,7 +125,7 @@ type FormControl struct
   field Element string
   field Type string
   field Name string
-  field Rect [4]float64
+  field Rect Rect
 
 type HTML struct
   method (*HTML) Render(opts Options) (*Document, error)
@@ -164,7 +165,7 @@ type Link struct
   comparable
   field Kind LinkKind
   field Target string
-  field Rect [4]float64
+  field Rect Rect
 
 const LinkAttachment LinkKind = attachment
 
@@ -224,6 +225,11 @@ type Options struct
   field Shaper Shaper
   field Logger *log/slog.Logger
 
+type OutlineOptions struct
+  comparable
+  field Scale float64
+  field PDFCoordinates bool
+
 type OutputIntent string
   comparable
 
@@ -276,8 +282,15 @@ type Page struct
   field Bleed Sides
   field Bookmarks []Bookmark
   field Links []Link
-  field Anchors map[string][4]float64
+  field Anchors map[string]Rect
   field Forms []Form
+
+type Rect struct
+  comparable
+  field X1 float64
+  field Y1 float64
+  field X2 float64
+  field Y2 float64
 
 func RegisterHierarchicalScheme(scheme string)
 

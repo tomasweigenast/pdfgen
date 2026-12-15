@@ -15,7 +15,7 @@ type linkCase struct {
 	base string
 	// links and anchors are those of each page, as found in the page.
 	links   [][]pdfgen.Link
-	anchors []map[string][4]float64
+	anchors []map[string]pdfgen.Rect
 	// resolved are the pages once the links of the document are resolved.
 	resolved []pdfgen.ResolvedPage
 	// warnings are the logs expected from rendering and resolving.
@@ -24,16 +24,16 @@ type linkCase struct {
 	round bool
 }
 
-func ext(target string, rect [4]float64) pdfgen.Link {
+func ext(target string, rect pdfgen.Rect) pdfgen.Link {
 	return pdfgen.Link{Kind: "external", Target: target, Rect: rect}
 }
 
-func intl(target string, rect [4]float64) pdfgen.Link {
+func intl(target string, rect pdfgen.Rect) pdfgen.Link {
 	return pdfgen.Link{Kind: "internal", Target: target, Rect: rect}
 }
 
-func roundRect(r [4]float64) [4]float64 {
-	return [4]float64{docRound(r[0]), docRound(r[1]), docRound(r[2]), docRound(r[3])}
+func roundRect(r pdfgen.Rect) pdfgen.Rect {
+	return pdfgen.Rect{X1: docRound(r.X1), Y1: docRound(r.Y1), X2: docRound(r.X2), Y2: docRound(r.Y2)}
 }
 
 // assertLinks renders source and compares the links and anchors of its pages
@@ -53,14 +53,14 @@ func assertLinks(t *testing.T, source string, c linkCase) {
 		return l
 	}
 	var links [][]pdfgen.Link
-	var anchors []map[string][4]float64
+	var anchors []map[string]pdfgen.Rect
 	for _, page := range document.Pages {
 		var pageLinks []pdfgen.Link
 		for _, l := range page.Links {
 			pageLinks = append(pageLinks, round(l))
 		}
 		links = append(links, pageLinks)
-		pageAnchors := map[string][4]float64{}
+		pageAnchors := map[string]pdfgen.Rect{}
 		for name, r := range page.Anchors {
 			if c.round {
 				r = roundRect(r)
@@ -117,29 +117,29 @@ func TestLinksToExternalAndInternalTargets(t *testing.T) {
 		base: testutil.ResourcePath(t, "<inline HTML>"),
 		links: [][]pdfgen.Link{
 			{
-				ext("https://example.org", [4]float64{0, 0, 30, 20}),
-				ext("https://example.org", [4]float64{0, 0, 30, 30}),
-				intl("lipsum", [4]float64{10, 100, 42, 120}),
-				intl("lipsum", [4]float64{10, 100, 42, 132}),
+				ext("https://example.org", pdfgen.Rect{0, 0, 30, 20}),
+				ext("https://example.org", pdfgen.Rect{0, 0, 30, 30}),
+				intl("lipsum", pdfgen.Rect{10, 100, 42, 120}),
+				intl("lipsum", pdfgen.Rect{10, 100, 42, 132}),
 			},
-			{intl("hello", [4]float64{0, 0, 200, 30})},
+			{intl("hello", pdfgen.Rect{0, 0, 200, 30})},
 		},
-		anchors: []map[string][4]float64{
+		anchors: []map[string]pdfgen.Rect{
 			{"hello": {0, 200, 200, 290}},
 			{"lipsum": {0, 0, 200, 90}},
 		},
 		resolved: []pdfgen.ResolvedPage{
 			{
 				Links: []pdfgen.Link{
-					ext("https://example.org", [4]float64{0, 0, 30, 20}),
-					ext("https://example.org", [4]float64{0, 0, 30, 30}),
-					intl("lipsum", [4]float64{10, 100, 42, 120}),
-					intl("lipsum", [4]float64{10, 100, 42, 132}),
+					ext("https://example.org", pdfgen.Rect{0, 0, 30, 20}),
+					ext("https://example.org", pdfgen.Rect{0, 0, 30, 30}),
+					intl("lipsum", pdfgen.Rect{10, 100, 42, 120}),
+					intl("lipsum", pdfgen.Rect{10, 100, 42, 132}),
 				},
 				Anchors: []pdfgen.ResolvedAnchor{{Name: "hello", X: 0, Y: 200}},
 			},
 			{
-				Links:   []pdfgen.Link{intl("hello", [4]float64{0, 0, 200, 30})},
+				Links:   []pdfgen.Link{intl("hello", pdfgen.Rect{0, 0, 200, 30})},
 				Anchors: []pdfgen.ResolvedAnchor{{Name: "lipsum", X: 0, Y: 0}},
 			},
 		},
@@ -156,11 +156,11 @@ const relativeLinkSource = `
 func TestLinksResolveRelativeURIAgainstBaseURL(t *testing.T) {
 	testutil.AssertNoLogs(t)
 	const target = "https://example.org/foo/lipsum/%C3%A9_%E9"
-	rect := [4]float64{5, 10, 195, 10}
+	rect := pdfgen.Rect{5, 10, 195, 10}
 	assertLinks(t, relativeLinkSource, linkCase{
 		base:     "https://example.org/foo/bar/",
 		links:    [][]pdfgen.Link{{ext(target, rect)}},
-		anchors:  []map[string][4]float64{{}},
+		anchors:  []map[string]pdfgen.Rect{{}},
 		resolved: []pdfgen.ResolvedPage{{Links: []pdfgen.Link{ext(target, rect)}}},
 	})
 }
@@ -168,24 +168,24 @@ func TestLinksResolveRelativeURIAgainstBaseURL(t *testing.T) {
 func TestLinksEncodeTheNonASCIIPathOfRelativeURI(t *testing.T) {
 	testutil.AssertNoLogs(t)
 	const target = "https://example.org/foo/lipsum/%C3%A9_%E9"
-	rect := [4]float64{5, 10, 195, 10}
+	rect := pdfgen.Rect{5, 10, 195, 10}
 	assertLinks(t, relativeLinkSource, linkCase{
 		base:     "https://example.org/foo/bar/",
 		links:    [][]pdfgen.Link{{ext(target, rect)}},
-		anchors:  []map[string][4]float64{{}},
+		anchors:  []map[string]pdfgen.Rect{{}},
 		resolved: []pdfgen.ResolvedPage{{Links: []pdfgen.Link{ext(target, rect)}}},
 	})
 }
 
 func TestLinksRelativeURIWithoutBaseURLIsKept(t *testing.T) {
 	testutil.AssertNoLogs(t)
-	rect := [4]float64{5, 10, 195, 10}
+	rect := pdfgen.Rect{5, 10, 195, 10}
 	assertLinks(t, `
             <body style="width: 200px">
             <a href="../lipsum" style="display: block; margin: 10px 5px">
         `, linkCase{
 		links:    [][]pdfgen.Link{{ext("../lipsum", rect)}},
-		anchors:  []map[string][4]float64{{}},
+		anchors:  []map[string]pdfgen.Rect{{}},
 		resolved: []pdfgen.ResolvedPage{{Links: []pdfgen.Link{ext("../lipsum", rect)}}},
 	})
 }
@@ -193,8 +193,8 @@ func TestLinksRelativeURIWithoutBaseURLIsKept(t *testing.T) {
 func TestLinksInternalAndAbsoluteWithoutBaseURL(t *testing.T) {
 	testutil.AssertNoLogs(t)
 	links := []pdfgen.Link{
-		intl("lipsum", [4]float64{5, 10, 195, 10}),
-		ext("https://example.org/", [4]float64{0, 10, 200, 10}),
+		intl("lipsum", pdfgen.Rect{5, 10, 195, 10}),
+		ext("https://example.org/", pdfgen.Rect{0, 10, 200, 10}),
 	}
 	assertLinks(t, `
             <body style="width: 200px">
@@ -203,7 +203,7 @@ func TestLinksInternalAndAbsoluteWithoutBaseURL(t *testing.T) {
             <a href="https://example.org/" style="display: block"></a>
         `, linkCase{
 		links:   [][]pdfgen.Link{links},
-		anchors: []map[string][4]float64{{"lipsum": {5, 10, 195, 10}}},
+		anchors: []map[string]pdfgen.Rect{{"lipsum": {5, 10, 195, 10}}},
 		resolved: []pdfgen.ResolvedPage{{
 			Links:   links,
 			Anchors: []pdfgen.ResolvedAnchor{{Name: "lipsum", X: 5, Y: 10}},
@@ -213,13 +213,13 @@ func TestLinksInternalAndAbsoluteWithoutBaseURL(t *testing.T) {
 
 func TestLinksToTheAnchorOfTheSameElement(t *testing.T) {
 	testutil.AssertNoLogs(t)
-	links := []pdfgen.Link{intl("lipsum", [4]float64{5, 10, 195, 10})}
+	links := []pdfgen.Link{intl("lipsum", pdfgen.Rect{5, 10, 195, 10})}
 	assertLinks(t, `
             <body style="width: 200px">
             <a href="#lipsum" style="display: block; margin: 10px 5px" id="lipsum">
         `, linkCase{
 		links:   [][]pdfgen.Link{links},
-		anchors: []map[string][4]float64{{"lipsum": {5, 10, 195, 10}}},
+		anchors: []map[string]pdfgen.Rect{{"lipsum": {5, 10, 195, 10}}},
 		resolved: []pdfgen.ResolvedPage{{
 			Links:   links,
 			Anchors: []pdfgen.ResolvedAnchor{{Name: "lipsum", X: 5, Y: 10}},
@@ -236,12 +236,12 @@ func TestLinksToMissingAnchorAreDropped(t *testing.T) {
                 <a href="#missing" id="lipsum"></a>
         `, linkCase{
 		links: [][]pdfgen.Link{{
-			intl("lipsum", [4]float64{0, 0, 200, 15}),
-			intl("missing", [4]float64{0, 15, 200, 30}),
+			intl("lipsum", pdfgen.Rect{0, 0, 200, 15}),
+			intl("missing", pdfgen.Rect{0, 15, 200, 30}),
 		}},
-		anchors: []map[string][4]float64{{"lipsum": {0, 15, 200, 30}}},
+		anchors: []map[string]pdfgen.Rect{{"lipsum": {0, 15, 200, 30}}},
 		resolved: []pdfgen.ResolvedPage{{
-			Links:   []pdfgen.Link{intl("lipsum", [4]float64{0, 0, 200, 15})},
+			Links:   []pdfgen.Link{intl("lipsum", pdfgen.Rect{0, 0, 200, 15})},
 			Anchors: []pdfgen.ResolvedAnchor{{Name: "lipsum", X: 0, Y: 15}},
 		}},
 		warnings: []string{"ERROR: No anchor #missing for internal URI reference"},
@@ -250,14 +250,14 @@ func TestLinksToMissingAnchorAreDropped(t *testing.T) {
 
 func TestLinksAndAnchorsOfTransformedBoxes(t *testing.T) {
 	testutil.AssertNoLogs(t)
-	links := []pdfgen.Link{intl("lipsum", [4]float64{30, 10, 70, 210})}
+	links := []pdfgen.Link{intl("lipsum", pdfgen.Rect{30, 10, 70, 210})}
 	assertLinks(t, `
             <body style="width: 100px; transform: translateY(100px)">
             <a href="#lipsum" id="lipsum" style="display: block; height: 20px;
                 transform: rotate(90deg) scale(2)">
         `, linkCase{
 		links:   [][]pdfgen.Link{links},
-		anchors: []map[string][4]float64{{"lipsum": {70, 10, 30, 210}}},
+		anchors: []map[string]pdfgen.Rect{{"lipsum": {70, 10, 30, 210}}},
 		resolved: []pdfgen.ResolvedPage{{
 			Links:   links,
 			Anchors: []pdfgen.ResolvedAnchor{{Name: "lipsum", X: 70, Y: 10}},
@@ -268,14 +268,14 @@ func TestLinksAndAnchorsOfTransformedBoxes(t *testing.T) {
 
 func TestLinksToDownloadedAttachments(t *testing.T) {
 	testutil.AssertNoLogs(t)
-	links := []pdfgen.Link{{Kind: "attachment", Target: "pattern.png", Rect: [4]float64{5, 10, 195, 10}}}
+	links := []pdfgen.Link{{Kind: "attachment", Target: "pattern.png", Rect: pdfgen.Rect{5, 10, 195, 10}}}
 	assertLinks(t, `
             <body style="width: 200px">
             <a rel=attachment href="pattern.png" download="wow.png"
                 style="display: block; margin: 10px 5px">
         `, linkCase{
 		links:    [][]pdfgen.Link{links},
-		anchors:  []map[string][4]float64{{}},
+		anchors:  []map[string]pdfgen.Rect{{}},
 		resolved: []pdfgen.ResolvedPage{{Links: links}},
 	})
 }
@@ -288,14 +288,14 @@ func TestLinksOfAttachmentWithoutHrefAreIgnored(t *testing.T) {
                 style="display: block; margin: 10px 5px">
         `, linkCase{
 		links:    [][]pdfgen.Link{nil},
-		anchors:  []map[string][4]float64{{}},
+		anchors:  []map[string]pdfgen.Rect{{}},
 		resolved: []pdfgen.ResolvedPage{{}},
 	})
 }
 
 func TestLinksWithBaseURLKeepExternalURI(t *testing.T) {
 	testutil.AssertNoLogs(t)
-	links := []pdfgen.Link{ext("https://example.org", [4]float64{5, 10, 195, 10})}
+	links := []pdfgen.Link{ext("https://example.org", pdfgen.Rect{5, 10, 195, 10})}
 	assertLinks(t, `
             <body style="width: 200px">
             <a href="https://example.org"
@@ -303,7 +303,7 @@ func TestLinksWithBaseURLKeepExternalURI(t *testing.T) {
         `, linkCase{
 		base:     "https://example.org",
 		links:    [][]pdfgen.Link{links},
-		anchors:  []map[string][4]float64{{}},
+		anchors:  []map[string]pdfgen.Rect{{}},
 		resolved: []pdfgen.ResolvedPage{{Links: links}},
 	})
 }
@@ -331,14 +331,14 @@ func TestLinksOfEmptyFlexAndGridItems(t *testing.T) {
 	tests := []struct {
 		name   string
 		source string
-		rect   [4]float64
+		rect   pdfgen.Rect
 	}{
 		{"flex", `<body style="width: 200px">
 			<div style="display: flex">
-			  <a href="https://example.org" style="width: 10px; height: 10px">`, [4]float64{0, 0, 10, 10}},
+			  <a href="https://example.org" style="width: 10px; height: 10px">`, pdfgen.Rect{0, 0, 10, 10}},
 		{"grid", `<body style="width: 200px">
 			<div style="display: grid">
-			  <a href="https://example.org" style="height: 10px">`, [4]float64{0, 0, 200, 10}},
+			  <a href="https://example.org" style="height: 10px">`, pdfgen.Rect{0, 0, 200, 10}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -346,7 +346,7 @@ func TestLinksOfEmptyFlexAndGridItems(t *testing.T) {
 			assertLinks(t, tt.source, linkCase{
 				base:     "https://example.org",
 				links:    [][]pdfgen.Link{{link}},
-				anchors:  []map[string][4]float64{{}},
+				anchors:  []map[string]pdfgen.Rect{{}},
 				resolved: []pdfgen.ResolvedPage{{Links: []pdfgen.Link{link}}},
 			})
 		})

@@ -246,7 +246,7 @@ func TestBookmarks(t *testing.T) {
 			if !reflect.DeepEqual(got, tt.byPage) {
 				t.Errorf("bookmarks by page = %+v\nwant %+v", got, tt.byPage)
 			}
-			tree := document.BookmarkTree(0, false)
+			tree := document.Outline(pdfgen.OutlineOptions{})
 			if tt.roundPoint {
 				docRoundTree(tree)
 			}
@@ -281,9 +281,13 @@ func TestBookmarkTreeScalesAndFlipsPositions(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			tree := document.BookmarkTree(tt.scale, tt.transform)
+			tree := document.Outline(pdfgen.OutlineOptions{Scale: tt.scale, PDFCoordinates: tt.transform})
 			if len(tree) != 2 {
 				t.Fatalf("tree has %d entries, want 2", len(tree))
+			}
+			//lint:ignore SA1019 the deprecated form must keep giving the same tree.
+			if old := document.BookmarkTree(tt.scale, tt.transform); !reflect.DeepEqual(old, tree) {
+				t.Errorf("BookmarkTree gives %v, Outline %v", old, tree)
 			}
 			for i, n := range tree {
 				if n.X != tt.want[i][0] || n.Y != tt.want[i][1] {
@@ -301,7 +305,7 @@ func TestBookmarkStateIsKept(t *testing.T) {
 	if got := document.Pages[0].Bookmarks[0].State; got != "closed" {
 		t.Errorf("state of the bookmark = %q, want closed", got)
 	}
-	tree := document.BookmarkTree(1, false)
+	tree := document.Outline(pdfgen.OutlineOptions{Scale: 1})
 	if len(tree) != 1 || tree[0].State != "closed" {
 		t.Fatalf("tree = %+v", tree)
 	}

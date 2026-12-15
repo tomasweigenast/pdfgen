@@ -39,7 +39,7 @@ func TestFinisherOncePerWriting(t *testing.T) {
 	var mu sync.Mutex
 	seen := map[*pdfwriter.PDF]int{}
 	opts := pdfgen.Options{Finisher: func(d *pdfgen.Document, pdf *pdfwriter.PDF) error {
-		_ = d.BookmarkTree(1, false)
+		_ = d.Outline(pdfgen.OutlineOptions{Scale: 1})
 		mu.Lock()
 		defer mu.Unlock()
 		seen[pdf]++

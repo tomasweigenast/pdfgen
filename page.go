@@ -1,8 +1,6 @@
 package pdfgen
 
 import (
-	"maps"
-
 	"github.com/tomasweigenast/pdfgen/internal/pdf"
 	"github.com/tomasweigenast/pdfgen/internal/pdf/anchors"
 	"github.com/tomasweigenast/pdfgen/internal/urls"
@@ -22,9 +20,9 @@ type Page struct {
 	// Links are the hyperlinks of the page.
 	Links []Link
 	// Anchors maps each anchor name defined on the page to the box it
-	// names: (x1, y1, x2, y2). When several anchors of the document share
-	// a name, only the first of them is a destination of the links.
-	Anchors map[string][4]float64
+	// names. When several anchors of the document share a name, only the
+	// first of them is a destination of the links.
+	Anchors map[string]Rect
 	// Forms are the form controls of the page, grouped by form. The first
 	// entry holds the controls outside any form; the others are the forms
 	// of the page in document order, with or without controls. Controls
@@ -36,6 +34,14 @@ type Page struct {
 	// for a Page that does not come from a Document.
 	page *pdf.Page
 }
+
+// Rect is a rectangle given by two opposite corners: (X1, Y1), the
+// top-left one, and (X2, Y2), the bottom-right one, in CSS pixels from the
+// top-left corner of the page. It holds corners, not a position and a size.
+type Rect struct{ X1, Y1, X2, Y2 float64 }
+
+// rectOf converts the corners of an internal rectangle.
+func rectOf(r [4]float64) Rect { return Rect{r[0], r[1], r[2], r[3]} }
 
 // Sides holds a length for each side of a box.
 type Sides struct{ Top, Right, Bottom, Left float64 }
@@ -62,9 +68,8 @@ type Link struct {
 	// anchor of an internal link may be on another page, or missing: such
 	// a link is left out of the PDF file.
 	Target string
-	// Rect is the clickable area: (x1, y1, x2, y2), the corners of its
-	// bounding box. These are the corners, not a position and a size.
-	Rect [4]float64
+	// Rect is the clickable area, the bounding box of the link.
+	Rect Rect
 }
 
 // Form is a form of a page, with the controls of the form that the page
@@ -80,8 +85,8 @@ type FormControl struct {
 	Element string
 	// Type and Name are the values of its type and name attributes.
 	Type, Name string
-	// Rect is the bounding box of its content area: (x1, y1, x2, y2).
-	Rect [4]float64
+	// Rect is the bounding box of its content area.
+	Rect Rect
 }
 
 func newPage(p *pdf.Page) *Page {
@@ -104,14 +109,14 @@ func newPage(p *pdf.Page) *Page {
 		for _, c := range f.Controls {
 			e := c.Box.Base().Element
 			form.Controls = append(form.Controls, FormControl{
-				Element: e.LocalName(), Type: e.Get("type"), Name: e.Get("name"), Rect: c.Rect,
+				Element: e.LocalName(), Type: e.Get("type"), Name: e.Get("name"), Rect: rectOf(c.Rect),
 			})
 		}
 		page.Forms = append(page.Forms, form)
 	}
-	page.Anchors = maps.Clone(p.Anchors)
-	if page.Anchors == nil {
-		page.Anchors = map[string][4]float64{}
+	page.Anchors = make(map[string]Rect, len(p.Anchors))
+	for name, r := range p.Anchors {
+		page.Anchors[name] = rectOf(r)
 	}
 	return page
 }
@@ -124,5 +129,5 @@ func linkOf(l anchors.Link) Link {
 	case l.Attachment:
 		kind = LinkAttachment
 	}
-	return Link{Kind: kind, Target: l.Target, Rect: l.Rect}
+	return Link{Kind: kind, Target: l.Target, Rect: rectOf(l.Rect)}
 }

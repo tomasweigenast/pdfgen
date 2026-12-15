@@ -122,19 +122,39 @@ type BookmarkNode struct {
 	State BookmarkState
 }
 
+// OutlineOptions adjust the positions of the entries that Document.Outline
+// returns. The zero value gives CSS pixels from the top-left corner of the
+// page.
+type OutlineOptions struct {
+	// Scale multiplies the positions; zero means 1.
+	Scale float64
+	// PDFCoordinates puts the origin at the bottom-left corner of the page,
+	// with Y growing upwards, as in the PDF user space.
+	PDFCoordinates bool
+}
+
+// Outline returns the outline of the document: its bookmarks nested by
+// level.
+func (d *Document) Outline(opts OutlineOptions) []BookmarkNode {
+	if d == nil || d.doc == nil {
+		return nil
+	}
+	scale := opts.Scale
+	if scale == 0 {
+		scale = 1
+	}
+	return bookmarkNodes(d.doc.BookmarkTree(scale, opts.PDFCoordinates))
+}
+
 // BookmarkTree returns the outline of the document: its bookmarks nested
 // by level. Positions are scaled by scale, where 0 means 1. They are in CSS
 // pixels from the top-left corner of the page, unless transformPages is set:
 // then the origin is the bottom-left corner of the page, as in the PDF user
 // space.
+//
+// Deprecated: Use Outline, which takes these settings as OutlineOptions.
 func (d *Document) BookmarkTree(scale float64, transformPages bool) []BookmarkNode {
-	if d == nil || d.doc == nil {
-		return nil
-	}
-	if scale == 0 {
-		scale = 1
-	}
-	return bookmarkNodes(d.doc.BookmarkTree(scale, transformPages))
+	return d.Outline(OutlineOptions{Scale: scale, PDFCoordinates: transformPages})
 }
 
 func bookmarkNodes(nodes []pdf.BookmarkNode) []BookmarkNode {
