@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -123,7 +124,11 @@ func convert(cfg *config, stdin io.Reader, stdout io.Writer) error {
 		opts.Cache = cache
 	}
 
-	sourceOpts := []pdfgen.SourceOption{pdfgen.WithFetcher(fetcher), pdfgen.WithMediaType(cfg.mediaType)}
+	var sourceFetcher pdfgen.Fetcher = fetcher
+	if cfg.timeoutSet && cfg.timeout <= 0 {
+		sourceFetcher = noTimeFetcher{fetcher}
+	}
+	sourceOpts := []pdfgen.SourceOption{pdfgen.WithFetcher(sourceFetcher), pdfgen.WithMediaType(cfg.mediaType)}
 	if cfg.encoding != "" {
 		sourceOpts = append(sourceOpts, pdfgen.WithEncoding(cfg.encoding))
 	}
@@ -182,6 +187,24 @@ func convert(cfg *config, stdin io.Reader, stdout io.Writer) error {
 		return fmt.Errorf("write PDF: %w", err)
 	}
 	return nil
+}
+
+// noTimeFetcher fails every network request: a timeout of zero or less leaves
+// no time to make one. A timeout of one nanosecond would not do, since a
+// coarse clock lets a fast local response arrive before it expires.
+type noTimeFetcher struct{ *pdfgen.DefaultFetcher }
+
+func (f noTimeFetcher) Fetch(ctx context.Context, url string, headers http.Header) (*pdfgen.Response, error) {
+	if i := strings.IndexByte(url, ':'); i > 0 {
+		if s := strings.ToLower(url[:i]); s == "http" || s == "https" {
+			err := fmt.Errorf("timeout: %w", context.DeadlineExceeded)
+			if f.FailOnErrors {
+				return nil, &pdfgen.FatalError{URL: url, Err: err}
+			}
+			return nil, &pdfgen.FetchError{URL: url, Err: err}
+		}
+	}
+	return f.DefaultFetcher.Fetch(ctx, url, headers)
 }
 
 // newFetcher returns the fetcher that the URL options describe.

@@ -75,7 +75,9 @@ func TestSplitFlexAndGridContainersWithinTheBudget(t *testing.T) {
 }
 
 // The default budget keeps a container of tens of thousands of items
-// within seconds.
+// within seconds. The limit is generous, for shared CI runners several
+// times slower than a development machine: it catches runaway growth, not
+// a slow machine.
 func TestSplitFlexAndGridContainersOfManyItems(t *testing.T) {
 	if raceEnabled || testing.Short() {
 		t.Skip("lays out tens of thousands of items")
@@ -86,7 +88,7 @@ func TestSplitFlexAndGridContainersOfManyItems(t *testing.T) {
 			start := time.Now()
 			pages := paginate(t, `<style>body{font:10px/1 testfont}</style>`+
 				open+strings.Repeat("<i>x</i>", items)+`</div>`)
-			if d := time.Since(start); d > 15*time.Second {
+			if d := time.Since(start); d > 60*time.Second {
 				t.Errorf("layout took %s", d)
 			}
 			if n := countItems(pages); n != items {
