@@ -27,8 +27,10 @@ func TestRepeatedImagesShareTheDocumentBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := quietTestStream()
-	// Leave room for about two drawings of the 1111 nodes of the image.
-	if !s.ChargeNodes(stream.MaxDrawnNodes - 2500) {
+	// Leave room for two drawings of the 1111 nodes of the image, about
+	// 2250 with the weight of what they write, and part of a third, which
+	// is taken back when the budget runs out.
+	if !s.ChargeNodes(stream.MaxDrawnNodes - 5500) {
 		t.Fatal("budget refused")
 	}
 	var sizes []int
