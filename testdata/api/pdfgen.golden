@@ -1,0 +1,232 @@
+package pdfgen // github.com/tomasweigenast/pdfgen
+
+type Attachment struct
+  field Name string
+  field Description string
+  field Created time.Time
+  field Modified time.Time
+  field Relationship string
+
+func AttachmentFromBytes(b []byte, o ...SourceOption) *Attachment
+
+func AttachmentFromFile(path string, o ...SourceOption) (*Attachment, error)
+
+func AttachmentFromReader(r io.Reader, o ...SourceOption) *Attachment
+
+func AttachmentFromString(s string, o ...SourceOption) *Attachment
+
+func AttachmentFromURL(url string, o ...SourceOption) *Attachment
+
+func AttachmentGuess(s string, o ...SourceOption) *Attachment
+
+type Bookmark struct
+  comparable
+  field Level int
+  field Label string
+  field X float64
+  field Y float64
+  field State string
+
+type BookmarkNode struct
+  field Label string
+  field Page int
+  field X float64
+  field Y float64
+  field Children []BookmarkNode
+  field State string
+
+type CSS struct
+  comparable
+
+func CSSFromFile(path string, o ...SourceOption) (*CSS, error)
+
+func CSSFromReader(r io.Reader, o ...SourceOption) (*CSS, error)
+
+func CSSFromString(s string, o ...SourceOption) *CSS
+
+func CSSFromURL(url string, o ...SourceOption) (*CSS, error)
+
+func CSSGuess(s string, o ...SourceOption) (*CSS, error)
+
+type Cache struct
+  comparable
+  method (*Cache) Close() error
+
+type CounterStyle struct
+
+type DefaultFetcher = internal/urls.DefaultFetcher
+  field Timeout time.Duration
+  field TLSConfig *crypto/tls.Config
+  field Header net/http.Header
+  field AllowedProtocols []string
+  field AllowRedirects bool
+  field FailOnErrors bool
+  field BlockPrivateNetworks bool
+  method (*DefaultFetcher) Fetch(ctx context.Context, url string, headers net/http.Header) (*internal/urls.Response, error)
+
+const DefaultMediaType untyped string = print
+
+type Document struct
+  field Pages []*Page
+  field Metadata Metadata
+  method (*Document) BookmarkTree(scale float64, transformPages bool) []BookmarkNode
+  method (*Document) Copy(pages []*Page) *Document
+  method (*Document) WriteFile(path string, opts Options) (err error)
+  method (*Document) WritePDF(w io.Writer, opts Options) error
+
+type FatalError = internal/urls.FatalError
+  comparable
+  field URL string
+  field Err error
+  method (*FatalError) Error() string
+  method (*FatalError) Unwrap() error
+
+type Fetcher = internal/urls.Fetcher
+  method Fetch(ctx context.Context, url string, headers net/http.Header) (*internal/urls.Response, error)
+
+type Finisher func(doc *Document, pdf *pdfwriter.PDF) error
+
+type FontConfiguration struct
+  comparable
+
+type FontOption func([]internal/text/fonts.Option) []internal/text/fonts.Option
+
+type Form struct
+  field Controls []FormControl
+
+type FormControl struct
+  comparable
+  field Element string
+  field Type string
+  field Name string
+  field Rect [4]float64
+
+type HTML struct
+  method (*HTML) Render(opts Options) (*Document, error)
+  method (*HTML) WriteFile(path string, opts Options) error
+  method (*HTML) WritePDF(w io.Writer, opts Options) error
+
+func HTMLFromFile(path string, o ...SourceOption) (*HTML, error)
+
+func HTMLFromReader(r io.Reader, o ...SourceOption) (*HTML, error)
+
+func HTMLFromString(s string, o ...SourceOption) (*HTML, error)
+
+func HTMLFromURL(url string, o ...SourceOption) (*HTML, error)
+
+func HTMLGuess(s string, o ...SourceOption) (*HTML, error)
+
+type InputError struct
+  comparable
+  field Option string
+  field Message string
+  method (*InputError) Error() string
+
+type Link struct
+  comparable
+  field Kind string
+  field Target string
+  field Rect [4]float64
+
+type Metadata struct
+  field Title string
+  field Description string
+  field Generator string
+  field Lang string
+  field Authors []string
+  field Keywords []string
+  field Created string
+  field Modified string
+  field Custom map[string]string
+  field XMPMetadata [][]byte
+
+func NewCache() *Cache
+
+func NewCounterStyle() *CounterStyle
+
+func NewDefaultFetcher() *DefaultFetcher
+
+func NewDiskCache(dir string) (*Cache, error)
+
+func NewFontConfiguration(o ...FontOption) *FontConfiguration
+
+type Options struct
+  field Stylesheets []*CSS
+  field Attachments []*Attachment
+  field AttachmentRelationships []string
+  field PDFIdentifier []byte
+  field PDFVariant string
+  field PDFVersion string
+  field PDFForms bool
+  field PDFTags bool
+  field UncompressedPDF bool
+  field XMPMetadata []string
+  field CustomMetadata bool
+  field PresentationalHints bool
+  field OutputIntent string
+  field OptimizeImages bool
+  field JPEGQuality int
+  field DPI int
+  field FullFonts bool
+  field Hinting bool
+  field Cache *Cache
+  field Zoom float64
+  field Finisher Finisher
+  field FontConfig *FontConfiguration
+  field CounterStyle *CounterStyle
+  field Shaper Shaper
+  field Logger *log/slog.Logger
+
+type Page struct
+  field Width float64
+  field Height float64
+  field Bleed Sides
+  field Bookmarks []Bookmark
+  field Links []Link
+  field Anchors map[string][4]float64
+  field Forms []Form
+
+func RegisterHierarchicalScheme(scheme string)
+
+type Response = internal/urls.Response
+  field URL string
+  field Status int
+  field Header net/http.Header
+  field MIMEType string
+  field Encoding string
+  field RedirectedTo string
+  field Body io.ReadCloser
+
+func SetLogger(l *log/slog.Logger)
+
+type Shaper string
+  comparable
+
+const ShaperAuto Shaper = 
+
+const ShaperGoText Shaper = gotext
+
+const ShaperHarfBuzz Shaper = harfbuzz
+
+type Sides struct
+  comparable
+  field Top float64
+  field Right float64
+  field Bottom float64
+  field Left float64
+
+type SourceOption func(*sourceConfig)
+
+func Version() string
+
+func WithBaseURL(url string) SourceOption
+
+func WithEncoding(label string) SourceOption
+
+func WithFetcher(f Fetcher) SourceOption
+
+func WithFontCacheDir(dir string) FontOption
+
+func WithMediaType(mediaType string) SourceOption
+
+func WithoutSystemFonts() FontOption
