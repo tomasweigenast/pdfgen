@@ -164,10 +164,11 @@ cat invoice.html | pdfgen - - > out.pdf  # standard input and output
 Relative references of standard input resolve against the current directory;
 `-u` sets another base URL, and `-u ''` none.
 
-Long options can be abbreviated as long as the abbreviation is unique
-(`--no-http` for `--no-http-redirects`), take their value as the next argument
-or after `=` (`--dpi=150`), and short options can be grouped (`-pq`) or take
-their value attached (`-j80`). `pdfgen -h` lists them all:
+Long options are spelled in full (they cannot be abbreviated) and take their
+value as the next argument or after `=` (`--dpi=150`); short options can be
+grouped (`-pq`) or take their value attached (`-j80`). `-t 0` makes every HTTP
+request fail at once, and `-j 0` is quality 1. pdfgen reads no environment
+variable of its own. `pdfgen -h` lists the options:
 
 | Group | Option | Meaning |
 |---|---|---|
@@ -219,6 +220,10 @@ Exit status:
 | 0 | the PDF was written (or `--help`, `--info`, `--version`) |
 | 1 | the conversion failed, for example an input or an XMP metadata file that cannot be read; nothing is written |
 | 2 | the command line is wrong: an unknown option, a missing argument or an invalid value |
+| 128 + n | interrupted by signal n (SIGINT or SIGTERM); no partial file is left |
+
+These statuses and the first line of `--version` are stable; the text of the
+messages and the output of `--info` may change in any version.
 
 ## Go library
 

@@ -390,7 +390,7 @@ func TestFailOnHTTPErrorsOption(t *testing.T) {
 
 func TestNoRedirectsAndFailOnErrors(t *testing.T) {
 	root := testutil.HTTPServer(t)
-	flags := []string{"--no-http-redirect", "--fail-on-http-error"}
+	flags := []string{"--no-http-redirects", "--fail-on-http-errors"}
 	if res := runCmd(t, "", append([]string{"--allow-private-networks"}, append(flags, root+"/gzip", "-")...)...); res.exit != 0 || len(res.stderr) != 0 {
 		t.Errorf("/gzip: exit %d, stderr %q", res.exit, res.stderr)
 	}

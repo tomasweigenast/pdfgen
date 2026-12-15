@@ -1,19 +1,3 @@
-// Command pdfgen renders an HTML document to PDF.
-//
-//	pdfgen [options] input output
-//
-// The input is a file path or a URL, or "-" for standard input. The output
-// is a file path, or "-" for standard output. Run pdfgen -h for the options.
-//
-// Options may come before, between and after the two arguments, and follow
-// the usual conventions: long options may be abbreviated
-// when that is not ambiguous, values may be attached with = (--dpi=96) or,
-// for short options, directly (-j10), and short options without a value may
-// be grouped (-pq).
-//
-// Warnings about content that could not be rendered go to standard error;
-// they do not change the exit status. The status is 0 on success, 2 when the
-// command line is wrong, and 1 when the rendering fails.
 package main
 
 import (
