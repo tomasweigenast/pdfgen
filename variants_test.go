@@ -33,14 +33,16 @@ func TestXMPMetadataIsWrittenByVariants(t *testing.T) {
 		t.Fatal(err)
 	}
 	doc := docRender(t, fakeHTML(t, `<html lang=en>abc`), pdfgen.Options{})
-	doc.Metadata.XMPMetadata = [][]byte{[]byte("<x:inline/>")}
+	doc.Metadata.XMPFragments = [][]byte{[]byte("<x:inline/>")}
+	//lint:ignore SA1019 the deprecated field is still written, after the new one.
+	doc.Metadata.XMPMetadata = [][]byte{[]byte("<x:old/>")}
 	for _, variant := range []string{"pdf/a-2b", "pdf/ua-1", "pdf/x-3"} {
 		var out bytes.Buffer
 		err := doc.WritePDF(&out, pdfgen.Options{PDFVariant: pdfgen.PDFVariant(variant), UncompressedPDF: true, XMPMetadata: []string{path}})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !bytes.Contains(out.Bytes(), []byte("</rdf:RDF>\n<x:inline/>\n<x:custom/>\n</x:xmpmeta>")) {
+		if !bytes.Contains(out.Bytes(), []byte("</rdf:RDF>\n<x:inline/>\n<x:old/>\n<x:custom/>\n</x:xmpmeta>")) {
 			t.Errorf("%s: the XMP metadata packet does not end with the fragments", variant)
 		}
 	}

@@ -59,7 +59,7 @@ type Options struct {
 	UncompressedPDF bool
 	// XMPMetadata are the paths or URLs of files holding XML fragments to
 	// add to the XMP metadata packet of the PDF file, after those of
-	// Document.Metadata.XMPMetadata. They are opened with the fetcher of
+	// Document.Metadata.XMPFragments. They are opened with the fetcher of
 	// the document, and an error stops the writing. Only the variants of
 	// PDFVariant write an XMP metadata packet. Writing.
 	XMPMetadata []string

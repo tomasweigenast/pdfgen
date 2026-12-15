@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"maps"
 	"os"
+	"slices"
 
 	"github.com/tomasweigenast/pdfgen/internal/html"
 	"github.com/tomasweigenast/pdfgen/internal/logging"
@@ -47,10 +48,16 @@ type Metadata struct {
 	// Custom maps the names of the other meta elements, lower-cased, to the
 	// content of the first element of each name.
 	Custom map[string]string
-	// XMPMetadata holds XML fragments to add to the XMP metadata packet,
+	// XMPFragments holds XML fragments to add to the XMP metadata packet,
 	// before those read from the files of Options.XMPMetadata. Rendering
 	// leaves it empty. Unlike the other fields, which only describe the
 	// source, it is read each time the document is written.
+	XMPFragments [][]byte
+	// XMPMetadata holds more XML fragments, added after those of
+	// XMPFragments.
+	//
+	// Deprecated: Use XMPFragments, whose name does not clash with
+	// Options.XMPMetadata, which lists files.
 	XMPMetadata [][]byte
 }
 
@@ -240,7 +247,7 @@ func (d *Document) WritePDFContext(ctx context.Context, w io.Writer, opts Option
 		Variant:                 string(opts.PDFVariant),
 		Forms:                   opts.PDFForms,
 		Tags:                    opts.PDFTags,
-		XMP:                     d.Metadata.XMPMetadata,
+		XMP:                     slices.Concat(d.Metadata.XMPFragments, d.Metadata.XMPMetadata),
 		XMPMetadata:             opts.XMPMetadata,
 		CustomMetadata:          opts.CustomMetadata,
 		OutputIntent:            string(opts.OutputIntent),
@@ -277,7 +284,7 @@ func (d *Document) WriteFile(path string, opts Options) error {
 // WriteFileContext is WriteFile with a context, which the writing uses as
 // WritePDFContext does. No file is left at path when ctx is done before the
 // writing ends.
-func (d *Document) WriteFileContext(ctx context.Context, path string, opts Options) (err error) {
+func (d *Document) WriteFileContext(ctx context.Context, path string, opts Options) error {
 	if d == nil || d.doc == nil {
 		return errNoDocument
 	}
@@ -288,11 +295,6 @@ func (d *Document) WriteFileContext(ctx context.Context, path string, opts Optio
 	if err != nil {
 		return fmt.Errorf("create PDF file: %w", err)
 	}
-	defer func() {
-		if err != nil {
-			_ = os.Remove(path)
-		}
-	}()
 	out := bufio.NewWriter(f)
 	if err = d.WritePDFContext(ctx, out, opts); err == nil {
 		err = out.Flush()
@@ -300,5 +302,9 @@ func (d *Document) WriteFileContext(ctx context.Context, path string, opts Optio
 	if cerr := f.Close(); err == nil && cerr != nil {
 		err = fmt.Errorf("close PDF file: %w", cerr)
 	}
-	return err
+	if err != nil {
+		_ = os.Remove(path)
+		return err
+	}
+	return nil
 }
