@@ -38,19 +38,29 @@ type Page struct {
 // Rect is a rectangle given by two opposite corners: (X1, Y1), the
 // top-left one, and (X2, Y2), the bottom-right one, in CSS pixels from the
 // top-left corner of the page. It holds corners, not a position and a size.
-type Rect struct{ X1, Y1, X2, Y2 float64 }
+type Rect struct {
+	// X1 and Y1 are the coordinates of the top-left corner.
+	X1, Y1 float64
+	// X2 and Y2 are the coordinates of the bottom-right corner.
+	X2, Y2 float64
+}
 
 // rectOf converts the corners of an internal rectangle.
 func rectOf(r [4]float64) Rect { return Rect{r[0], r[1], r[2], r[3]} }
 
 // Sides holds a length for each side of a box.
-type Sides struct{ Top, Right, Bottom, Left float64 }
+type Sides struct {
+	// Top, Right, Bottom and Left are the lengths of the sides, in CSS
+	// pixels.
+	Top, Right, Bottom, Left float64
+}
 
 // Bookmark is an entry of the outline found on a page.
 type Bookmark struct {
 	// Level is the depth of the entry, as the CSS bookmark-level property
 	// sets it, starting from 1.
 	Level int
+	// Label is the text of the entry.
 	Label string
 	// X and Y are the position of the entry on the page.
 	X, Y float64
@@ -75,6 +85,8 @@ type Link struct {
 // Form is a form of a page, with the controls of the form that the page
 // shows.
 type Form struct {
+	// Controls are the controls of the form on the page, in document
+	// order.
 	Controls []FormControl
 }
 

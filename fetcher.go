@@ -57,6 +57,7 @@ type FatalError struct {
 	Err error
 }
 
+// Error names the URL; the cause is in Err.
 func (e *FatalError) Error() string { return fmt.Sprintf("Error fetching %q", e.URL) }
 
 // Unwrap returns the cause.
@@ -72,6 +73,7 @@ type FetchError struct {
 	Err error
 }
 
+// Error returns the message of the cause.
 func (e *FetchError) Error() string { return e.Err.Error() }
 
 // Unwrap returns the cause.
@@ -86,6 +88,7 @@ type HTTPError struct {
 	URL string
 }
 
+// Error gives the status code and its text.
 func (e *HTTPError) Error() string {
 	return fmt.Sprintf("HTTP Error %d: %s", e.Status, http.StatusText(e.Status))
 }

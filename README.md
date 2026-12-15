@@ -253,8 +253,8 @@ if err := doc.WriteFile("hello.pdf", pdfgen.Options{}); err != nil {
 }
 ```
 
-`HTMLFromFile`, `HTMLFromURL`, `HTMLFromReader` and `HTMLGuess` (a URL or a
-path) load other sources. Source options set the base URL, the encoding, the
+`HTMLFromFile`, `HTMLFromURL`, `HTMLFromReader`, `HTMLFromBytes` and
+`HTMLGuess` (a URL or a path) load other sources. Source options set the base URL, the encoding, the
 fetcher and the media type:
 
 ```go
@@ -270,11 +270,29 @@ if err := doc.WritePDF(&buf, pdfgen.Options{}); err != nil {
 }
 ```
 
+### Cancel or bound a rendering
+
+`RenderContext`, `WritePDFContext`, `WriteFileContext`, `HTMLFromURLContext`
+and the other `...Context` functions take a `context.Context`. Resources are
+fetched with it, and the layout and the writing stop between pages once it is
+done; the error then matches `context.Canceled` or
+`context.DeadlineExceeded` with `errors.Is`:
+
+```go
+ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+defer cancel()
+if err := doc.WritePDFContext(ctx, w, pdfgen.Options{}); err != nil {
+	log.Print(err)
+}
+```
+
 ### Options
 
 User stylesheets and the other options go in `Options`. Its zero value gives
 the defaults; each field says whether it applies when the document is rendered,
-when the PDF file is written, or both.
+when the PDF file is written, or both, and a call ignores the fields that do
+not apply to it. Write `Options` literals with field names: new fields default
+to their zero value, which keeps the earlier behavior.
 
 ```go
 opts := pdfgen.Options{
@@ -288,8 +306,8 @@ opts := pdfgen.Options{
 }
 ```
 
-Stylesheets can also come from files and URLs (`CSSFromFile`, `CSSFromURL`,
-`CSSFromReader`, `CSSGuess`). `PresentationalHints` turns attributes such as
+Stylesheets can also come from files, URLs and bytes (`CSSFromFile`,
+`CSSFromURL`, `CSSFromReader`, `CSSFromBytes`, `CSSGuess`). `PresentationalHints` turns attributes such as
 `bgcolor` into styles, `FullFonts` and `Hinting` control font embedding, and a
 `FontConfiguration` or a `CounterStyle` can be shared between renderings.
 
@@ -489,6 +507,12 @@ logger discards them:
 ```go
 pdfgen.SetLogger(slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn})))
 ```
+
+The errors that a program can test are `*pdfgen.InputError` for an invalid
+option, `pdfgen.ErrUninitialized` for a value not made by the functions of the
+package, `*pdfgen.FatalError`, `*pdfgen.FetchError` and `*pdfgen.HTTPError` for
+fetching, and the errors of a done context. Test them with `errors.As` and
+`errors.Is`; the text of the messages may change in any version.
 
 Renderings running at the same time can keep their warnings apart with
 `Options.Logger`. The document keeps that logger for writing, unless the

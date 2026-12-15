@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/tomasweigenast/pdfgen"
 	"github.com/tomasweigenast/pdfgen/pdfwriter"
@@ -111,11 +112,11 @@ func ExampleOptions_pdfVariant() {
 	}
 	data := pdfgen.AttachmentFromString(`{"order": 1}`)
 	data.Name = "order.json"
-	data.Relationship = "Data"
+	data.Relationship = pdfgen.RelationshipData
 	opts := pdfgen.Options{
-		PDFVariant:  "pdf/a-3b", // also sets the PDF version and an sRGB output intent
-		PDFTags:     true,       // structure tree for assistive technologies
-		PDFForms:    true,       // input elements become PDF form fields
+		PDFVariant:  pdfgen.PDFA3B, // also sets the PDF version and an sRGB output intent
+		PDFTags:     true,          // structure tree for assistive technologies
+		PDFForms:    true,          // input elements become PDF form fields
 		Attachments: []*pdfgen.Attachment{data},
 
 		UncompressedPDF: true, // to find the entries below in the file
@@ -325,4 +326,126 @@ func ExampleSetLogger() {
 	}
 	fmt.Println(strings.Contains(warnings.String(), `"level":"WARN"`))
 	// Output: true
+}
+
+// Read an HTML file; relative references resolve against it.
+func ExampleHTMLFromFile() {
+	dir, cleanup := exampleDir()
+	defer cleanup()
+	page := filepath.Join(dir, "page.html")
+	if err := os.WriteFile(filepath.Join(dir, "style.css"), []byte(`@page { size: 300px 200px }`), 0o644); err != nil {
+		log.Fatal(err)
+	}
+	if err := os.WriteFile(page, []byte(`<link rel="stylesheet" href="style.css"><p>Hi`), 0o644); err != nil {
+		log.Fatal(err)
+	}
+	h, err := pdfgen.HTMLFromFile(page)
+	if err != nil {
+		log.Fatal(err)
+	}
+	doc, err := h.Render(pdfgen.Options{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Printf("%.0fx%.0f\n", doc.Pages[0].Width, doc.Pages[0].Height)
+	// Output: 300x200
+}
+
+// Bound the time of a rendering and its writing with a context.
+func ExampleHTML_RenderContext() {
+	h, err := pdfgen.HTMLFromString(`<p>Report</p>`)
+	if err != nil {
+		log.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	doc, err := h.RenderContext(ctx, pdfgen.Options{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err := doc.WritePDFContext(ctx, io.Discard, pdfgen.Options{}); err != nil {
+		log.Fatal(err)
+	}
+
+	// A context that is done stops the work with its error.
+	cancel()
+	_, err = h.RenderContext(ctx, pdfgen.Options{})
+	fmt.Println(errors.Is(err, context.Canceled))
+	// Output: true
+}
+
+// Read the outline of a document, the tree of its bookmarks.
+func ExampleDocument_Outline() {
+	h, err := pdfgen.HTMLFromString(`<h1>Intro</h1><h2>Scope</h2><h1>Results</h1>`)
+	if err != nil {
+		log.Fatal(err)
+	}
+	doc, err := h.Render(pdfgen.Options{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	var show func(nodes []pdfgen.BookmarkNode, indent string)
+	show = func(nodes []pdfgen.BookmarkNode, indent string) {
+		for _, n := range nodes {
+			fmt.Printf("%s%s (page %d)\n", indent, n.Label, n.Page+1)
+			show(n.Children, indent+"  ")
+		}
+	}
+	show(doc.Outline(pdfgen.OutlineOptions{}), "")
+	// Output:
+	// Intro (page 1)
+	//   Scope (page 1)
+	// Results (page 1)
+}
+
+// Restrict what the documents may fetch, for HTML that you do not control.
+func ExampleDefaultFetcher() {
+	fetcher := pdfgen.NewDefaultFetcher()
+	fetcher.AllowedProtocols = []string{"https", "data"} // no file: or http:
+	fetcher.Timeout = 5 * time.Second
+	// Private networks are refused unless AllowPrivateNetworks is set.
+
+	h, err := pdfgen.HTMLFromString(`<img src="file:///etc/passwd"><p>Text`, pdfgen.WithFetcher(fetcher))
+	if err != nil {
+		log.Fatal(err)
+	}
+	pdfgen.SetLogger(nil) // discard the warning about the refused image
+	defer pdfgen.SetLogger(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn})))
+	doc, err := h.Render(pdfgen.Options{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(len(doc.Pages))
+	// Output: 1
+}
+
+// Share the fonts between renderings, and leave out the fonts installed on
+// the system so that documents only use the fonts they declare.
+func ExampleNewFontConfiguration() {
+	fonts := pdfgen.NewFontConfiguration(pdfgen.WithoutSystemFonts())
+	for _, source := range []string{`<p>One`, `<p>Two`} {
+		h, err := pdfgen.HTMLFromString(source)
+		if err != nil {
+			log.Fatal(err)
+		}
+		if err := h.WritePDF(io.Discard, pdfgen.Options{FontConfig: fonts}); err != nil {
+			log.Fatal(err)
+		}
+	}
+	fmt.Println("done")
+	// Output: done
+}
+
+// Tell an invalid option from other errors.
+func ExampleInputError() {
+	h, err := pdfgen.HTMLFromString(`<p>Text`)
+	if err != nil {
+		log.Fatal(err)
+	}
+	err = h.WritePDF(io.Discard, pdfgen.Options{PDFVariant: "pdf/z"})
+	var input *pdfgen.InputError
+	if errors.As(err, &input) {
+		fmt.Println("invalid option:", input.Option)
+	}
+	// Output: invalid option: PDFVariant
 }

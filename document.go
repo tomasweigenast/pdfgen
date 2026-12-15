@@ -36,12 +36,19 @@ type Document struct {
 // Metadata is the document information found in the head of an HTML
 // document. Fields the document does not set are empty.
 type Metadata struct {
-	Title       string
+	// Title is the content of the title element.
+	Title string
+	// Description and Generator are the contents of the meta elements of
+	// these names.
 	Description string
 	Generator   string
-	Lang        string
-	Authors     []string
-	Keywords    []string
+	// Lang is the lang attribute of the root element.
+	Lang string
+	// Authors holds the content of every author meta element, in order,
+	// and Keywords the distinct keywords of the keywords meta elements,
+	// which separate them with commas.
+	Authors  []string
+	Keywords []string
 	// Created and Modified are W3C date-time strings.
 	Created  string
 	Modified string
@@ -118,10 +125,12 @@ func (d *Document) Copy(pages []*Page) *Document {
 
 // BookmarkNode is an entry of the outline of a document.
 type BookmarkNode struct {
+	// Label is the text of the entry.
 	Label string
 	// Page is the index, from zero, of the page that holds the position
 	// (X, Y) of the entry.
 	Page int
+	// X and Y are the position of the entry, as OutlineOptions say.
 	X, Y float64
 	// Children are the entries below this one.
 	Children []BookmarkNode

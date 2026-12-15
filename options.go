@@ -136,6 +136,7 @@ type InputError struct {
 	Message string
 }
 
+// Error returns the message.
 func (e *InputError) Error() string { return e.Message }
 
 // inputError returns an *InputError for option with a formatted message.
