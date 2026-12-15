@@ -177,6 +177,11 @@ func (pr *Loader) TableSnapshot(tag Tag, limit uint32) ([]byte, error) {
 }
 
 // dst is an optional storage which may be provided to reduce allocations.
+//
+// The size of a table is read from the file directory, which a damaged or
+// hostile file can set to any value up to 4 GiB. The buffer is therefore not
+// sized from it: an uncompressed table must lie within the file, and a
+// compressed one grows with the data that actually decompresses.
 func (pr *Loader) findTableBuffer(s tableSection, dst []byte) ([]byte, error) {
 	if s.length != 0 && s.length < s.zLength {
 		zbuf := io.NewSectionReader(pr.file, int64(s.offset), int64(s.length))
@@ -186,21 +191,36 @@ func (pr *Loader) findTableBuffer(s tableSection, dst []byte) ([]byte, error) {
 		}
 		defer r.Close()
 
-		if cap(dst) < int(s.zLength) {
-			dst = make([]byte, s.zLength)
+		if cap(dst) >= int(s.zLength) {
+			dst = dst[0:s.zLength]
+			if _, err := io.ReadFull(r, dst); err != nil {
+				return nil, err
+			}
+			return dst, nil
 		}
-		dst = dst[0:s.zLength]
-		if _, err := io.ReadFull(r, dst); err != nil {
+		var buf bytes.Buffer
+		if _, err := io.CopyN(&buf, r, int64(s.zLength)); err != nil {
+			if err == io.EOF {
+				err = io.ErrUnexpectedEOF
+			}
 			return nil, err
 		}
-	} else {
-		if cap(dst) < int(s.length) {
-			dst = make([]byte, s.length)
-		}
-		dst = dst[0:s.length]
-		if _, err := pr.file.ReadAt(dst, int64(s.offset)); err != nil {
+		return buf.Bytes(), nil
+	}
+	if s.length != 0 {
+		// Reading the last byte first fails for a table that ends past the
+		// file, before any buffer is allocated for it.
+		var last [1]byte
+		if _, err := pr.file.ReadAt(last[:], int64(s.offset)+int64(s.length)-1); err != nil {
 			return nil, err
 		}
+	}
+	if cap(dst) < int(s.length) {
+		dst = make([]byte, s.length)
+	}
+	dst = dst[0:s.length]
+	if _, err := pr.file.ReadAt(dst, int64(s.offset)); err != nil {
+		return nil, err
 	}
 	return dst, nil
 }
