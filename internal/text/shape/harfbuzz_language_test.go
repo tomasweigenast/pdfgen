@@ -41,12 +41,12 @@ func TestHarfBuzzBoundsLanguagesAtBridge(t *testing.T) {
 
 	// Exercise the process-wide budget without consuming it for other tests.
 	hbLanguages.mu.Lock()
-	full, reduced := hbLanguages.full, hbLanguages.reduced
-	hbLanguages.full, hbLanguages.reduced = nil, nil
+	full, reduced, system := hbLanguages.full, hbLanguages.reduced, hbLanguages.system
+	hbLanguages.full, hbLanguages.reduced, hbLanguages.system = nil, nil, nil
 	hbLanguages.mu.Unlock()
 	t.Cleanup(func() {
 		hbLanguages.mu.Lock()
-		hbLanguages.full, hbLanguages.reduced = full, reduced
+		hbLanguages.full, hbLanguages.reduced, hbLanguages.system = full, reduced, system
 		hbLanguages.mu.Unlock()
 	})
 
@@ -72,7 +72,7 @@ func TestHarfBuzzBoundsLanguagesAtBridge(t *testing.T) {
 	if calls != total {
 		t.Fatalf("bridge received %d runs, want %d", calls, total)
 	}
-	const maxLanguages = hbMaxLanguages + hbMaxReducedLanguages + 26*26 + 1
+	const maxLanguages = hbMaxLanguages + hbMaxReducedLanguages + hbMaxSystemLanguages + 26*26 + 1
 	if len(seen) > maxLanguages || !seen["und"] {
 		t.Errorf("bridge received %d distinct languages, want at most %d including und (present: %t)", len(seen), maxLanguages, seen["und"])
 	}
