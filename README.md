@@ -296,7 +296,9 @@ the Go engine (`ShaperGoText`, `gotext`) otherwise. `ShaperHarfBuzz`
 (`harfbuzz`) needs a build with cgo; in one without it, rendering fails with an
 `*pdfgen.InputError`. An unknown value fails the same way.
 
-Builds without cgo, such as the release binaries, always shape with `gotext`.
+The release binaries and the container image link HarfBuzz statically, so they
+shape with `harfbuzz` by default. Builds without cgo (`CGO_ENABLED=0`, or
+`go install` without a C toolchain) always shape with `gotext`.
 The two engines give the same layout in nearly every case, but a PDF file from
 a build with cgo and one from a build without it may differ slightly. The same
 build with the same options always writes the same bytes.

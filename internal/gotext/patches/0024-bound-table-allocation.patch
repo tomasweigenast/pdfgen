@@ -1,0 +1,74 @@
+diff --git a/font/opentype/reader.go b/font/opentype/reader.go
+index 3a6da1f..e077024 100644
+--- a/font/opentype/reader.go
++++ b/font/opentype/reader.go
+@@ -186,8 +186,21 @@ func (pr *Loader) findTableBuffer(s tableSection, dst []byte) ([]byte, error) {
+ 		}
+ 		defer r.Close()
+ 
++		if !compressible(s) {
++			return nil, errors.New("invalid compressed table: declared size beyond the deflate ratio")
++		}
+ 		if cap(dst) < int(s.zLength) {
+-			dst = make([]byte, s.zLength)
++			// The declared size is not trusted for the allocation: the
++			// buffer grows with the data that the stream holds.
++			var b bytes.Buffer
++			n, err := io.Copy(&b, io.LimitReader(r, int64(s.zLength)))
++			if err != nil {
++				return nil, err
++			}
++			if n < int64(s.zLength) {
++				return nil, io.ErrUnexpectedEOF
++			}
++			return b.Bytes(), nil
+ 		}
+ 		dst = dst[0:s.zLength]
+ 		if _, err := io.ReadFull(r, dst); err != nil {
+@@ -195,6 +208,14 @@ func (pr *Loader) findTableBuffer(s tableSection, dst []byte) ([]byte, error) {
+ 		}
+ 	} else {
+ 		if cap(dst) < int(s.length) {
++			// A large table that runs past the end of the file is
++			// rejected before allocating its declared size.
++			var last [1]byte
++			if s.length > maxUncheckedTable {
++				if _, err := pr.file.ReadAt(last[:], int64(s.offset)+int64(s.length)-1); err != nil {
++					return nil, err
++				}
++			}
+ 			dst = make([]byte, s.length)
+ 		}
+ 		dst = dst[0:s.length]
+@@ -205,6 +226,21 @@ func (pr *Loader) findTableBuffer(s tableSection, dst []byte) ([]byte, error) {
+ 	return dst, nil
+ }
+ 
++// maxUncheckedTable is the largest table allocated before checking that the
++// file holds it.
++const maxUncheckedTable = 1 << 16
++
++// maxDeflateRatio is the largest ratio between the data that a deflate
++// stream holds and the stream's size (RFC 1951: a 258-byte match takes at
++// least two bits).
++const maxDeflateRatio = 1032
++
++// compressible reports whether a compressed table of [s.length] bytes can
++// hold the [s.zLength] bytes it declares.
++func compressible(s tableSection) bool {
++	return uint64(s.zLength) <= uint64(s.length)*maxDeflateRatio
++}
++
+ // maxProbedTable bounds the work done to decide whether a compressed table
+ // is readable: of a larger table, only the zlib header and the start of the
+ // data are checked, and the rest is assumed to decompress.
+@@ -218,6 +254,9 @@ func (pr *Loader) TableReadable(tag Tag) bool {
+ 		return false
+ 	}
+ 	if s.length != 0 && s.length < s.zLength {
++		if !compressible(s) {
++			return false
++		}
+ 		zbuf := io.NewSectionReader(pr.file, int64(s.offset), int64(s.length))
+ 		r, err := zlib.NewReader(zbuf)
+ 		if err != nil {

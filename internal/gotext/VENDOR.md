@@ -64,6 +64,7 @@ repository's NOTICE file reproduces these texts for binary distributions.
 - `0021-keep-font-alive-while-reading-outlines.patch` · SHA-256 `b9011adbe2e360161b571eeab31ebd0bee72fe9eee87e2f4cc5f2b493ecf9e76`
 - `0022-probe-the-start-of-large-compressed-tables.patch` · SHA-256 `c71a3893a45ea8f9ebe714f1dc587c340621a657045731419b2c4610212d4d27`
 - `0023-decode-gvar-tuples-on-demand.patch` · SHA-256 `de46183c670a808e73167fe24daf0fc3d74eff00812f62964e1504402c3f17bb`
+- `0024-bound-table-allocation.patch` · SHA-256 `a472356402d0b1ca8972cd998e538c1a605e922ad0e559b397ef9c32972f29b8`
 
 ## Files
 
@@ -97,7 +98,7 @@ repository's NOTICE file reproduces these texts for binary distributions.
 | `ac61299004f9559edc2b9bd5fc780a46356d3b7c3f85e8fd80a22dc3dd8baf9d` | `font/metadata.go` |
 | `c5190d047fc41e20202b4b1964c11aaf804d1f8c57788f5b029e5f8b4232ed6d` | `font/metrics.go` |
 | `18230d25c20659c6702252cdee044277e98f5327f8b9c75a6a10a95b390966d5` | `font/opentype/opentype.go` |
-| `fcf96be72e420459a38cfc112cc9c1411e41460e79b26073aae1b40428a7d378` | `font/opentype/reader.go` |
+| `253b7da1b6c0291174750a721623492c878be0289bd25e5b908538c1a59647e9` | `font/opentype/reader.go` |
 | `ae938cc10fbaa99bbc25d37af78329a8acfffcc5ad9a481be19a7c146ad48f46` | `font/opentype/reader_otf.go` |
 | `3220808624dde972fb5da2522a1f2a6be8ef1e2c05e29df8c318e100628fbac8` | `font/opentype/reader_woff.go` |
 | `e5f5db218114a2c25e6a219d43843aef432636465ccd1542e77717712324dc93` | `font/opentype/tables/aat_ankr_gen.go` |
@@ -166,7 +167,7 @@ repository's NOTICE file reproduces these texts for binary distributions.
 | `69faa161531470417833931e4192c7847cafa3ad072557fa6cd58df550894821` | `font/renderer.go` |
 | `2c757169c25ec15eaa86d467a0a54c7d6aa7ff65dac355a516478d4ad01e644a` | `font/svg.go` |
 | `88ba03259090adce64ba30b19d74a9055fe8ace19b59d1b6063e3471ff3fd558` | `font/variations.go` |
-| `75cf5cd75a35182a9a322e10ca3e0de853eb555b3be053f5e09e419f9ceb4bdc` | `fontscan/copy_digest.go` |
+| `5776644846f829cbaa41dc47d41e703bedb397bff2a2989ea3c31ee18074a469` | `fontscan/copy_digest.go` |
 | `0ad28f4691571cd1f7f1f346fa5307ac6498301fe9c0efc2b2db8f7814dfa7ef` | `fontscan/fontconfig.go` |
 | `f5a11a606d07a57e179af50bdbbdf3f65a92a764ed95632b862dba8f49c796d2` | `fontscan/fontmap.go` |
 | `99102ad9d12abc2d53bf4944a4736d4c5867701b0ffe465988e479b760511fa8` | `fontscan/fontmap_cache_android.go` |
