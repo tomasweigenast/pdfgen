@@ -142,7 +142,9 @@ func NewGetter(ctx context.Context, fetcher urls.Fetcher, cache *Cache, opts Opt
 	getter = func(url, forcedMIME string, orientation Orientation) (Image, error) {
 		key := cacheKey{url, orientation, opts.variant(), svgFonts{}}
 		if img, ok := cache.get(key); ok {
-			return img, nil
+			// Without a font configuration the SVG images are cached
+			// under this key too, and are bound all the same.
+			return bind(img), nil
 		}
 		svgKey := key
 		svgKey.fonts = owner
@@ -174,8 +176,8 @@ func NewGetter(ctx context.Context, fetcher urls.Fetcher, cache *Cache, opts Opt
 // another rendering.
 type svgImage interface {
 	Image
-	// WithEnv returns the image drawn with env. The parsed document is
-	// shared.
+	// WithEnv returns the image drawn with env, on a copy of the parsed
+	// document of its own.
 	WithEnv(env SVGEnv) Image
 }
 
