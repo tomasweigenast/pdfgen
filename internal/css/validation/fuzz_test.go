@@ -37,6 +37,15 @@ var valueSeeds = [][2]string{
 	{"font-variation-settings", `"wght" 1e400, "wdth" -0`},
 	{"font-feature-settings", `"liga" 99999999999`},
 	{"border-image-slice", "1e309 fill"},
+	{"color", "color-mix(in oklch longer hue, color-mix(in srgb, red 1e309%, blue), rgb(from red r g calc(b * 1e309)))"},
+	{"background-color", "rgb(from color-mix(in lab, currentcolor, transparent 0%) calc(r / 0) g b / none)"},
+	{"filter", "blur(1e309px) drop-shadow(1e30px -1e30px 1e30px red) contrast(1e309) saturate(-1) hue-rotate(1e309deg)"},
+	{"text-shadow", "1e30px 1e30px 1e309px red, 0 0 0 color-mix(in srgb, red, blue)"},
+	{"mask-image", "linear-gradient(red, transparent), url(m.svg#x), none"},
+	{"mask-size", "1e-30px 1e309px"},
+	{"writing-mode", "sideways-lr"},
+	{"text-emphasis-style", `"\1F600\1F600"`},
+	{"text-combine-upright", "digits 99999999999"},
 }
 
 var (

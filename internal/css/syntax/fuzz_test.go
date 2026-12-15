@@ -211,6 +211,10 @@ func FuzzParseColor(f *testing.F) {
 		"hwb(1turn 10% 10%)", "lab(50% 10 10)", "lch(50% 10 1rad)", "oklab(.5 .1 .1)", "oklch(.5 .1 none)",
 		"color(display-p3 1 0 0)", "color(xyz-d50 1 1 1 / 1)", "light-dark(red, blue)", "currentcolor",
 		"rgb(1e999 0 0)", "hsl(0 1e999% 50%)",
+		"color-mix(in srgb, red, blue)", "color-mix(in oklch longer hue, red 0%, blue 0%)",
+		"color-mix(in hsl, color-mix(in lab, red 1e999%, blue), transparent)",
+		"rgb(from red r g b / alpha)", "oklch(from color-mix(in srgb, red, blue) calc(l * 2) c h)",
+		"hsl(from rgb(from red r g b) h s calc(l / 0))", "color(from red srgb r g b)",
 	} {
 		f.Add(seed)
 	}
