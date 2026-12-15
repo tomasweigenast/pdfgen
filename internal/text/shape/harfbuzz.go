@@ -520,22 +520,6 @@ func appendHBFeatures(dst []harfbuzz.Feature, features []fonts.Feature) []harfbu
 	return dst
 }
 
-// hbLanguage returns lang when HarfBuzz takes it, and otherwise the empty
-// language, which has no language-specific shaping, as for an unknown
-// language.
-func hbLanguage(lang string) string {
-	if len(lang) > 63 {
-		return ""
-	}
-	for i := range len(lang) {
-		c := lang[i]
-		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-') {
-			return ""
-		}
-	}
-	return lang
-}
-
 // hbCache keeps the HarfBuzz faces and fonts of a HarfBuzz shaper.
 type hbCache struct {
 	limits HarfBuzzLimits
