@@ -387,3 +387,11 @@ func TestOpenUsesSizeFromDescriptorStat(t *testing.T) {
 		t.Errorf("Bytes() = %q, want the %d bytes measured by stat", got, len(data))
 	}
 }
+
+// TestMain maps the files that the tests write, which the process may
+// write and would otherwise read into memory, so that the tests exercise
+// the mappings.
+func TestMain(m *testing.M) {
+	mapWritable.Store(true)
+	os.Exit(m.Run())
+}

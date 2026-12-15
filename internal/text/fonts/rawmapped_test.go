@@ -7,9 +7,13 @@ import (
 	"testing"
 
 	"github.com/tomasweigenast/pdfgen/internal/gotext/fontscan"
+	"github.com/tomasweigenast/pdfgen/internal/text/fontfile"
 )
 
 func TestRawIsMappedMatchesMapping(t *testing.T) {
+	// The file of the test is writable by the test: map it like a system
+	// font all the same.
+	fontfile.MapWritableFilesForTest(t)
 	raw := readResource(t, "testfont.otf")
 	p := filepath.Join(t.TempDir(), "testfont.otf")
 	if err := os.WriteFile(p, raw, 0o644); err != nil {

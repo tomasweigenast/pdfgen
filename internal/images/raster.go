@@ -3,6 +3,7 @@ package images
 import (
 	"bytes"
 	"compress/flate"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"image"
@@ -63,8 +64,13 @@ type Raster struct {
 	// the image data is kept under its source key, or read from localPath.
 	store     Store
 	localPath string
-	isJPEG    bool
-	hasAlpha  bool
+	// local describes the file at localPath as it was read, and localSum
+	// is the hash of its bytes: the file is embedded only if it still
+	// holds them.
+	local    os.FileInfo
+	localSum [sha256.Size]byte
+	isJPEG   bool
+	hasAlpha bool
 }
 
 // Raster does the decoding and scaling of its images before they are embedded.
@@ -196,12 +202,14 @@ func (r *Raster) finish() (*Raster, error) {
 // Samples and opacity are stored compressed: a document keeps the images
 // it loads until it is written, and the pixels of a few small files can
 // take gigabytes once decoded.
-func (r *Raster) moveTo(store Store, localPath string) error {
+func (r *Raster) moveTo(store Store, localPath string, local os.FileInfo) error {
 	if store == nil {
 		return nil
 	}
 	isJPEG, hasAlpha := r.jpeg != nil, r.alpha != nil
-	if !(r.unchanged && localPath != "" && isRegularFile(localPath)) {
+	if r.unchanged && localPath != "" && local != nil && local.Mode().IsRegular() && local.Size() == int64(len(r.jpeg)) {
+		r.local, r.localSum = local, sha256.Sum256(r.jpeg)
+	} else {
 		localPath = ""
 		source := r.jpeg
 		if !isJPEG {
@@ -221,9 +229,36 @@ func (r *Raster) moveTo(store Store, localPath string) error {
 	return nil
 }
 
-func isRegularFile(path string) bool {
-	info, err := os.Stat(path)
-	return err == nil && info.Mode().IsRegular()
+// errLocalFileChanged is returned when the file that an image is read again
+// from no longer holds the bytes that were decoded.
+var errLocalFileChanged = errors.New("the image file changed after it was loaded")
+
+// readLocal reads the file an unchanged JPEG came from, and checks that it
+// is the same file with the same bytes: the image dictionary describes
+// what was decoded, and a file replaced or rewritten since then must not
+// be embedded under it. At most the remembered size is read.
+func (r *Raster) readLocal() ([]byte, error) {
+	f, err := os.Open(r.localPath)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	size := r.local.Size()
+	if !os.SameFile(info, r.local) || info.Size() != size || !info.ModTime().Equal(r.local.ModTime()) {
+		return nil, errLocalFileChanged
+	}
+	data := make([]byte, size)
+	if _, err := io.ReadFull(f, data); err != nil {
+		return nil, err
+	}
+	if sha256.Sum256(data) != r.localSum {
+		return nil, errLocalFileChanged
+	}
+	return data, nil
 }
 
 // load returns the pixmap with its bytes, read from the store or the local
@@ -237,7 +272,7 @@ func (r *Raster) load(withAlpha bool) (pixmap, error) {
 	var data []byte
 	var err error
 	if r.localPath != "" {
-		data, err = os.ReadFile(r.localPath)
+		data, err = r.readLocal()
 	} else {
 		data, err = r.store.Get(storeKey(r.id, "source", r.opts.DPI))
 	}

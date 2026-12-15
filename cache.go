@@ -10,9 +10,10 @@ import (
 // Cache keeps the images that renderings load, so that the renderings
 // sharing it fetch and decode each image only once. Images are kept by URL,
 // orientation and image options (OptimizeImages, JPEGQuality and DPI): a
-// rendering asking for other image options loads its own copy. They are kept
-// whatever fetcher loaded them, so a cache is only shared by renderings
-// whose fetchers may read the same resources.
+// rendering asking for other image options loads its own copy. They are also
+// kept by fetcher: a rendering gets an image only if it was loaded by the
+// same fetcher, or by a DefaultFetcher with the same settings and headers,
+// for a document allowed to load the same resources.
 //
 // A cache keeps its images until it is no longer referenced: its memory
 // grows with the number of different images that the renderings sharing it

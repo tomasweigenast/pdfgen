@@ -14,6 +14,7 @@ import (
 	"github.com/tomasweigenast/pdfgen/internal/logging"
 	"github.com/tomasweigenast/pdfgen/internal/pdf"
 	"github.com/tomasweigenast/pdfgen/internal/pdf/writer"
+	"github.com/tomasweigenast/pdfgen/internal/urls"
 )
 
 // Document is a laid-out document: its pages, ready to be written as a PDF
@@ -28,6 +29,10 @@ type Document struct {
 	// fetcher is the fetcher of the HTML source, which opens the files
 	// named by the options when writing.
 	fetcher Fetcher
+	// budgeted is fetcher counting against the fetch limits of the
+	// rendering, which writing shares with it. It is nil when the document
+	// has no rendering to share them with.
+	budgeted urls.Fetcher
 	// logger is the logger of the rendering, which writing uses unless its
 	// options give another.
 	logger *slog.Logger
@@ -120,7 +125,7 @@ func (d *Document) Copy(pages []*Page) *Document {
 		kept = append(kept, p)
 		inner = append(inner, p.page)
 	}
-	return &Document{Pages: kept, Metadata: d.Metadata, doc: source.Copy(inner), fetcher: d.fetcher, logger: d.logger}
+	return &Document{Pages: kept, Metadata: d.Metadata, doc: source.Copy(inner), fetcher: d.fetcher, budgeted: d.budgeted, logger: d.logger}
 }
 
 // BookmarkNode is an entry of the outline of a document.
@@ -244,13 +249,17 @@ func (d *Document) WritePDFContext(ctx context.Context, w io.Writer, opts Option
 	}
 	logging.Progressf("Step 6 - Drawing pages and generating PDF")
 	defer closeIdleFetcher(d.fetcher)
+	writeFetcher := d.budgeted
+	if writeFetcher == nil {
+		writeFetcher = internalFetcher(d.fetcher)
+	}
 	pdfOpts := pdf.Options{
 		Zoom:         opts.Zoom,
 		Uncompressed: opts.UncompressedPDF,
 		PDFVersion:   opts.PDFVersion,
 		Identifier:   opts.PDFIdentifier,
 
-		Fetcher:                 withContext(internalFetcher(d.fetcher), ctx),
+		Fetcher:                 withContext(writeFetcher, ctx),
 		Attachments:             attachmentsOf(ctx, opts.Attachments),
 		AttachmentRelationships: stringsOf(opts.AttachmentRelationships),
 		Variant:                 string(opts.PDFVariant),

@@ -40,6 +40,14 @@ type Context struct {
 	// the layout used.
 	flexGridWork     *flexGridCount
 	flexGridBaseUsed int
+	// fragmentWork counts the items that the fragments of flex and grid
+	// containers split across pages laid out in the current pass of the
+	// layout, see maxFragmentWork.
+	fragmentWork       int
+	warnedFragmentWork bool
+	// watchIntrinsicWidths, when set by tests, is told the number of
+	// content widths remembered each time one is added.
+	watchIntrinsicWidths func(int)
 	// textSplits are the first lines split by splitFirstLine and
 	// textWidths the line widths of the texts measured by textLineWidths.
 	// splitAgain makes both work every split and measure out again, which

@@ -80,8 +80,10 @@ type FontConfiguration struct {
 	fontMap    *fontscan.FontMap
 	footprints []fontscan.Footprint
 
-	faces     map[string][]*registered
-	rules     map[[16]byte]bool
+	faces map[string][]*registered
+	rules map[[16]byte]bool
+	// ledger counts the @font-face fonts of the current rendering.
+	ledger    *ledger
 	systemSet map[fontscan.Location]*Face
 	instances map[string]*Face
 	// resolved keeps the faces that resolve found, by description and
@@ -117,6 +119,7 @@ func NewFontConfiguration(opts ...Option) *FontConfiguration {
 	fc := &FontConfiguration{
 		faces:     map[string][]*registered{},
 		rules:     map[[16]byte]bool{},
+		ledger:    &ledger{sources: map[sourceKey]*loadedSource{}},
 		systemSet: map[fontscan.Location]*Face{},
 		instances: map[string]*Face{},
 		resolved:  map[resolveKey]map[rune]*Face{},
@@ -168,6 +171,7 @@ func (fc *FontConfiguration) Snapshot() *FontConfiguration {
 		parent:    root,
 		faces:     make(map[string][]*registered, len(fc.faces)),
 		rules:     maps.Clone(fc.rules),
+		ledger:    root.ledger,
 		systemSet: fc.systemSet,
 		instances: fc.instances,
 		resolved:  map[resolveKey]map[rune]*Face{},
@@ -302,30 +306,35 @@ func (fc *FontConfiguration) logger() *slog.Logger {
 // in order and the first one that loads is used. It returns an error wrapping
 // ErrFontFaceUnavailable when none does.
 func (fc *FontConfiguration) AddFontFace(rule FontFaceRule, fetch Fetcher) error {
+	return fc.AddFontFaceWith(rule, fetch, nil)
+}
+
+// AddFontFaceWith works like AddFontFace. fetcherID is the identity of the
+// fetcher behind fetch (see urls.CacheIdentity): the rules of a rendering
+// whose sources are the same URL loaded by the same fetcher, or the same
+// installed font, share the data, loaded and decompressed once. A nil
+// fetcherID shares nothing loaded through fetch.
+func (fc *FontConfiguration) AddFontFaceWith(rule FontFaceRule, fetch Fetcher, fetcherID any) error {
 	digest := md5.Sum(fmt.Appendf(nil, "%+v", rule))
 	if fc.rules[digest] {
 		return nil
+	}
+	l := fc.ledger
+	if l.rules >= maxDocumentFontRules {
+		fc.overBudget(fmt.Sprintf("more than %d @font-face rules", maxDocumentFontRules))
+		return fmt.Errorf("%w: %q: %w", ErrFontFaceUnavailable, rule.Family, errFontBudget)
 	}
 	for _, src := range rule.Src {
 		if src.Value == "" {
 			continue
 		}
-		data, err := fc.load(src, fetch)
-		if err != nil {
-			logging.Or(fc.logger()).Debug("Failed to load font", "source", src.Value, "error", err)
+		loaded := fc.source(src, fetch, fetcherID)
+		if loaded.err != nil {
+			logging.Or(fc.logger()).Debug("Failed to load font", "source", src.Value, "error", loaded.err)
 			continue
 		}
-		face, err := NewFace(data, 0)
-		if err == nil {
-			// Composite glyphs that use themselves or expand without
-			// bound cannot be subset, and viewers given the whole font
-			// follow them without end: such a font is not used.
-			err = checkComposites(face.loader)
-		}
-		if err != nil {
-			logging.Or(fc.logger()).Debug("Failed to load font", "source", src.Value, "error", err)
-			continue
-		}
+		face := loaded.ruleFace()
+		l.rules++
 		// Each rule embeds its own font, named after its family, even when
 		// several rules share a file.
 		face.ID += "#" + hex.EncodeToString(digest[:6])
@@ -495,8 +504,14 @@ func (fc *FontConfiguration) instance(base *Face, d Description) *Face {
 	if inst, ok := fc.instances[key]; ok {
 		return inst
 	}
+	// Each instance is embedded on its own: a rendering makes a bounded
+	// number of them.
+	if inst := fc.closestInstance(base, key, vars); inst != nil {
+		return inst
+	}
 	inst := base.Instance(vars)
 	fc.instances[key] = inst
+	fc.madeInstance(base, inst)
 	return inst
 }
 

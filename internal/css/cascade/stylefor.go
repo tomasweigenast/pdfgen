@@ -314,6 +314,9 @@ type cascader struct {
 	matches []selector.Match
 	steps   []step
 	key     []byte
+	// selectors keeps what matching learnt about the siblings of the
+	// elements, for the next elements of the document.
+	selectors selector.Cache
 	// idle counts the elements in a row that did not need the scratch
 	// storage that grew beyond maxScratch.
 	idle int
@@ -336,7 +339,7 @@ func (c *cascader) match(el *html.Element) {
 	for i := range c.sf.sheets {
 		entry := &c.sf.sheets[i]
 		// The matches are consumed before the next sheet reuses them.
-		c.matches = entry.Sheet.Matcher.MatchInto(el, c.matches)
+		c.matches = entry.Sheet.Matcher.MatchIntoCache(el, c.matches, &c.selectors)
 		for _, m := range c.matches {
 			block := m.Payload.(*ruleBlock)
 			layer := math.Inf(1)

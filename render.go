@@ -15,6 +15,7 @@ import (
 	"github.com/tomasweigenast/pdfgen/internal/logging"
 	"github.com/tomasweigenast/pdfgen/internal/pdf"
 	"github.com/tomasweigenast/pdfgen/internal/svg"
+	"github.com/tomasweigenast/pdfgen/internal/urls"
 )
 
 // Render lays out the document in pages. Invalid or unsupported content,
@@ -65,9 +66,12 @@ func (h *HTML) RenderContext(ctx context.Context, opts Options) (*Document, erro
 	// A configuration shared by the renderings of many documents would keep
 	// the fonts and measures of each of them.
 	fontConfig.config.Trim()
+	// The resources of the rendering, and those its document fetches when
+	// it is written, count against the limits of one document.
+	budgeted := urls.WithFetchBudget(fetcherForSource(h.fetcher, h.sourceBase), opts.Logger)
 	env := &cascade.Environment{
 		MediaType:    h.mediaType,
-		Fetcher:      withContext(internalFetcher(h.fetcher), ctx),
+		Fetcher:      withContext(budgeted, ctx),
 		FontConfig:   fontConfig.config,
 		CounterStyle: opts.CounterStyle.registry(),
 
@@ -110,7 +114,7 @@ func (h *HTML) RenderContext(ctx context.Context, opts Options) (*Document, erro
 	}
 
 	logging.Progressf("Step 4 - Creating formatting structure")
-	getImage := images.NewGetter(ctx, internalFetcher(h.fetcher), opts.Cache.imageCache(), images.Options{
+	getImage := images.NewGetter(ctx, withContext(budgeted, ctx), opts.Cache.imageCache(), images.Options{
 		OptimizeImages: opts.OptimizeImages,
 		JPEGQuality:    opts.jpegQuality(),
 		DPI:            opts.DPI,
@@ -121,7 +125,7 @@ func (h *HTML) RenderContext(ctx context.Context, opts Options) (*Document, erro
 	builder := &boxes.Builder{
 		StyleFor:     styleFor,
 		GetImage:     getImage,
-		InlineSVG:    svg.NewInlineLoader(ctx, internalFetcher(h.fetcher), getImage, fontConfig.config, shaper, opts.Logger),
+		InlineSVG:    svg.NewInlineLoader(ctx, withContext(budgeted, ctx), getImage, fontConfig.config, shaper, opts.Logger),
 		Targets:      collector,
 		CounterStyle: env.CounterStyle,
 		Shaper:       shaper,
@@ -147,11 +151,12 @@ func (h *HTML) RenderContext(ctx context.Context, opts Options) (*Document, erro
 	// The pages draw the text of their SVG images with the @font-face fonts
 	// of the configuration, which it keeps while any of them can be drawn.
 	for _, page := range pdfDoc.Pages {
-		page.Fetcher = internalFetcher(h.fetcher)
+		page.Fetcher = withContext(budgeted, ctx)
 		runtime.AddCleanup(page, func(release func()) { release() }, fontConfig.config.Hold())
 	}
 	doc := newDocument(pdfDoc)
 	doc.fetcher = h.fetcher
+	doc.budgeted = budgeted
 	doc.logger = opts.Logger
 	return doc, nil
 }

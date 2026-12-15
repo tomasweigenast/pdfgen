@@ -188,6 +188,9 @@ func flexLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) Bloc
 		ctx.fail(fmt.Errorf("flex layout of a %s box", box.Kind()))
 		return BlockResult{}
 	}
+	if result, ok := flexBlockFragment(ctx, box, containing, opts); ok {
+		return result
+	}
 	mode, endCount := chargeFlexGrid(ctx, box)
 	defer endCount()
 	if block, ok := asBlock(box); ok && mode == asBlockOrEmpty {
@@ -1440,4 +1443,37 @@ func styleAxisMargins(style *computed.Style, horizontal bool) (start, end props.
 		return style.MarginLeft(), style.MarginRight()
 	}
 	return style.MarginTop(), style.MarginBottom()
+}
+
+// flexBlockFragment lays out the fragment of a flex container that
+// continues on a new page as a block, see blockFragment. The continuation
+// of a flex container is the one of a block when its items are in the
+// order of its children, which a reversed column or the order property
+// change; such a container is always laid out as a flex container.
+func flexBlockFragment(ctx *Context, box, containing boxes.Box, opts blockOptions) (BlockResult, bool) {
+	if opts.SkipStack == nil {
+		return BlockResult{}, false
+	}
+	block, ok := asBlock(box)
+	if !ok {
+		return BlockResult{}, false
+	}
+	children := boxes.ChildrenOf(box)
+	skip := func() (ResumeAt, bool) {
+		style := box.Base().Style
+		if style.FlexDirection() == "column-reverse" {
+			return nil, false
+		}
+		for _, child := range children {
+			if child.Base().Style.Order() != children[0].Base().Style.Order() {
+				return nil, false
+			}
+		}
+		return opts.SkipStack, true
+	}
+	remaining := len(children)
+	if index, _, ok := onlyResume(opts.SkipStack); ok && index >= 0 {
+		remaining = max(0, len(children)-index)
+	}
+	return blockFragment(ctx, block, containing, opts, remaining, skip)
 }

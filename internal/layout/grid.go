@@ -1571,10 +1571,7 @@ func gridContentWidth(ctx *Context, box boxes.GridContainer, outer, minimum bool
 	width, ok := ctx.intrinsicWidths[key]
 	if !ok {
 		width = measureGridContentWidth(ctx, box, minimum)
-		if ctx.intrinsicWidths == nil {
-			ctx.intrinsicWidths = make(map[intrinsicKey]float64)
-		}
-		ctx.intrinsicWidths[key] = width
+		ctx.rememberIntrinsicWidth(key, width)
 	}
 	return adjustIntrinsicWidth(box, outer, width, true, true)
 }
@@ -1960,6 +1957,15 @@ func gridLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) Bloc
 		ctx.fail(gridBoxError(box))
 		return BlockResult{}
 	}
+	// The container as a block, before its layout changes it, for the
+	// fragments laid out as blocks (see blockFragment).
+	var block *boxes.BlockBox
+	if opts.SkipStack != nil {
+		block, _ = asBlock(box)
+		if result, ok := blockFragment(ctx, block, containing, opts, 0, nil); ok {
+			return result
+		}
+	}
 	mode, endCount := chargeFlexGrid(ctx, box)
 	defer endCount()
 	if block, ok := asBlock(box); ok && mode == asBlockOrEmpty {
@@ -2021,8 +2027,14 @@ func gridLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) Bloc
 	if tooDeep {
 		children = nil
 	}
+	original := children
 	placement := placeGrid(style, children, columnSpace, rowSpace)
 	columns, rows, children, placed := placement.columns, placement.rows, placement.children, placement.placed
+	if result, ok := blockFragment(ctx, block, containing, opts, len(children), func() (ResumeAt, bool) {
+		return gridBlockSkip(opts.SkipStack, original, children, placed)
+	}); ok {
+		return result
+	}
 
 	breaks := gridRowBreaks(children, placed)
 
@@ -2603,4 +2615,38 @@ func gridItemLayout(ctx *Context, item, area boxes.Box, opts blockOptions, grow 
 		ctx.FinishBFC(nil)
 	}
 	return laid
+}
+
+// gridBlockSkip returns the continuation of a grid container laid out as a
+// block from skip, its continuation as a grid: the first of its children
+// placed in the rows left for the next fragments. Items that span these
+// rows from earlier ones are left out, and items placed in these rows
+// before children of earlier ones are drawn again.
+func gridBlockSkip(skip ResumeAt, original, children []boxes.Box, placed *gridPlacements) (ResumeAt, bool) {
+	firstRow, found := 0, false
+	for row := range skip {
+		if !found || row < firstRow {
+			firstRow, found = row, true
+		}
+	}
+	if !found {
+		return nil, false
+	}
+	position := make(map[boxes.Box]int, len(original))
+	for i, child := range original {
+		position[child] = i
+	}
+	first := len(original)
+	for j, child := range children {
+		if !placed.has(j) || placed.slots[j].y < firstRow {
+			continue
+		}
+		if i, ok := position[child]; ok {
+			first = min(first, i)
+		}
+	}
+	if first == len(original) {
+		return nil, false
+	}
+	return ResumeAt{first: nil}, true
 }

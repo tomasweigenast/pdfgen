@@ -119,7 +119,29 @@ func (d *Document) build(n *nethtml.Node, parent *Element, index int) *Element {
 			e.children = append(e.children, d.build(c, e, len(e.children)))
 		}
 	}
+	setTypePositions(e.children)
+	if parent == nil {
+		e.typeCount = 1
+	}
 	return e
+}
+
+// setTypePositions sets the positions of sibling elements among those of
+// their type, which structural selectors such as :nth-of-type() read.
+func setTypePositions(children []*Element) {
+	if len(children) == 0 {
+		return
+	}
+	type name struct{ local, namespace string }
+	seen := make(map[name]int)
+	for _, c := range children {
+		k := name{c.LocalName(), c.namespace}
+		c.typeIndex = seen[k]
+		seen[k]++
+	}
+	for _, c := range children {
+		c.typeCount = seen[name{c.LocalName(), c.namespace}]
+	}
 }
 
 func elementNamespace(ns string) string {

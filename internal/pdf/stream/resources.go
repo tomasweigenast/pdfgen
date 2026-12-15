@@ -21,6 +21,18 @@ func (m *namedMap) has(name string) bool {
 	return ok
 }
 
+// truncate removes the entries set after the first n.
+func (m *namedMap) truncate(n int) {
+	if n >= len(m.keys) {
+		return
+	}
+	for _, name := range m.keys[n:] {
+		delete(m.vals, name)
+	}
+	clear(m.keys[n:])
+	m.keys = m.keys[:n]
+}
+
 func (m *namedMap) set(name string, v any) {
 	if m.vals == nil {
 		m.vals = make(map[string]any)

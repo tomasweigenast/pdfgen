@@ -88,11 +88,29 @@ func cachedIntrinsicWidth(ctx *Context, box boxes.Parent, minimum bool, measure 
 		return width
 	}
 	width := measure()
+	ctx.rememberIntrinsicWidth(key, width)
+	return width
+}
+
+// maxIntrinsicWidths bounds the content widths that a pass of the layout
+// remembers. They are keyed by box, and the layout measures copies of the
+// boxes it lays out several times: each entry keeps its box, and nested
+// grids laid out millions of times kept gigabytes of copies. Documents
+// measure far fewer boxes in a pass; past the bound, the cache starts
+// over.
+const maxIntrinsicWidths = 1 << 16
+
+// rememberIntrinsicWidth stores a content width in the cache of the pass.
+func (ctx *Context) rememberIntrinsicWidth(key intrinsicKey, width float64) {
 	if ctx.intrinsicWidths == nil {
 		ctx.intrinsicWidths = make(map[intrinsicKey]float64)
+	} else if len(ctx.intrinsicWidths) >= maxIntrinsicWidths {
+		clear(ctx.intrinsicWidths)
 	}
 	ctx.intrinsicWidths[key] = width
-	return width
+	if ctx.watchIntrinsicWidths != nil {
+		ctx.watchIntrinsicWidths(len(ctx.intrinsicWidths))
+	}
 }
 
 // forgetIntrinsicWidths empties the cache of content widths, at the start of

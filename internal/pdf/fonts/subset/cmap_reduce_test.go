@@ -330,9 +330,14 @@ func TestReducedCmapRoundTrip(t *testing.T) {
 	}
 	got := map[[2]uint32]bool{}
 	for i := 0; i < subtables.Len(); i++ {
-		ok := readSubtable(reflect.Indirect(subtables.Index(i).Elem()), func(r rune, g uint16) {
+		all := make([]uint16, numGlyphs)
+		for g := range all {
+			all[g] = uint16(g)
+		}
+		reader := &cmapReader{used: all, work: maxCmapWork, add: func(r rune, g uint16) {
 			got[[2]uint32{uint32(r), uint32(g)}] = true
-		})
+		}}
+		ok := reader.read(reflect.Indirect(subtables.Index(i).Elem()))
 		if !ok {
 			t.Fatalf("subtable %d not read", i)
 		}

@@ -51,6 +51,26 @@ func (c compiled) eval(el Element, m *memo) bool {
 // at most once per element.
 type memo struct {
 	results map[memoKey]bool
+	// siblings keeps the results of siblingMatch, which hold for the
+	// whole document: unlike results, it lasts from one element to the
+	// next when a Cache is used.
+	siblings map[memoKey]bool
+}
+
+// maxSiblingMemo bounds the results that the sibling memo keeps. Past it,
+// the memo starts over: matching stays correct, only slower.
+const maxSiblingMemo = 1 << 21
+
+func (m *memo) sibling(id *byte, el Element) (v, ok bool) {
+	v, ok = m.siblings[memoKey{id, el}]
+	return v, ok
+}
+
+func (m *memo) setSibling(id *byte, el Element, v bool) {
+	if m.siblings == nil || len(m.siblings) >= maxSiblingMemo {
+		m.siblings = map[memoKey]bool{}
+	}
+	m.siblings[memoKey{id, el}] = v
 }
 
 type memoKey struct {
@@ -165,14 +185,11 @@ func compileCombined(n *combined) (compiled, error) {
 		if left.kind == kindAlways {
 			leftTest = func(el Element, _ *memo) bool { return el.PreviousSibling() != nil }
 		} else {
-			leftTest = memoized(func(el Element, m *memo) bool {
-				for p := el.PreviousSibling(); p != nil; p = p.PreviousSibling() {
-					if left.fn(p, m) {
-						return true
-					}
-				}
-				return false
-			})
+			matchFrom := siblingMatch(left, Element.PreviousSibling)
+			leftTest = func(el Element, m *memo) bool {
+				p := el.PreviousSibling()
+				return p != nil && matchFrom(p, m)
+			}
 		}
 	default:
 		return never, errorf(nil, "unknown combinator %q", n.combinator)
@@ -290,8 +307,10 @@ func compileAnyOf(list []*parsedSelector) (compiled, error) {
 type relativeTest struct {
 	combinator byte
 	test       compiled
-	// descendant is set for the descendant combinator.
+	// descendant is set for the descendant combinator, and following for
+	// the subsequent-sibling one.
 	descendant func(Element, *memo) bool
+	following  func(Element, *memo) bool
 }
 
 func compileRelational(n *relational) (compiled, error) {
@@ -305,8 +324,11 @@ func compileRelational(n *relational) (compiled, error) {
 			continue
 		}
 		s := relativeTest{combinator: sel.combinator, test: c}
-		if s.combinator == ' ' {
+		switch s.combinator {
+		case ' ':
 			s.descendant = anyDescendant(c)
+		case '~':
+			s.following = siblingMatch(c, Element.NextSibling)
 		}
 		subs = append(subs, s)
 	}
@@ -338,13 +360,42 @@ func hasRelative(el Element, s relativeTest, m *memo) bool {
 		next := el.NextSibling()
 		return next != nil && t.eval(next, m)
 	case '~':
-		for s := el.NextSibling(); s != nil; s = s.NextSibling() {
-			if t.eval(s, m) {
-				return true
-			}
-		}
+		next := el.NextSibling()
+		return next != nil && s.following(next, m)
 	}
 	return false
+}
+
+// siblingMatch returns a test for elements that pass t, or have a sibling
+// in the direction of step that does. The results are kept in the sibling
+// memo, which lasts from one element to the next of a matching pass: the
+// test of all the elements of a list visits each of them once, where
+// walking the siblings of each would take time quadratic in their number.
+func siblingMatch(t compiled, step func(Element) Element) func(Element, *memo) bool {
+	id := new(byte)
+	return func(el Element, m *memo) bool {
+		var walked []Element
+		found := false
+		for x := el; x != nil; x = step(x) {
+			if v, ok := m.sibling(id, x); ok {
+				found = v
+				break
+			}
+			if t.eval(x, m) {
+				m.setSibling(id, x, true)
+				found = true
+				break
+			}
+			walked = append(walked, x)
+		}
+		// None of the elements walked passes t: each has the result of
+		// the element where the walk stopped.
+		for _, x := range walked {
+			m.setSibling(id, x, found)
+		}
+		v, _ := m.sibling(id, el)
+		return v
+	}
 }
 
 // anyDescendant returns a test for elements having a descendant that
@@ -604,6 +655,13 @@ func sameType(a, b Element) bool {
 // countOfType counts the siblings with the same tag as el, before it or after
 // it.
 func countOfType(el Element, before bool) int {
+	if p, ok := el.(SiblingPositions); ok {
+		index, count := p.TypePosition()
+		if before {
+			return index
+		}
+		return count - 1 - index
+	}
 	n := 0
 	for s := adjacent(el, before); s != nil; s = adjacent(s, before) {
 		if sameType(s, el) {
@@ -727,6 +785,9 @@ func compileNth(f *functionalPseudoClass) (compiled, error) {
 			count = func(el Element, _ *memo) (int, bool) { return countOfType(el, !last), true }
 		case last:
 			count = func(el Element, _ *memo) (int, bool) {
+				if p, ok := el.(SiblingPositions); ok {
+					return p.SiblingCount() - 1 - el.Index(), true
+				}
 				n := 0
 				for s := el.NextSibling(); s != nil; s = s.NextSibling() {
 					n++

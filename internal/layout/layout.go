@@ -184,6 +184,7 @@ func LayoutDocument(doc *html.Document, root boxes.Box, ctx *Context, maxLoops i
 		initialTotalPages := actualTotalPages
 		ctx.leaderCopies = 0
 		ctx.flexGridBaseUsed = 0
+		ctx.fragmentWork = 0
 		ctx.forgetIntrinsicWidths()
 		if loop == 0 {
 			originalFootnotes = slices.Clone(ctx.Footnotes)

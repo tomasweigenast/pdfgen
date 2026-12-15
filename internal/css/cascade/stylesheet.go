@@ -479,7 +479,7 @@ func (s *Stylesheet) fontFace(rule *syntax.AtRule) {
 		return
 	}
 	face := FontFaceRule(descriptors)
-	if err := s.env.FontConfig.AddFontFace(face, s.env.fetchBytes); err != nil {
+	if err := s.env.FontConfig.AddFontFaceWith(face, s.env.fetchBytes, urls.CacheIdentity(s.env.Fetcher)); err != nil {
 		logging.Warnf(s.env.logger(), "Font-face %s cannot be loaded", logging.Repr(face.Family))
 	}
 }

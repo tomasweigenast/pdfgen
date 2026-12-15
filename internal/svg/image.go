@@ -151,8 +151,12 @@ func (i *Image) draw(s *stream.Stream, w, h float64, visited *int, depth int) {
 		// Reported once, when the budget of the document ran out.
 		return
 	}
+	// What a failed drawing drew is taken back: it can be the groups of
+	// hundreds of thousands of nodes.
+	checkpoint := s.Checkpoint()
 	defer func() {
 		if r := recover(); r != nil {
+			s.Rollback(checkpoint)
 			logging.Errorf(s.Logger(), "Failed to render SVG image %s", i.baseURL)
 			logging.Debugf(s.Logger(), "Error while rendering SVG image: %v", r)
 		}

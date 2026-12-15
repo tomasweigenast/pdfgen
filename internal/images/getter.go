@@ -33,6 +33,10 @@ type cacheKey struct {
 	// changes their state, and they are drawn with that configuration
 	// locked.
 	fonts svgFonts
+	// fetcher is the cache identity of the fetcher that loaded the image
+	// (see urls.CacheIdentity): renderings share an image only if their
+	// fetchers would load the same.
+	fetcher any
 }
 
 // svgFonts is the font configuration of an SVG image, with the generation
@@ -111,6 +115,7 @@ func NewGetter(ctx context.Context, fetcher urls.Fetcher, cache *Cache, opts Opt
 	if opts.FontConfig != nil {
 		owner = svgFonts{opts.FontConfig, opts.FontConfig.Generation()}
 	}
+	fetcherID := urls.CacheIdentity(fetcher)
 	var getter Getter
 	// bound keeps the SVG images that the getter returned, bound to the
 	// rendering (see bind).
@@ -140,7 +145,7 @@ func NewGetter(ctx context.Context, fetcher urls.Fetcher, cache *Cache, opts Opt
 		return b
 	}
 	getter = func(url, forcedMIME string, orientation Orientation) (Image, error) {
-		key := cacheKey{url, orientation, opts.variant(), svgFonts{}}
+		key := cacheKey{url, orientation, opts.variant(), svgFonts{}, fetcherID}
 		if img, ok := cache.get(key); ok {
 			// Without a font configuration the SVG images are cached
 			// under this key too, and are bound all the same.
@@ -190,10 +195,19 @@ func load(env SVGEnv, store Store, url, forcedMIME string, orientation Orientati
 	// A response read from a local file lets unchanged images be read
 	// again from that file when they are written.
 	var localPath string
-	if f, ok := resp.Body.(*os.File); ok {
+	var local os.FileInfo
+	if f, ok := resp.Body.(urls.LocalFile); ok {
+		var name string
+		if name, local = f.LocalFile(); name != "" && local != nil {
+			if abs, err := filepath.Abs(name); err == nil {
+				localPath = abs
+			}
+		}
+	} else if f, ok := resp.Body.(*os.File); ok {
 		if abs, err := filepath.Abs(f.Name()); err == nil {
 			localPath = abs
 		}
+		local, _ = f.Stat()
 	}
 	data, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -215,7 +229,7 @@ func load(env SVGEnv, store Store, url, forcedMIME string, orientation Orientati
 	}
 	raster, err := NewRaster(imageID(url, orientation, opts), data, orientation, opts)
 	if err == nil {
-		if err := raster.moveTo(store, localPath); err != nil {
+		if err := raster.moveTo(store, localPath, local); err != nil {
 			return nil, &storeError{err}
 		}
 		return raster, nil
