@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"image/color"
 )
 
 // jpegInfo is what the PDF needs to know about a JPEG file, read from its
@@ -16,12 +17,37 @@ type jpegInfo struct {
 	// adobe reports an APP14 segment. Adobe writes CMYK data inverted, so the
 	// PDF has to invert it back.
 	adobe bool
+	// jfif reports that the last APP0 segment is a JFIF one, which makes the
+	// decoder read three components as YCbCr whatever else it finds.
+	jfif bool
+	// adobeUnknown reports an APP14 segment with the transform 0, "unknown",
+	// which the decoder reads as RGB for three components.
+	adobeUnknown bool
 	// progressive reports a SOF2 frame, whose decoding keeps the
 	// coefficients of every block until the last scan.
 	progressive bool
 	// sampling holds the horizontal (high nibble) and vertical (low nibble)
 	// sampling factors of each component.
 	sampling []byte
+	// ids holds the identifier of each component. Three components named
+	// R, G and B are RGB rather than YCbCr.
+	ids []byte
+}
+
+// model is the color model that the Go decoder reports for the JPEG, which
+// it picks with the same rules from the same segments (image/jpeg isRGB).
+func (info jpegInfo) model() color.Model {
+	switch info.components {
+	case 1:
+		return color.GrayModel
+	case 4:
+		return color.CMYKModel
+	}
+	if !info.jfif && (info.adobeUnknown ||
+		len(info.ids) >= 3 && info.ids[0] == 'R' && info.ids[1] == 'G' && info.ids[2] == 'B') {
+		return color.RGBAModel
+	}
+	return color.YCbCrModel
 }
 
 // coefficientBytes is the memory that the Go decoder takes for the
@@ -112,10 +138,16 @@ walk:
 			info.components = int(segment[5])
 			info.progressive = marker == 0xc2
 			for i := 6; i+1 < len(segment) && len(info.sampling) < info.components; i += 3 {
+				info.ids = append(info.ids, segment[i])
 				info.sampling = append(info.sampling, segment[i+1])
 			}
 		case marker == 0xee:
 			info.adobe = true
+			if len(segment) >= 12 && string(segment[:5]) == "Adobe" {
+				info.adobeUnknown = segment[11] == 0
+			}
+		case marker == 0xe0:
+			info.jfif = len(segment) >= 5 && string(segment[:5]) == "JFIF\x00"
 		case marker == 0xda:
 			break walk
 		}

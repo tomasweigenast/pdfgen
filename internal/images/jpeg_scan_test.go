@@ -3,6 +3,7 @@ package images
 import (
 	"bytes"
 	"encoding/binary"
+	"image/color"
 	"image/jpeg"
 	"testing"
 )
@@ -105,9 +106,27 @@ func FuzzScanJPEG(f *testing.F) {
 		if err != nil {
 			return
 		}
-		if info.width != config.Width || info.height != config.Height || jpegModel(info.components) != config.ColorModel {
+		if info.width != config.Width || info.height != config.Height || info.model() != config.ColorModel {
 			t.Fatalf("scan reads %d×%d with %d components, the decoder %d×%d %T",
 				info.width, info.height, info.components, config.Width, config.Height, config.ColorModel)
 		}
 	})
+}
+
+// Three components named R, G and B are RGB, which the decoder holds in four
+// bytes a pixel rather than the three of YCbCr: the decode cost must count it.
+func TestScanJPEGModelOfRGBComponents(t *testing.T) {
+	frame := []byte("\xff\xd8\xff\xc0\x00\x11\x080000\x03R\x11\x00G\x11\x01B\x11\x01\xff\xda00")
+	info, err := scanJPEG(frame)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.model() != color.RGBAModel {
+		t.Fatalf("model %T %v; want RGBA", info.model(), info.model())
+	}
+	// A JFIF segment makes the same components YCbCr.
+	jfif := append([]byte("\xff\xd8\xff\xe0\x00\x07JFIF\x00"), frame[2:]...)
+	if info, err = scanJPEG(jfif); err != nil || info.model() != color.YCbCrModel {
+		t.Fatalf("with JFIF: %v, %v; want YCbCr", info.model(), err)
+	}
 }
