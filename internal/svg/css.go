@@ -3,6 +3,7 @@ package svg
 import (
 	"context"
 	"errors"
+	"github.com/tomasweigenast/pdfgen/internal/urls"
 	"io"
 	"strings"
 
@@ -159,7 +160,7 @@ func addFontFace(rule *syntax.AtRule, url string, env Env) {
 		defer resp.Body.Close()
 		return io.ReadAll(resp.Body)
 	}
-	if err := env.FontConfig.AddFontFace(face, fetch); err != nil {
+	if err := env.FontConfig.AddFontFaceWith(face, fetch, urls.CacheIdentity(env.Fetcher)); err != nil {
 		logging.Warnf(env.Logger, "Font-face %s cannot be loaded", logging.Repr(face.Family))
 	}
 }

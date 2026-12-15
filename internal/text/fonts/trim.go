@@ -53,6 +53,8 @@ func (fc *FontConfiguration) Generation() uint64 { return fc.generation }
 // Renderings call it before they start, with the configuration locked. It
 // reports whether anything was forgotten.
 func (fc *FontConfiguration) Trim() bool {
+	// The limits of the fonts of a document count from here.
+	fc.ledger.reset()
 	dropFaces := fc.overFaceLimits() && fc.held.Load() == 0
 	if !dropFaces && !fc.overMemoLimits() {
 		return false
