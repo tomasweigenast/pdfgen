@@ -765,6 +765,22 @@ func TestLayoutTableAuto1(t *testing.T) {
 	expectFloat(t, "table width", table.Base().Width.V, 38)
 }
 
+func TestLayoutTableAutoSpacingAcrossSpannedColumns(t *testing.T) {
+	testutil.AssertNoLogs(t)
+	pages := boxtest.RenderPages(t, `
+      <table style="border-spacing: 10px">
+        <tr><td colspan="3" style="padding: 0"><div style="width: 40px"></div></td></tr>
+      </table>
+    `)
+	wrapper, table := tableIn(t, bodyOf(t, pages[0]))
+	cell := onlyChild(t, onlyChild(t, onlyChild(t, table)))
+	expectFloat(t, "table wrapper width", wrapper.Base().Width.V, 60)
+	expectFloat(t, "table width", table.Base().Width.V, 60)
+	expectFloat(t, "cell width", cell.Base().Width.V, 40)
+	expectFloat(t, "left spacing", cell.Base().PositionX-table.Base().PositionX, 10)
+	expectFloat(t, "right spacing", table.Base().PositionX+table.Base().Width.V-cell.Base().PositionX-cell.Base().Width.V, 10)
+}
+
 func TestLayoutTableAuto2(t *testing.T) {
 	testutil.AssertNoLogs(t)
 	pages := boxtest.RenderPages(t, `
