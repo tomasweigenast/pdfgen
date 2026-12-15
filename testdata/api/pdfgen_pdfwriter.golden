@@ -13,8 +13,12 @@ type Dict = internal/pdf/writer.Dict
   method (*Dict) Len() int
   method (*Dict) Set(k internal/pdf/writer.Name, v internal/pdf/writer.Object)
 
+func Hex(b []byte) String
+
 type Int = internal/pdf/writer.Int
   comparable
+
+func Literal(b []byte) String
 
 type Name = internal/pdf/writer.Name
   comparable
@@ -57,3 +61,9 @@ type String = internal/pdf/writer.String
   method (String) Bytes() []byte
 
 func Text(s string) String
+
+type WriteOptions = internal/pdf/writer.WriteOptions
+  field Version string
+  field Identifier []byte
+  field OmitID bool
+  field Compress bool
