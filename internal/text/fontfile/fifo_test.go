@@ -3,6 +3,7 @@
 package fontfile
 
 import (
+	"os"
 	"path/filepath"
 	"syscall"
 	"testing"
@@ -14,9 +15,27 @@ func TestOpenRejectsFIFOWithoutBlocking(t *testing.T) {
 	if err := syscall.Mkfifo(p, 0o644); err != nil {
 		t.Skip(err)
 	}
+	checkFIFORejected(t, p)
+}
+
+func TestOpenRejectsSymlinkToFIFOWithoutBlocking(t *testing.T) {
+	dir := t.TempDir()
+	fifo := filepath.Join(dir, "fifo")
+	if err := syscall.Mkfifo(fifo, 0o644); err != nil {
+		t.Skip(err)
+	}
+	link := filepath.Join(dir, "font.ttf")
+	if err := os.Symlink(fifo, link); err != nil {
+		t.Fatal(err)
+	}
+	checkFIFORejected(t, link)
+}
+
+func checkFIFORejected(t *testing.T, path string) {
+	t.Helper()
 	done := make(chan error, 1)
 	go func() {
-		f, err := Open(p)
+		f, err := Open(path)
 		if err == nil {
 			f.Release()
 		}
