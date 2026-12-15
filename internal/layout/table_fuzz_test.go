@@ -46,39 +46,6 @@ func finiteGeometry(box boxes.Box) string {
 	return ""
 }
 
-// spacingOverflow returns how far the cells of a table may reach beyond it.
-// The intrinsic width of a table that separates its columns by a spacing
-// counts the spacing of the columns where a cell starts, and the layout
-// places it between all the columns, so a cell that spans several columns
-// reaches beyond the table by a spacing for each of the columns it covers but
-// the first.
-func spacingOverflow(t *boxes.TableBox) float64 {
-	if t.Style.BorderCollapse() == "collapse" {
-		return 0
-	}
-	spacing := math.Abs(float64(t.Style.BorderSpacing().X))
-	overflow := 0.0
-	for _, group := range t.Children {
-		for _, row := range boxes.ChildrenOf(group) {
-			for _, cell := range cellsOf(row) {
-				overflow += float64(cell.ColSpan-1) * spacing
-			}
-		}
-	}
-	return overflow
-}
-
-// cellsOf returns the cells of a row.
-func cellsOf(row boxes.Box) []*boxes.TableCellBox {
-	var cells []*boxes.TableCellBox
-	for _, child := range boxes.ChildrenOf(row) {
-		if cell, ok := child.(*boxes.TableCellBox); ok {
-			cells = append(cells, cell)
-		}
-	}
-	return cells
-}
-
 // cellsInsideTables returns a description of the first table below box that
 // has a cell outside its border box, horizontally. Rows of a table never
 // reach beyond the cells, so the cells bound the content.
@@ -89,7 +56,7 @@ func cellsInsideTables(box boxes.Box) string {
 	if table, ok := box.(boxes.TableLike); ok {
 		t := table.TableBase()
 		const slack = 1e-3
-		overflow := spacingOverflow(t)
+		const overflow = 0.0
 		left := t.BorderBoxX()
 		right := left + t.BorderWidth()
 		scale := math.Max(1, math.Max(math.Abs(left), math.Abs(right)))
