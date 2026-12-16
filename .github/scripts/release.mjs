@@ -253,6 +253,19 @@ async function registry(path, optional = false) {
   return { body: await res.json(), digest: res.headers.get('docker-content-digest') };
 }
 
+// GHCR can serve a stale or missing manifest right after a tag is written, so a
+// read-after-write check polls with a linear backoff before it reports failure.
+export async function waitFor(
+  check,
+  { attempts = 6, delay = 2000, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {},
+) {
+  for (let i = 1; i <= attempts; i++) {
+    if (await check()) return true;
+    if (i < attempts) await sleep(delay * i);
+  }
+  return false;
+}
+
 // Verify both platform manifests, not just the labels of whichever image is local.
 async function inspect(ref) {
   const index = await registry(`manifests/${ref}`, true);
@@ -315,8 +328,8 @@ async function docker(promote) {
         `${image}:${alias}`,
         `${image}@${current.digest}`,
       ]);
-    if ((await inspect(alias))?.digest !== current.digest)
-      throw new Error(`Alias verification failed: ${alias}`);
+    const settled = await waitFor(async () => (await inspect(alias))?.digest === current.digest);
+    if (!settled) throw new Error(`Alias verification failed: ${alias}`);
   }
   output('digest', current.digest);
 }
