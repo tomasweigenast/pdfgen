@@ -219,6 +219,7 @@ func toLineFrame(glyphs []Glyph, face *fonts.Face, size int32) {
 			YAdvance: g.XAdvance,
 			XOffset:  -(g.YOffset + oy),
 			YOffset:  g.XOffset + ox,
+			flags:    g.flags,
 		}
 	}
 }

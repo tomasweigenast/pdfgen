@@ -88,7 +88,7 @@ type FontConfiguration struct {
 	instances map[string]*Face
 	// resolved keeps the faces that resolve found, by description and
 	// language and then by character.
-	resolved map[resolveKey]map[rune]*Face
+	resolved map[resolveKey]*resolvedFaces
 	// files pins one file revision per installed font path for all faces
 	// and document snapshots, even when Trim evicts a parsed face.
 	files map[string]fontData
@@ -122,7 +122,7 @@ func NewFontConfiguration(opts ...Option) *FontConfiguration {
 		ledger:    &ledger{sources: map[sourceKey]*loadedSource{}},
 		systemSet: map[fontscan.Location]*Face{},
 		instances: map[string]*Face{},
-		resolved:  map[resolveKey]map[rune]*Face{},
+		resolved:  map[resolveKey]*resolvedFaces{},
 		files:     map[string]fontData{},
 		fallbacks: map[fallbackKey][]int{},
 		generics:  map[string]string{},
@@ -174,7 +174,7 @@ func (fc *FontConfiguration) Snapshot() *FontConfiguration {
 		ledger:    root.ledger,
 		systemSet: fc.systemSet,
 		instances: fc.instances,
-		resolved:  map[resolveKey]map[rune]*Face{},
+		resolved:  map[resolveKey]*resolvedFaces{},
 		files:     fc.files,
 		fallbacks: fc.fallbacks,
 		generics:  fc.generics,
@@ -459,12 +459,44 @@ type resolveKey struct {
 	style, stretch, lang string
 }
 
+// resolvedFaces keeps the faces found for the characters of one description
+// and language. The characters below lowRunes, the common ones, are kept in
+// an array, as a map lookup per character is costly while itemizing.
+type resolvedFaces struct {
+	low   [lowRunes]*Face
+	known [lowRunes]bool
+	other map[rune]*Face
+	n     int
+}
+
+const lowRunes = 256
+
+func (f *resolvedFaces) get(r rune) (*Face, bool) {
+	if uint32(r) < lowRunes {
+		return f.low[r], f.known[r]
+	}
+	face, ok := f.other[r]
+	return face, ok
+}
+
+func (f *resolvedFaces) put(r rune, face *Face) {
+	f.n++
+	if uint32(r) < lowRunes {
+		f.low[r], f.known[r] = face, true
+		return
+	}
+	if f.other == nil {
+		f.other = map[rune]*Face{}
+	}
+	f.other[r] = face
+}
+
 // Resolver looks up faces for one description and language.
 type Resolver struct {
 	config      *FontConfiguration
 	description Description
 	lang        string
-	faces       map[rune]*Face
+	faces       *resolvedFaces
 }
 
 // Resolver returns a cached lookup with the same results as Query. Create
@@ -476,7 +508,7 @@ func (fc *FontConfiguration) Resolver(d Description, lang string) Resolver {
 	}
 	faces := fc.resolved[key]
 	if faces == nil {
-		faces = map[rune]*Face{}
+		faces = &resolvedFaces{}
 		fc.resolved[key] = faces
 	}
 	return Resolver{config: fc, description: d, lang: lang, faces: faces}
@@ -484,10 +516,10 @@ func (fc *FontConfiguration) Resolver(d Description, lang string) Resolver {
 
 // Face returns the face for r, with the description's variations applied.
 func (res Resolver) Face(r rune) *Face {
-	base, ok := res.faces[r]
+	base, ok := res.faces.get(r)
 	if !ok {
 		base = res.config.resolve(res.description, res.lang, r)
-		res.faces[r] = base
+		res.faces.put(r, base)
 	}
 	if base == nil {
 		return nil

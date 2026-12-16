@@ -19,8 +19,9 @@ import (
 
 // These digests were recorded using only the bundled fonts: the HarfBuzz one
 // from 8edc20f, the other after unhinted subsets cleared their maxp hinting
-// limits. HarfBuzz font subsetting can change the PDF bytes in a cgo build
-// even when shaping uses GoText.
+// limits, both again once the word after a line alone decided whether it
+// is hyphenated at its soft hyphens. HarfBuzz font subsetting can change
+// the PDF bytes in a cgo build even when shaping uses GoText.
 func TestTextPipelinePDFGolden(t *testing.T) {
 	const fixture = "testdata/text-pipeline/edges.html"
 	const origin = "https://fixtures.invalid/"
@@ -47,9 +48,9 @@ func TestTextPipelinePDFGolden(t *testing.T) {
 		return &pdfgen.Response{URL: url, Status: http.StatusOK, Body: body}, nil
 	})
 	for _, shaper := range []pdfgen.Shaper{pdfgen.ShaperGoText, pdfgen.ShaperHarfBuzz} {
-		want := "277048fa8b5b2fe00de33474dc542417ffd83e22eb09c8b8175b70f16a0d0c4c"
+		want := "8d407603583c2be8feae5164dda4b4750ec67734b9c8eb82950be935c9b2d4de"
 		if harfbuzz.Available() {
-			want = "477e981c9d9f8aebc322f22d6653cc44fb74dff02a18d8d24b448802031ca17f"
+			want = "87e07c9b83f3676fe80d0c3e88e48ed466dbd1b1d3d5970262dd6f455dccafb8"
 		} else if shaper == pdfgen.ShaperHarfBuzz {
 			continue
 		}

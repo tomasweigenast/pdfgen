@@ -151,6 +151,9 @@ const (
 // isNumericLineBreak approximates the Line_Break=NU class: decimal digits
 // except the full-width ones, which are ideographic.
 func isNumericLineBreak(r rune) bool {
+	if r < 0x80 {
+		return r >= '0' && r <= '9'
+	}
 	return unicode.Is(unicode.Nd, r) && !(r >= 0xff10 && r <= 0xff19)
 }
 
@@ -187,7 +190,7 @@ func wordBreakClassOf(r rune, prev wordBreakClass) wordBreakClass {
 }
 
 func classifyWordBreak(r rune, prev wordBreakClass) wordBreakClass {
-	script := language.LookupScript(r)
+	script := scriptOf(r)
 	if script == language.Katakana {
 		return wbKatakana
 	}
@@ -384,11 +387,19 @@ func wordStartsAndEnds(text []rune, attrs []logAttr) {
 		if i < len(text) {
 			r = text[i]
 		}
-		isLetter := unicode.In(r, unicode.Ll, unicode.Lm, unicode.Lo, unicode.Lt, unicode.Lu)
-		isNumber := unicode.In(r, unicode.Nd, unicode.Nl, unicode.No)
+		var isLetter, isNumber, isMark bool
+		if r < 0x80 {
+			// ASCII has no marks or format characters.
+			isLetter = r|0x20 >= 'a' && r|0x20 <= 'z'
+			isNumber = r >= '0' && r <= '9'
+		} else {
+			isLetter = unicode.In(r, unicode.Ll, unicode.Lm, unicode.Lo, unicode.Lt, unicode.Lu)
+			isNumber = unicode.In(r, unicode.Nd, unicode.Nl, unicode.No)
+			isMark = unicode.In(r, unicode.Mc, unicode.Me, unicode.Mn, unicode.Cf)
+		}
 		if current != none {
 			switch {
-			case unicode.In(r, unicode.Mc, unicode.Me, unicode.Mn, unicode.Cf):
+			case isMark:
 			case isLetter:
 				if current == letters && (isJapanese(lastLetter) || isJapanese(r)) {
 					if (isHiragana(lastLetter) && !isHiragana(r)) ||
@@ -459,7 +470,7 @@ func hyphenInsertions(text []rune, attrs []logAttr) {
 		}
 		prevSpaceOrHyphen = spaceOrHyphen
 		prevRune = r
-		prevScript = language.LookupScript(r)
+		prevScript = scriptOf(r)
 	}
 }
 

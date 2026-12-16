@@ -102,21 +102,22 @@ var (
 )
 
 // featureSet is an insertion-ordered map of features: setting a tag again
-// changes its value but keeps its position.
+// changes its value but keeps its position. A style selects few features, so
+// a search of the list is quicker than a map.
 type featureSet struct {
-	list  []Feature
-	index map[string]int
+	list []Feature
 }
 
 func (s *featureSet) set(tag string, value int) {
-	if i, ok := s.index[tag]; ok {
-		s.list[i].Value = value
-		return
+	for i := range s.list {
+		if s.list[i].Tag == tag {
+			s.list[i].Value = value
+			return
+		}
 	}
-	if s.index == nil {
-		s.index = map[string]int{}
+	if s.list == nil {
+		s.list = make([]Feature, 0, 4)
 	}
-	s.index[tag] = len(s.list)
 	s.list = append(s.list, Feature{tag, value})
 }
 
@@ -131,6 +132,19 @@ func isNormalList(ks props.Keywords) bool {
 // longhands, then font-feature-settings.
 func Features(s FeatureStyle) []Feature {
 	var set featureSet
+	if isNormal(s.Caps) && s.Position == "" && s.Alternates == "" && isNormalList(s.Ligatures) &&
+		isNormalList(s.Numeric) && isNormalList(s.EastAsian) &&
+		s.Kerning != "auto" {
+		// The common style: only kerning, with the settings of
+		// font-feature-settings, if any, after it.
+		set.set("kern", b2i(isNormal(s.Kerning)))
+		if !s.Settings.Normal {
+			for _, item := range s.Settings.Items {
+				set.set(item.Tag, featureValue(item.Value))
+			}
+		}
+		return set.list
+	}
 
 	if s.Kerning != "auto" {
 		set.set("kern", b2i(isNormal(s.Kerning)))

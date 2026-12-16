@@ -392,7 +392,8 @@ func (l *Layout) processUnwrappedLine(line *Line, st *breakState) {
 			}
 			n++
 		}
-		if n < 2 {
+		if n < 2 || l.para != nil {
+			// Views take their glyphs from their paragraph.
 			it := st.items[0]
 			l.insertRun(line, st, it, nil, true)
 			st.items = st.items[1:]
@@ -439,7 +440,7 @@ loop:
 		oldNumChars := it.numChars()
 		oldRemaining := st.remainingWidth
 		firstItemInLine := len(line.Runs) == 0
-		lastItemInLine := len(st.items) == 1
+		lastItemInLine := len(st.items) == 1 && !l.openEnd()
 
 		switch l.processItem(line, st, !haveBreak, false, lastItemInLine) {
 		case breakAllFit:
@@ -474,7 +475,7 @@ loop:
 			}
 			st.startOffset = breakStartOffset
 			st.remainingWidth = breakRemaining
-			lastItemInLine = len(st.items) == 1
+			lastItemInLine = len(st.items) == 1 && !l.openEnd()
 
 			it = st.items[0]
 			oldNumChars = it.numChars()

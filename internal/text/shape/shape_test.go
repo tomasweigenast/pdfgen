@@ -91,7 +91,7 @@ func TestShapingMatchesReferenceAdvances(t *testing.T) {
 		for _, c := range testFontCases {
 			t.Run(c.name, func(t *testing.T) {
 				got := shapeText(s, face, c.size, c.text, c.features...)
-				if !slices.Equal(got, c.glyphs) {
+				if !equalGlyphs(got, c.glyphs) {
 					t.Errorf("glyphs differ\n got %v\nwant %v", got, c.glyphs)
 				}
 			})

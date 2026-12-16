@@ -21,7 +21,7 @@ func TestResolverFindsTheFacesOfQuery(t *testing.T) {
 		for _, lang := range []string{"", "en"} {
 			resolve := fc.Resolver(d, lang)
 			for range 2 {
-				for _, r := range "a5 b9é" {
+				for _, r := range "a5 b9éĀ中\x00\U0001F600" {
 					if got, want := resolve.Face(r), fc.Query(d, lang, r); got != want {
 						t.Errorf("%v %q %q: got %p, want %p", d.Families, lang, r, got, want)
 					}

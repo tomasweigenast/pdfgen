@@ -1,6 +1,7 @@
 package linebreak
 
 import (
+	"fmt"
 	"math"
 	"strings"
 	"testing"
@@ -72,6 +73,72 @@ func FuzzSplitFirstLine(f *testing.F) {
 			r.Layout.Reactivate(style)
 			_ = r.Layout.FirstLine()
 			skip += r.ResumeIndex
+		}
+	})
+}
+
+// FuzzSplitLine breaks fuzzed text into lines on views of its paragraph,
+// checking the invariants of FuzzSplitFirstLine and that the lines do not
+// depend on the length of the drafts they are broken on.
+func FuzzSplitLine(f *testing.F) {
+	f.Add("hello world, this is a text long enough to wrap AVATAR affine", 60.0, uint8(0), uint8(0))
+	f.Add("hy\u00adphen\u00adation in\u00adside typography", 40.0, uint8(7), uint8(2))
+	f.Add("line\r\nfeed\nand separator\ttab  spaces", 30.0, uint8(3), uint8(1))
+	f.Add("漢字かな交じり文 Latin سلام عليكم नमस्ते दुनिया", 25.0, uint8(13), uint8(4))
+	f.Add(strings.Repeat("overlapping", 40), 50.0, uint8(1), uint8(3))
+	ctx := newShapingContext(f)
+	whiteSpaces := []string{"normal", "pre-wrap", "pre-line", "break-spaces"}
+	f.Fuzz(func(t *testing.T, text string, maxWidth float64, mode, wrap uint8) {
+		if len(text) > 4000 || math.IsNaN(maxWidth) {
+			return
+		}
+		style := shapingStyle()
+		style.WhiteSpace = whiteSpaces[int(mode)%len(whiteSpaces)]
+		style.Hyphens = []string{"manual", "auto", "none"}[int(mode/4)%3]
+		style.Lang = []string{"en", "", "fr", "th"}[int(mode/12)%4]
+		style.WordBreak = []string{"normal", "break-all", "keep-all"}[int(wrap)%3]
+		style.OverflowWrap = []string{"normal", "anywhere", "break-word"}[int(wrap/3)%3]
+		if wrap&0x80 != 0 {
+			style.Direction = "rtl"
+		}
+		breakAll := func() []string {
+			var lines []string
+			for offset, n := 0, 0; offset < len(text); n++ {
+				if n > len(text)+1 {
+					t.Fatalf("more lines than bytes")
+				}
+				r := SplitLine(ctx, text, offset, style, &maxWidth, 0, n == 0, false)
+				rest := text[offset:]
+				for _, v := range []float64{r.Width, r.Height, r.Baseline} {
+					if math.IsNaN(v) || math.IsInf(v, 0) {
+						t.Fatalf("line %d of %q: size %v %v %v", n, rest, r.Width, r.Height, r.Baseline)
+					}
+				}
+				if r.Length < 0 || r.Length > len(rest) {
+					t.Fatalf("line %d of %q: length %d", n, rest, r.Length)
+				}
+				lines = append(lines, fmt.Sprintf("%q %d %d %.4f", r.Layout.Text, r.Length, r.ResumeIndex, r.Width))
+				if r.ResumeIndex < 0 {
+					break
+				}
+				if r.ResumeIndex == 0 || r.ResumeIndex > len(rest) {
+					t.Fatalf("line %d of %q: resume index %d", n, rest, r.ResumeIndex)
+				}
+				if utf8.ValidString(rest) && !utf8.ValidString(rest[r.ResumeIndex:]) {
+					t.Fatalf("line %d of %q: resume index %d inside a character", n, rest, r.ResumeIndex)
+				}
+				r.Layout.Reactivate(style)
+				_ = r.Layout.FirstLine()
+				offset += r.ResumeIndex
+			}
+			return lines
+		}
+		defer func(r float64) { viewDraftRatio = r }(viewDraftRatio)
+		viewDraftRatio = 3
+		want := breakAll()
+		viewDraftRatio = 1.5
+		if d := firstDifference(want, breakAll()); d != "" {
+			t.Fatalf("%q at %v px depends on the drafts: %s", text, maxWidth, d)
 		}
 	})
 }
