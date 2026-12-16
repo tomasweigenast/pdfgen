@@ -147,22 +147,29 @@ func stampExtra(stamp []byte) []byte {
 	return append(out, stamp...)
 }
 
-// extraStamp returns the stamp held in the extra field of a gzip header, or
-// nil. Other subfields are ignored, and a malformed field holds no stamp.
-func extraStamp(extra []byte) []byte {
+// extraField returns the data of the subfield id in the extra field of a
+// gzip header, or nil. Other subfields are ignored, and a malformed field
+// holds no data.
+func extraField(extra []byte, id [2]byte) []byte {
 	for len(extra) >= 4 {
 		size := int(binary.LittleEndian.Uint16(extra[2:]))
 		if len(extra) < 4+size {
 			return nil
 		}
-		data := extra[4 : 4+size]
-		if [2]byte(extra[:2]) == indexStampID {
-			if size != indexStampSize || !strings.HasPrefix(string(data), indexStampMagic) {
-				return nil
-			}
-			return data
+		if [2]byte(extra[:2]) == id {
+			return extra[4 : 4+size]
 		}
 		extra = extra[4+size:]
 	}
 	return nil
+}
+
+// extraStamp returns the stamp held in the extra field of a gzip header, or
+// nil. Other subfields are ignored, and a malformed field holds no stamp.
+func extraStamp(extra []byte) []byte {
+	data := extraField(extra, indexStampID)
+	if len(data) != indexStampSize || !strings.HasPrefix(string(data), indexStampMagic) {
+		return nil
+	}
+	return data
 }
