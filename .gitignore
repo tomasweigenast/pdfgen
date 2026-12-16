@@ -3,3 +3,5 @@ testdata/results/
 
 dist/
 /pdfgen
+*.test
+*.prof
