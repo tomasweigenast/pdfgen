@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.0.1](https://github.com/tomasweigenast/pdfgen/compare/v1.0.0...v1.0.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* retry alias verification after promotion ([63ad863](https://github.com/tomasweigenast/pdfgen/commit/63ad863cc85166217c9efa05d06dbcd6e1b17467))
+* retry alias verification after promotion ([73292d6](https://github.com/tomasweigenast/pdfgen/commit/73292d6b1eea1be854ac07a037ad962e23d0d3b4))
+
 ## [1.0.0](https://github.com/tomasweigenast/pdfgen/compare/v0.10.1...v1.0.0) (2026-12-16)
 
 
