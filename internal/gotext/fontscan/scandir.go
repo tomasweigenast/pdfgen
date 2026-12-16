@@ -14,10 +14,21 @@ func (dst *footprintScanner) scanDirectory(logger Logger, dir string, visited ma
 	walkFn := func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			logger.Printf("error walking font directory %q: %v", path, err)
+			dst.dirsPartial = true
 			return filepath.SkipDir
 		}
 
 		if d.IsDir() { // keep going
+			if path != dir {
+				// The time is read before the directory is listed, so a
+				// change made while it is listed shows up later.
+				info, err := d.Info()
+				if err != nil {
+					dst.dirsPartial = true
+					return nil
+				}
+				dst.dirs = append(dst.dirs, dirStamp{path: path, modTime: newTimeStamp(info)})
+			}
 			return nil
 		}
 
@@ -44,6 +55,12 @@ func (dst *footprintScanner) scanDirectory(logger Logger, dir string, visited ma
 		err = dst.consume(path, info)
 
 		return err
+	}
+
+	if info, err := os.Stat(dir); err == nil {
+		dst.dirs = append(dst.dirs, dirStamp{path: dir, modTime: newTimeStamp(info), root: true})
+	} else {
+		dst.dirsPartial = true
 	}
 
 	err := filepath.WalkDir(dir, walkFn)

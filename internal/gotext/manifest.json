@@ -46,7 +46,8 @@
     "0021-keep-font-alive-while-reading-outlines.patch",
     "0022-probe-the-start-of-large-compressed-tables.patch",
     "0023-decode-gvar-tuples-on-demand.patch",
-    "0024-size-table-buffers-from-the-data-read.patch"
+    "0024-size-table-buffers-from-the-data-read.patch",
+    "0025-validate-font-index-by-directory.patch"
   ],
   "local": [
     "generate.go",

@@ -1,0 +1,999 @@
+diff --git a/fontscan/dir_stamps.go b/fontscan/dir_stamps.go
+new file mode 100644
+index 0000000..964c5cb
+--- /dev/null
++++ b/fontscan/dir_stamps.go
+@@ -0,0 +1,164 @@
++package fontscan
++
++import (
++	"encoding/binary"
++	"math"
++	"os"
++	"slices"
++	"time"
++)
++
++// A dirStamp is the modification time of a directory that a scan walked.
++type dirStamp struct {
++	path    string
++	modTime timeStamp
++	root    bool // one of the directories given to the scan
++}
++
++// dirStamps records the directories that a scan walked: the font directories
++// and every directory below them, with the modification time each had before
++// the scan listed it. The records follow the order of the walk.
++//
++// Adding, removing or renaming a file changes the modification time of its
++// directory, so an index whose directories have not changed lists the same
++// files as the file system, and a refresh can trust it without a stat per
++// font file: see [indexStamp]. A refresh that finds a directory changed
++// walks all of them as usual, reusing the footprints of the files that did
++// not change.
++//
++// Limits of the check, which only trusts the directories:
++//
++//   - A font file rewritten in place, keeping its name, changes its own
++//     modification time but not the one of its directory on most file
++//     systems, and goes unnoticed. Installers replace files (create and
++//     rename, or remove and create), which the check sees. Touching the
++//     directory, or removing the index, makes the next refresh look at every
++//     file.
++//   - A file system whose directory times are coarse, or are not updated
++//     when entries change, may hide a change made within the same tick of
++//     the scan. The stamps are not kept when a directory changed less than
++//     dirStampSettle before the scan started.
++//   - A symbolic link to a directory is not walked: only the link, which
++//     lives in a walked directory, is tracked.
++//
++// The stamps are kept in the gzip header, next to the stamp of the build:
++// they are nil when the scan did not see every directory, when they were too
++// recent, or when there are too many of them to fit.
++type dirStamps []dirStamp
++
++// dirStampSettle is how old the modification time of a directory must be,
++// at the start of a scan, for the directory to be trusted afterwards.
++const dirStampSettle = 2 * time.Second
++
++// dirStampID is the subfield ID of the directory stamps in the extra field
++// of the gzip header.
++var dirStampID = [2]byte{'F', 'D'}
++
++// maxExtraSize is the size limit of the extra field of a gzip header.
++const maxExtraSize = math.MaxUint16
++
++// settled returns the stamps if every directory last changed before the scan
++// started at start by at least dirStampSettle, and nil otherwise.
++func (ds dirStamps) settled(start time.Time) dirStamps {
++	limit := start.Add(-dirStampSettle).UnixNano()
++	for _, d := range ds {
++		if int64(d.modTime) > limit {
++			return nil
++		}
++	}
++	return ds
++}
++
++// unchanged reports whether ds was recorded for these font directories and
++// no directory has changed since.
++func (ds dirStamps) unchanged(roots []string) bool {
++	if len(ds) == 0 {
++		return false
++	}
++	i := 0
++	for _, d := range ds {
++		if !d.root {
++			continue
++		}
++		if i == len(roots) || roots[i] != d.path {
++			return false
++		}
++		i++
++	}
++	if i != len(roots) {
++		return false
++	}
++	for _, d := range ds {
++		info, err := os.Stat(d.path)
++		if err != nil || !info.IsDir() || newTimeStamp(info) != d.modTime {
++			return false
++		}
++	}
++	return true
++}
++
++func (ds dirStamps) equal(other dirStamps) bool {
++	return slices.Equal(ds, other)
++}
++
++// dirsExtra returns the extra field of a gzip header holding ds, or nil if
++// it takes more than limit bytes.
++func dirsExtra(ds dirStamps, limit int) []byte {
++	size := 2
++	for _, d := range ds {
++		size += 1 + 8 + 2 + len(d.path)
++	}
++	if len(ds) > math.MaxUint16 || size > math.MaxUint16 || 4+size > limit {
++		return nil
++	}
++	for _, d := range ds {
++		if len(d.path) > math.MaxUint16 {
++			return nil
++		}
++	}
++	out := make([]byte, 4, 4+size)
++	copy(out, dirStampID[:])
++	binary.LittleEndian.PutUint16(out[2:], uint16(size))
++	out = binary.BigEndian.AppendUint16(out, uint16(len(ds)))
++	for _, d := range ds {
++		flags := byte(0)
++		if d.root {
++			flags = 1
++		}
++		out = append(out, flags)
++		out = binary.BigEndian.AppendUint64(out, uint64(d.modTime))
++		out = binary.BigEndian.AppendUint16(out, uint16(len(d.path)))
++		out = append(out, d.path...)
++	}
++	return out
++}
++
++// extraDirs returns the directory stamps held in the extra field of a gzip
++// header, or nil. A malformed field holds none.
++func extraDirs(extra []byte) dirStamps {
++	data := extraField(extra, dirStampID)
++	if len(data) < 2 {
++		return nil
++	}
++	n := int(binary.BigEndian.Uint16(data))
++	data = data[2:]
++	out := make(dirStamps, 0, n)
++	for range n {
++		if len(data) < 1+8+2 {
++			return nil
++		}
++		root := data[0] == 1
++		modTime := timeStamp(binary.BigEndian.Uint64(data[1:]))
++		size := int(binary.BigEndian.Uint16(data[9:]))
++		data = data[11:]
++		if len(data) < size {
++			return nil
++		}
++		out = append(out, dirStamp{path: string(data[:size]), modTime: modTime, root: root})
++		data = data[size:]
++	}
++	if len(data) != 0 {
++		return nil
++	}
++	return out
++}
+diff --git a/fontscan/fontmap.go b/fontscan/fontmap.go
+index ca2a7d8..49ed211 100644
+--- a/fontscan/fontmap.go
++++ b/fontscan/fontmap.go
+@@ -8,6 +8,7 @@ import (
+ 	"log"
+ 	"path/filepath"
+ 	"sync"
++	"time"
+ 
+ 	"github.com/tomasweigenast/pdfgen/internal/gotext/font"
+ 	ot "github.com/tomasweigenast/pdfgen/internal/gotext/font/opentype"
+@@ -229,34 +230,46 @@ func refreshSystemFontsIndex(logger Logger, cachePath string) (systemFontsIndex,
+ }
+ 
+ func refreshFontsIndex(logger Logger, cachePath string, fontDirectories []string) (systemFontsIndex, error) {
+-	currentIndex, stamp, readErr := deserializeIndexFile(cachePath)
++	start := time.Now()
++	currentIndex, stamp, storedDirs, readErr := readIndexFile(cachePath)
+ 	if readErr != nil && !errors.Is(readErr, fs.ErrNotExist) {
+ 		// The cache file is missing on first run. Any other error means the
+ 		// cache is corrupt, and the scan starts from scratch.
+ 		logger.Printf("ignoring invalid font index cache %q: %v", cachePath, readErr)
+ 	}
+ 
+-	updatedIndex, err := scanFontFootprints(logger, currentIndex, fontDirectories...)
++	// An index written by this build, for these font directories, is the
++	// one that this build validated, and it lists the files that the file
++	// system had while the directories did not change: see indexStamp and
++	// dirStamps. Looking at each file is not needed.
++	own := indexStamp()
++	stamped := readErr == nil && own != nil && bytes.Equal(stamp, own)
++	if stamped && storedDirs.unchanged(fontDirectories) {
++		return currentIndex, nil
++	}
++
++	updatedIndex, dirs, err := scanFontIndex(logger, currentIndex, fontDirectories...)
+ 	if err != nil {
+ 		return nil, fmt.Errorf("scanning system fonts: %s", err)
+ 	}
++	dirs = dirs.settled(start)
+ 
+ 	// The scan reuses footprints by path and modification time. With the
+ 	// same ordered files and this build's stamp, the index on disk is the
+ 	// one this build wrote and validated: see indexStamp.
+-	own := indexStamp()
+ 	sameFiles := readErr == nil && updatedIndex.sameFiles(currentIndex)
+-	stamped := own != nil && bytes.Equal(stamp, own)
+-	if sameFiles && stamped {
++	if sameFiles && stamped && dirs.equal(storedDirs) {
+ 		return updatedIndex, nil
+ 	}
+ 
+-	// since ResolveFace must always return a valid face, we make sure
+-	// at least one font exists and is valid.
+-	// Otherwise, the font map is useless; this is an extreme case anyway.
+-	err = validateIndex(updatedIndex)
+-	if err != nil {
+-		return nil, fmt.Errorf("loading system fonts: %s", err)
++	if !(sameFiles && stamped) {
++		// since ResolveFace must always return a valid face, we make sure
++		// at least one font exists and is valid.
++		// Otherwise, the font map is useless; this is an extreme case anyway.
++		err = validateIndex(updatedIndex)
++		if err != nil {
++			return nil, fmt.Errorf("loading system fonts: %s", err)
++		}
+ 	}
+ 
+ 	// A build that cannot stamp leaves an up-to-date index as it is.
+@@ -264,10 +277,10 @@ func refreshFontsIndex(logger Logger, cachePath string, fontDirectories []string
+ 		return updatedIndex, nil
+ 	}
+ 
+-	if err := writeIndex(updatedIndex, cachePath); err != nil {
++	if err := writeIndex(updatedIndex, cachePath, dirs); err != nil {
+ 		if sameFiles {
+-			// Only the stamp is missing: the index on disk is current and
+-			// has just been validated.
++			// Only the stamp or the directories are out of date: the index
++			// on disk is current and has been validated.
+ 			logger.Printf("unable to stamp font index cache %q: %v", cachePath, err)
+ 			return updatedIndex, nil
+ 		}
+@@ -281,7 +294,7 @@ func refreshFontsIndex(logger Logger, cachePath string, fontDirectories []string
+ // validations and to make writes fail.
+ var (
+ 	validateIndex = systemFontsIndex.assertValid
+-	writeIndex    = systemFontsIndex.serializeToFile
++	writeIndex    = systemFontsIndex.writeFile
+ )
+ 
+ // [AddFont] loads the faces contained in [fontFile] and add them to
+diff --git a/fontscan/index_stamp.go b/fontscan/index_stamp.go
+index 4fbf576..e66c32f 100644
+--- a/fontscan/index_stamp.go
++++ b/fontscan/index_stamp.go
+@@ -147,22 +147,29 @@ func stampExtra(stamp []byte) []byte {
+ 	return append(out, stamp...)
+ }
+ 
+-// extraStamp returns the stamp held in the extra field of a gzip header, or
+-// nil. Other subfields are ignored, and a malformed field holds no stamp.
+-func extraStamp(extra []byte) []byte {
++// extraField returns the data of the subfield id in the extra field of a
++// gzip header, or nil. Other subfields are ignored, and a malformed field
++// holds no data.
++func extraField(extra []byte, id [2]byte) []byte {
+ 	for len(extra) >= 4 {
+ 		size := int(binary.LittleEndian.Uint16(extra[2:]))
+ 		if len(extra) < 4+size {
+ 			return nil
+ 		}
+-		data := extra[4 : 4+size]
+-		if [2]byte(extra[:2]) == indexStampID {
+-			if size != indexStampSize || !strings.HasPrefix(string(data), indexStampMagic) {
+-				return nil
+-			}
+-			return data
++		if [2]byte(extra[:2]) == id {
++			return extra[4 : 4+size]
+ 		}
+ 		extra = extra[4+size:]
+ 	}
+ 	return nil
+ }
++
++// extraStamp returns the stamp held in the extra field of a gzip header, or
++// nil. Other subfields are ignored, and a malformed field holds no stamp.
++func extraStamp(extra []byte) []byte {
++	data := extraField(extra, indexStampID)
++	if len(data) != indexStampSize || !strings.HasPrefix(string(data), indexStampMagic) {
++		return nil
++	}
++	return data
++}
+diff --git a/fontscan/scan.go b/fontscan/scan.go
+index 801017e..d66d48d 100644
+--- a/fontscan/scan.go
++++ b/fontscan/scan.go
+@@ -219,6 +219,11 @@ type footprintScanner struct {
+ 
+ 	dst systemFontsIndex // accumulated after the first mismatch
+ 
++	// dirs are the directories walked, in order, as long as the walk saw
++	// all of them; see dirStamps.
++	dirs        dirStamps
++	dirsPartial bool
++
+ 	// used to reduce allocations
+ 	scanBuffer
+ }
+@@ -307,7 +312,16 @@ func (fa *footprintScanner) consume(path string, info os.FileInfo) error {
+ // `currentIndex` may be passed to avoid scanning font files that are
+ // already present in `currentIndex` and up to date, and directly duplicating
+ // the footprint in `currentIndex`
++//
++//lint:ignore U1000 used by the tests
+ func scanFontFootprints(logger Logger, currentIndex systemFontsIndex, dirs ...string) (systemFontsIndex, error) {
++	index, _, err := scanFontIndex(logger, currentIndex, dirs...)
++	return index, err
++}
++
++// scanFontIndex is scanFontFootprints, which also returns the stamps of the
++// directories it walked, or nil if it could not read one of them.
++func scanFontIndex(logger Logger, currentIndex systemFontsIndex, dirs ...string) (systemFontsIndex, dirStamps, error) {
+ 	// visited records file paths already scanned, so overlapping directories
+ 	// do not add a file twice. The walk does not resolve symlinks.
+ 	visited := make(map[string]bool)
+@@ -316,15 +330,19 @@ func scanFontFootprints(logger Logger, currentIndex systemFontsIndex, dirs ...st
+ 	for _, dir := range dirs {
+ 		err := accu.scanDirectory(logger, dir, visited)
+ 		if err != nil {
+-			return nil, err
++			return nil, nil, err
+ 		}
+ 	}
++	var stamps dirStamps
++	if !accu.dirsPartial {
++		stamps = accu.dirs
++	}
+ 	if accu.byPath == nil {
+ 		if accu.matched == len(currentIndex) {
+-			return currentIndex, nil
++			return currentIndex, stamps, nil
+ 		}
+ 		// Only trailing entries disappeared. Release their footprints.
+-		return slices.Clone(currentIndex[:accu.matched]), nil
++		return slices.Clone(currentIndex[:accu.matched]), stamps, nil
+ 	}
+-	return accu.dst, nil
++	return accu.dst, stamps, nil
+ }
+diff --git a/fontscan/scandir.go b/fontscan/scandir.go
+index 47332f0..9a1fb4e 100644
+--- a/fontscan/scandir.go
++++ b/fontscan/scandir.go
+@@ -14,10 +14,21 @@ func (dst *footprintScanner) scanDirectory(logger Logger, dir string, visited ma
+ 	walkFn := func(path string, d fs.DirEntry, err error) error {
+ 		if err != nil {
+ 			logger.Printf("error walking font directory %q: %v", path, err)
++			dst.dirsPartial = true
+ 			return filepath.SkipDir
+ 		}
+ 
+ 		if d.IsDir() { // keep going
++			if path != dir {
++				// The time is read before the directory is listed, so a
++				// change made while it is listed shows up later.
++				info, err := d.Info()
++				if err != nil {
++					dst.dirsPartial = true
++					return nil
++				}
++				dst.dirs = append(dst.dirs, dirStamp{path: path, modTime: newTimeStamp(info)})
++			}
+ 			return nil
+ 		}
+ 
+@@ -46,6 +57,12 @@ func (dst *footprintScanner) scanDirectory(logger Logger, dir string, visited ma
+ 		return err
+ 	}
+ 
++	if info, err := os.Stat(dir); err == nil {
++		dst.dirs = append(dst.dirs, dirStamp{path: dir, modTime: newTimeStamp(info), root: true})
++	} else {
++		dst.dirsPartial = true
++	}
++
+ 	err := filepath.WalkDir(dir, walkFn)
+ 
+ 	return err
+diff --git a/fontscan/serialize.go b/fontscan/serialize.go
+index def1ec2..6871fd6 100644
+--- a/fontscan/serialize.go
++++ b/fontscan/serialize.go
+@@ -188,15 +188,30 @@ func (ff *fileFootprints) deserializeFrom(src []byte) error {
+ // Version 9 drops faces whose long metric counts contradict maxp.
+ const cacheFormatVersion = 9
+ 
+-// serialize into binary format, compressed with gzip, with this build's
+-// stamp in the gzip header (see indexStamp)
++// serializeTo serializes the index into binary format, in a gzip container,
++// with this build's stamp in the gzip header (see indexStamp).
++//
++//lint:ignore U1000 used by the tests
+ func (index systemFontsIndex) serializeTo(w io.Writer) error {
+-	return index.serializeStampedTo(w, indexStamp())
++	return index.serializeWith(w, indexStamp(), nil)
+ }
+ 
+ // serializeStampedTo writes the index with the given stamp, which is
+ // either nil or indexStampSize bytes.
++//
++//lint:ignore U1000 used by the tests
+ func (index systemFontsIndex) serializeStampedTo(w io.Writer, stamp []byte) error {
++	return index.serializeWith(w, stamp, nil)
++}
++
++// serializeWith writes the index in binary format, in a gzip container, with
++// the given stamp (nil, or indexStampSize bytes) and directory stamps (see
++// dirStamps) in the gzip header.
++//
++// The records are stored, not deflated: the index is read by every process
++// that renders text, and inflating it costs more than reading it. Readers of
++// the format do not care how the container compresses.
++func (index systemFontsIndex) serializeWith(w io.Writer, stamp []byte, dirs dirStamps) error {
+ 	// version as uint16 + len as uint32 + somewhat the minimum size for a footprint
+ 	buffer := make([]byte, 6, max(6, 4+len(index)*(aspectSize+1+2)))
+ 	binary.BigEndian.PutUint16(buffer[:], cacheFormatVersion)
+@@ -213,11 +228,19 @@ func (index systemFontsIndex) serializeStampedTo(w io.Writer, stamp []byte) erro
+ 		size := len(buffer) - n - 4
+ 		binary.BigEndian.PutUint32(buffer[n:], uint32(size))
+ 	}
+-	wr := gzip.NewWriter(w)
++	wr, err := gzip.NewWriterLevel(w, gzip.NoCompression)
++	if err != nil {
++		return fmt.Errorf("serializing font footprints: %s", err)
++	}
++	var extra []byte
+ 	if stamp != nil {
+-		wr.Header.Extra = stampExtra(stamp)
++		extra = stampExtra(stamp)
++	}
++	if dirs != nil {
++		extra = append(extra, dirsExtra(dirs, maxExtraSize-len(extra))...)
+ 	}
+-	_, err := wr.Write(buffer)
++	wr.Header.Extra = extra
++	_, err = wr.Write(buffer)
+ 	if err != nil {
+ 		return fmt.Errorf("serializing font footprints: %s", err)
+ 	}
+@@ -228,75 +251,141 @@ func (index systemFontsIndex) serializeStampedTo(w io.Writer, stamp []byte) erro
+ 	return nil
+ }
+ 
+-// parses the format written by `fontIndex.serializeTo`, returning the
+-// stamp of the index, or nil when it has none
++// maxIndexSize bounds the memory taken by a decoded index file.
++const maxIndexSize = 1 << 30
++
++// deserializeIndex parses the format written by serializeTo, returning the
++// stamp of the index, or nil when it has none.
++//
++//lint:ignore U1000 used by the tests
+ func deserializeIndex(src io.Reader) (systemFontsIndex, []byte, error) {
++	index, stamp, _, err := deserializeIndexWithDirs(src, 0)
++	return index, stamp, err
++}
++
++// deserializeIndexWithDirs parses the format written by serializeWith,
++// returning the stamp of the index, or nil when it has none, and its
++// directory stamps, or nil. sizeHint is the expected size of the records,
++// or zero.
++func deserializeIndexWithDirs(src io.Reader, sizeHint int) (systemFontsIndex, []byte, dirStamps, error) {
+ 	r, err := gzip.NewReader(src)
+ 	if err != nil {
+-		return nil, nil, fmt.Errorf("invalid compressed index file: %s", err)
++		return nil, nil, nil, fmt.Errorf("invalid compressed index file: %s", err)
+ 	}
+ 	defer r.Close()
+ 
+-	var (
+-		buf    [6]byte
+-		out    systemFontsIndex
+-		buffer bytes.Buffer
+-	)
++	// The records are read whole: this is a single copy of the data, and a
++	// read to EOF also verifies the gzip checksum.
++	var buffer bytes.Buffer
++	buffer.Grow(max(0, min(sizeHint, maxIndexSize)) + bytes.MinRead)
++	if _, err := io.Copy(&buffer, io.LimitReader(r, maxIndexSize+1)); err != nil {
++		return nil, nil, nil, fmt.Errorf("invalid index: %s", err)
++	}
++	data := buffer.Bytes()
++	if len(data) > maxIndexSize {
++		return nil, nil, nil, errors.New("font index too large")
++	}
+ 
+ 	// read the expected length
+-	if _, err := io.ReadFull(r, buf[:]); err != nil {
+-		return nil, nil, fmt.Errorf("invalid index format: %s", err)
++	if len(data) < 6 {
++		return nil, nil, nil, errors.New("invalid index format: unexpected EOF")
+ 	}
+-	version := binary.BigEndian.Uint16(buf[:])
++	version := binary.BigEndian.Uint16(data)
+ 	if version != cacheFormatVersion {
+-		return nil, nil, fmt.Errorf("different index version format: found %d", version)
++		return nil, nil, nil, fmt.Errorf("different index version format: found %d", version)
++	}
++	L := binary.BigEndian.Uint32(data[2:])
++	data = data[6:]
++	const minRecord = 4 + 2 + 8 // size, path length, modification time
++	if uint64(L)*minRecord > uint64(len(data)) {
++		return nil, nil, nil, errors.New("invalid index: unexpected EOF")
+ 	}
+-	L := binary.BigEndian.Uint32(buf[2:])
++	out := make(systemFontsIndex, 0, L)
+ 	for i := uint32(0); i < L; i++ {
+ 		// size of the encoded footprint
+-		if _, err := io.ReadFull(r, buf[:4]); err != nil {
+-			return nil, nil, fmt.Errorf("invalid index: %s", err)
++		if len(data) < 4 {
++			return nil, nil, nil, errors.New("invalid index: unexpected EOF")
+ 		}
+-		size := binary.BigEndian.Uint32(buf[:4])
+-		// buffer the fileFootprints segment
+-		buffer.Reset()
+-		_, err := io.CopyN(&buffer, r, int64(size))
+-		if err != nil {
+-			return nil, nil, fmt.Errorf("invalid index: %s", err)
++		size := uint64(binary.BigEndian.Uint32(data))
++		data = data[4:]
++		if size > uint64(len(data)) {
++			return nil, nil, nil, errors.New("invalid index: unexpected EOF")
+ 		}
+ 
+ 		var fp fileFootprints
+-		err = fp.deserializeFrom(buffer.Bytes())
++		err = fp.deserializeFrom(data[:size])
+ 		if err != nil {
+-			return nil, nil, fmt.Errorf("invalid index: %s", err)
++			return nil, nil, nil, fmt.Errorf("invalid index: %s", err)
+ 		}
++		data = data[size:]
+ 
+ 		out = append(out, fp)
+ 	}
+-
+-	// Reading to EOF verifies the gzip checksum even when the last record
+-	// ends before the trailer. Reject extra data without buffering it.
+-	if _, err := io.ReadFull(r, buf[:1]); err != io.EOF {
+-		if err == nil {
+-			return nil, nil, errors.New("unexpected data after font index")
+-		}
+-		return nil, nil, fmt.Errorf("invalid index trailer: %w", err)
++	if len(data) != 0 {
++		return nil, nil, nil, errors.New("unexpected data after font index")
+ 	}
+ 
+-	return out, extraStamp(r.Header.Extra), nil
++	return out, extraStamp(r.Header.Extra), extraDirs(r.Header.Extra), nil
++}
++
++// readIndexData reads f whole, in one allocation when its size is known.
++func readIndexData(f *os.File) ([]byte, error) {
++	info, err := f.Stat()
++	if err != nil || info.Size() <= 0 || info.Size() > maxIndexSize {
++		return io.ReadAll(io.LimitReader(f, maxIndexSize))
++	}
++	// One byte more than the size shows whether the file grew.
++	data := make([]byte, info.Size()+1)
++	n, err := io.ReadFull(f, data)
++	if err == io.ErrUnexpectedEOF || err == io.EOF {
++		return data[:n], nil
++	}
++	if err != nil {
++		return nil, err
++	}
++	rest, err := io.ReadAll(io.LimitReader(f, maxIndexSize))
++	return append(data, rest...), err
+ }
+ 
++// deserializeIndexFile reads the index at cachePath, with its stamp.
++//
++//lint:ignore U1000 used by the tests
+ func deserializeIndexFile(cachePath string) (systemFontsIndex, []byte, error) {
++	index, stamp, _, err := readIndexFile(cachePath)
++	return index, stamp, err
++}
++
++// readIndexFile reads the index at cachePath, with its stamp and directory
++// stamps.
++func readIndexFile(cachePath string) (systemFontsIndex, []byte, dirStamps, error) {
+ 	f, err := openIndexFile(cachePath)
+ 	if err != nil {
+-		return nil, nil, err
++		return nil, nil, nil, err
+ 	}
+ 	defer f.Close()
+ 
+-	return deserializeIndex(f)
++	data, err := readIndexData(f)
++	if err != nil {
++		return nil, nil, nil, fmt.Errorf("reading index file: %s", err)
++	}
++
++	// The size of the records is in the last four bytes of the gzip stream.
++	hint := 0
++	if len(data) >= 4 {
++		hint = int(binary.LittleEndian.Uint32(data[len(data)-4:]))
++	}
++	return deserializeIndexWithDirs(bytes.NewReader(data), hint)
+ }
+ 
++// serializeToFile writes the index to cachePath.
++//
++//lint:ignore U1000 used by the tests
+ func (index systemFontsIndex) serializeToFile(cachePath string) error {
++	return index.writeFile(cachePath, nil)
++}
++
++// writeFile writes the index and its directory stamps to cachePath.
++func (index systemFontsIndex) writeFile(cachePath string, dirs dirStamps) error {
+ 	dir := filepath.Dir(cachePath)
+ 	if err := os.MkdirAll(dir, 0o700); err != nil {
+ 		return fmt.Errorf("unable to create system font cache dir %q: %w", dir, err)
+@@ -305,10 +394,10 @@ func (index systemFontsIndex) serializeToFile(cachePath string) error {
+ 	if err != nil {
+ 		return err
+ 	}
+-	return index.replaceFile(cachePath, info)
++	return index.replaceFile(cachePath, info, dirs)
+ }
+ 
+-func (index systemFontsIndex) replaceFile(cachePath string, info os.FileInfo) error {
++func (index systemFontsIndex) replaceFile(cachePath string, info os.FileInfo, dirs dirStamps) error {
+ 	mode := os.FileMode(0o666) // match os.Create, including the caller's umask
+ 	if info != nil {
+ 		mode = 0o600 // apply the existing permissions before publication
+@@ -320,7 +409,7 @@ func (index systemFontsIndex) replaceFile(cachePath string, info os.FileInfo) er
+ 	}
+ 	defer os.Remove(tempPath)
+ 
+-	writeErr := index.serializeTo(f)
++	writeErr := index.serializeWith(f, indexStamp(), dirs)
+ 	if writeErr == nil && info != nil {
+ 		writeErr = f.Chmod(info.Mode().Perm())
+ 	}
+diff --git a/fontscan/dir_stamps_test.go b/fontscan/dir_stamps_test.go
+new file mode 100644
+index 0000000..202c21a
+--- /dev/null
++++ b/fontscan/dir_stamps_test.go
+@@ -0,0 +1,306 @@
++package fontscan
++
++import (
++	"fmt"
++	"io"
++	"io/fs"
++	"log"
++	"os"
++	"path/filepath"
++	"slices"
++	"strings"
++	"testing"
++	"time"
++
++	"golang.org/x/image/font/gofont/gobold"
++	"golang.org/x/image/font/gofont/goregular"
++)
++
++// settleDir makes the modification time of dir old enough for its stamp to
++// be kept.
++func settleDir(t *testing.T, dir string) {
++	t.Helper()
++	old := indexSentinel
++	if err := os.Chtimes(dir, old, old); err != nil {
++		t.Fatal(err)
++	}
++}
++
++// settleTree settles dir and the directories below it.
++func settleTree(t *testing.T, dir string) {
++	t.Helper()
++	var dirs []string
++	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
++		if err == nil && d.IsDir() {
++			dirs = append(dirs, path)
++		}
++		return err
++	})
++	if err != nil {
++		t.Fatal(err)
++	}
++	for _, d := range slices.Backward(dirs) {
++		settleDir(t, d)
++	}
++}
++
++func storedDirs(t *testing.T, cache string) dirStamps {
++	t.Helper()
++	_, _, dirs, err := readIndexFile(cache)
++	if err != nil {
++		t.Fatal(err)
++	}
++	return dirs
++}
++
++func TestDirStampsSkipFileChecks(t *testing.T) {
++	useIndexStamp(t, testStamp)
++	dir, cache, refresh := newIndexTest(t)
++	sub := filepath.Join(dir, "sub")
++	if err := os.Mkdir(sub, 0o700); err != nil {
++		t.Fatal(err)
++	}
++	font := filepath.Join(dir, "a.ttf")
++	writeIndexTestFont(t, font, goregular.TTF, indexSentinel)
++	writeIndexTestFont(t, filepath.Join(sub, "b.ttf"), goregular.TTF, indexSentinel)
++	settleDir(t, sub)
++	settleDir(t, dir)
++	validations := countValidations(t)
++
++	index := refresh(t)
++	if len(index) != 2 {
++		t.Fatalf("found %d files, want 2", len(index))
++	}
++	dirs := storedDirs(t, cache)
++	if len(dirs) != 2 || !dirs[0].root || dirs[0].path != dir || dirs[1].root || dirs[1].path != sub {
++		t.Fatalf("stored directories %+v", dirs)
++	}
++	if validations() != 1 {
++		t.Fatal("the first refresh did not validate the index")
++	}
++
++	// Nothing changed: the index is used as it is.
++	setIndexSentinel(t, cache)
++	checkIndexRefresh(t, cache, refresh(t), false)
++	if validations() != 0 {
++		t.Fatal("an unchanged index was validated")
++	}
++
++	// A font rewritten in place does not change its directory: it keeps its
++	// footprint until the directory changes.
++	weight := index[0].footprints[0].Aspect.Weight
++	writeIndexTestFont(t, font, gobold.TTF, indexSentinel.Add(time.Minute))
++	got := refresh(t)
++	if got[0].footprints[0].Aspect.Weight != weight {
++		t.Fatal("a file rewritten in place was rescanned")
++	}
++	checkIndexRefresh(t, cache, got, false)
++}
++
++func TestDirStampsDetectDirectoryChanges(t *testing.T) {
++	for _, c := range []struct {
++		name   string
++		change func(t *testing.T, dir string)
++		files  int // files in the index after the change
++		weight bool
++	}{
++		{"added file", func(t *testing.T, dir string) {
++			writeIndexTestFont(t, filepath.Join(dir, "c.ttf"), gobold.TTF, indexSentinel)
++		}, 3, false},
++		{"removed file", func(t *testing.T, dir string) {
++			if err := os.Remove(filepath.Join(dir, "a.ttf")); err != nil {
++				t.Fatal(err)
++			}
++		}, 1, false},
++		{"renamed file", func(t *testing.T, dir string) {
++			if err := os.Rename(filepath.Join(dir, "a.ttf"), filepath.Join(dir, "c.ttf")); err != nil {
++				t.Fatal(err)
++			}
++		}, 2, false},
++		{"replaced file", func(t *testing.T, dir string) {
++			other := filepath.Join(t.TempDir(), "other.ttf")
++			writeIndexTestFont(t, other, gobold.TTF, indexSentinel.Add(time.Minute))
++			if err := os.Rename(other, filepath.Join(dir, "a.ttf")); err != nil {
++				t.Fatal(err)
++			}
++		}, 2, true},
++		{"new directory", func(t *testing.T, dir string) {
++			if err := os.MkdirAll(filepath.Join(dir, "sub", "new", "deeper"), 0o700); err != nil {
++				t.Fatal(err)
++			}
++			writeIndexTestFont(t, filepath.Join(dir, "sub", "new", "deeper", "c.ttf"), gobold.TTF, indexSentinel)
++		}, 3, false},
++		{"removed directory", func(t *testing.T, dir string) {
++			if err := os.RemoveAll(filepath.Join(dir, "sub")); err != nil {
++				t.Fatal(err)
++			}
++		}, 1, false},
++	} {
++		t.Run(c.name, func(t *testing.T) {
++			useIndexStamp(t, testStamp)
++			dir, cache, refresh := newIndexTest(t)
++			sub := filepath.Join(dir, "sub")
++			if err := os.Mkdir(sub, 0o700); err != nil {
++				t.Fatal(err)
++			}
++			writeIndexTestFont(t, filepath.Join(dir, "a.ttf"), goregular.TTF, indexSentinel)
++			writeIndexTestFont(t, filepath.Join(sub, "b.ttf"), goregular.TTF, indexSentinel)
++			settleTree(t, dir)
++			weight := refresh(t)[0].footprints[0].Aspect.Weight
++			if len(storedDirs(t, cache)) != 2 {
++				t.Fatal("directories not stored")
++			}
++
++			c.change(t, dir)
++			setIndexSentinel(t, cache)
++			index := refresh(t)
++			if len(index) != c.files {
++				t.Fatalf("index has %d files, want %d", len(index), c.files)
++			}
++			if c.weight && index[0].footprints[0].Aspect.Weight == weight {
++				t.Fatal("replaced file kept its footprint")
++			}
++			checkIndexRefresh(t, cache, index, true)
++
++			// The directories changed just now: they are not kept until they
++			// settle.
++			if storedDirs(t, cache) != nil {
++				t.Fatal("recent directories were kept")
++			}
++			settleTree(t, dir)
++			setIndexSentinel(t, cache)
++			refresh(t)
++			if len(storedDirs(t, cache)) == 0 {
++				t.Fatal("settled directories were not stored")
++			}
++		})
++	}
++}
++
++func TestDirStampsIgnoreRecentDirectories(t *testing.T) {
++	useIndexStamp(t, testStamp)
++	dir, cache, refresh := newIndexTest(t)
++	font := filepath.Join(dir, "a.ttf")
++	writeIndexTestFont(t, font, goregular.TTF, indexSentinel)
++	index := refresh(t)
++	if storedDirs(t, cache) != nil {
++		t.Fatal("the directory changed just now and was kept")
++	}
++
++	// Without stored directories, each file is checked.
++	weight := index[0].footprints[0].Aspect.Weight
++	writeIndexTestFont(t, font, gobold.TTF, indexSentinel.Add(time.Minute))
++	if got := refresh(t); got[0].footprints[0].Aspect.Weight == weight {
++		t.Fatal("a rewritten file was not rescanned")
++	}
++}
++
++func TestDirStampsRequireSameDirectories(t *testing.T) {
++	useIndexStamp(t, testStamp)
++	dir, cache, refresh := newIndexTest(t)
++	font := filepath.Join(dir, "a.ttf")
++	writeIndexTestFont(t, font, goregular.TTF, indexSentinel)
++	settleDir(t, dir)
++	index := refresh(t)
++	if len(storedDirs(t, cache)) == 0 {
++		t.Fatal("directories not stored")
++	}
++
++	// Another set of font directories is not covered by the stamps.
++	other := t.TempDir()
++	settleDir(t, other)
++	weight := index[0].footprints[0].Aspect.Weight
++	writeIndexTestFont(t, font, gobold.TTF, indexSentinel.Add(time.Minute))
++	settleDir(t, dir)
++	got, err := refreshFontsIndex(log.New(io.Discard, "", 0), cache, []string{dir, other})
++	if err != nil {
++		t.Fatal(err)
++	}
++	if got[0].footprints[0].Aspect.Weight == weight {
++		t.Fatal("an index of other directories was trusted")
++	}
++}
++
++func TestDirStampsNeedOwnStamp(t *testing.T) {
++	useIndexStamp(t, testStamp)
++	dir, cache, refresh := newIndexTest(t)
++	writeIndexTestFont(t, filepath.Join(dir, "a.ttf"), goregular.TTF, indexSentinel)
++	settleDir(t, dir)
++	index := refresh(t)
++	validations := countValidations(t)
++
++	// The directories are unchanged, but another build wrote the index.
++	writeStampedIndex(t, cache, index, foreignStamp())
++	refresh(t)
++	if validations() != 1 {
++		t.Fatal("an index of another build was trusted")
++	}
++}
++
++func TestDirStampsHeader(t *testing.T) {
++	dirs := dirStamps{
++		{path: "/fonts", modTime: 5, root: true},
++		{path: "/fonts/sub", modTime: -7},
++		{path: "/other", modTime: 1 << 60, root: true},
++	}
++	extra := append([]byte{'X', 'Y', 1, 0, 0}, dirsExtra(dirs, maxExtraSize)...)
++	extra = append(extra, stampExtra(testStamp)...)
++	if got := extraDirs(extra); !got.equal(dirs) {
++		t.Fatalf("round trip: %+v", got)
++	}
++	if got := extraStamp(extra); string(got) != string(testStamp) {
++		t.Fatal("the stamp was lost next to the directories")
++	}
++
++	field := dirsExtra(dirs, maxExtraSize)
++	for n := 4; n < len(field); n++ {
++		if got := extraDirs(field[:n]); got != nil {
++			t.Fatalf("truncated field of %d bytes gave %+v", n, got)
++		}
++	}
++	trailing := append(append([]byte{}, field...), 0)
++	trailing[2]++
++	if extraDirs(trailing) != nil {
++		t.Fatal("a field with trailing data was accepted")
++	}
++	if extraDirs(nil) != nil || extraDirs([]byte{'F', 'D', 0, 0}) != nil {
++		t.Fatal("an empty field holds directories")
++	}
++
++	if dirsExtra(dirs, len(field)-1) != nil {
++		t.Fatal("a field over the limit was written")
++	}
++	long := dirStamps{{path: strings.Repeat("x", 1<<16), root: true}}
++	if dirsExtra(long, 1<<30) != nil {
++		t.Fatal("a path over 64 KiB was written")
++	}
++	many := make(dirStamps, 0, 5000)
++	for range 5000 {
++		many = append(many, dirStamp{path: strings.Repeat("d", 20)})
++	}
++	if dirsExtra(many, maxExtraSize) != nil {
++		t.Fatal("directories over 64 KiB were written")
++	}
++}
++
++func TestDirStampsTooManyAreOmitted(t *testing.T) {
++	useIndexStamp(t, testStamp)
++	dir, cache, refresh := newIndexTest(t)
++	writeIndexTestFont(t, filepath.Join(dir, "a.ttf"), goregular.TTF, indexSentinel)
++	for i := range 3000 {
++		if err := os.Mkdir(filepath.Join(dir, fmt.Sprintf("%s%04d", strings.Repeat("d", 20), i)), 0o700); err != nil {
++			t.Fatal(err)
++		}
++	}
++	settleDir(t, dir)
++	index := refresh(t)
++	if len(index) != 1 {
++		t.Fatalf("found %d files, want 1", len(index))
++	}
++	if stamp := readStamp(t, cache); string(stamp) != string(testStamp) {
++		t.Fatal("the stamp was lost")
++	}
++	if storedDirs(t, cache) != nil {
++		t.Fatal("directories over the limit of the header were stored")
++	}
++}
+diff --git a/fontscan/index_refresh_test.go b/fontscan/index_refresh_test.go
+index 31833ff..1ea5bbd 100644
+--- a/fontscan/index_refresh_test.go
++++ b/fontscan/index_refresh_test.go
+@@ -314,7 +314,7 @@ func TestIndexFailedReplacementCleansTemporaryFile(t *testing.T) {
+ 
+ 	// The destination became a directory after the writer resolved it.
+ 	var index systemFontsIndex
+-	err := index.replaceFile(cache, nil)
++	err := index.replaceFile(cache, nil, nil)
+ 	var renameErr *os.LinkError
+ 	if !errors.As(err, &renameErr) || renameErr.Op != "rename" || renameErr.New != cache {
+ 		t.Fatalf("expected a rename error for %q, got %v", cache, err)
+diff --git a/fontscan/index_stamp_test.go b/fontscan/index_stamp_test.go
+index 56f7377..a5eb40c 100644
+--- a/fontscan/index_stamp_test.go
++++ b/fontscan/index_stamp_test.go
+@@ -260,7 +260,7 @@ func TestIndexStampWriteFailureKeepsValidatedIndex(t *testing.T) {
+ 	writeStampedIndex(t, cache, index, foreignStamp())
+ 
+ 	saved := writeIndex
+-	writeIndex = func(systemFontsIndex, string) error { return os.ErrPermission }
++	writeIndex = func(systemFontsIndex, string, dirStamps) error { return os.ErrPermission }
+ 	t.Cleanup(func() { writeIndex = saved })
+ 	logger := log.New(io.Discard, "", 0)
+ 

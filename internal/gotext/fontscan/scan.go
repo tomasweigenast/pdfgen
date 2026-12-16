@@ -219,6 +219,11 @@ type footprintScanner struct {
 
 	dst systemFontsIndex // accumulated after the first mismatch
 
+	// dirs are the directories walked, in order, as long as the walk saw
+	// all of them; see dirStamps.
+	dirs        dirStamps
+	dirsPartial bool
+
 	// used to reduce allocations
 	scanBuffer
 }
@@ -307,7 +312,16 @@ func (fa *footprintScanner) consume(path string, info os.FileInfo) error {
 // `currentIndex` may be passed to avoid scanning font files that are
 // already present in `currentIndex` and up to date, and directly duplicating
 // the footprint in `currentIndex`
+//
+//lint:ignore U1000 used by the tests
 func scanFontFootprints(logger Logger, currentIndex systemFontsIndex, dirs ...string) (systemFontsIndex, error) {
+	index, _, err := scanFontIndex(logger, currentIndex, dirs...)
+	return index, err
+}
+
+// scanFontIndex is scanFontFootprints, which also returns the stamps of the
+// directories it walked, or nil if it could not read one of them.
+func scanFontIndex(logger Logger, currentIndex systemFontsIndex, dirs ...string) (systemFontsIndex, dirStamps, error) {
 	// visited records file paths already scanned, so overlapping directories
 	// do not add a file twice. The walk does not resolve symlinks.
 	visited := make(map[string]bool)
@@ -316,15 +330,19 @@ func scanFontFootprints(logger Logger, currentIndex systemFontsIndex, dirs ...st
 	for _, dir := range dirs {
 		err := accu.scanDirectory(logger, dir, visited)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
+	}
+	var stamps dirStamps
+	if !accu.dirsPartial {
+		stamps = accu.dirs
 	}
 	if accu.byPath == nil {
 		if accu.matched == len(currentIndex) {
-			return currentIndex, nil
+			return currentIndex, stamps, nil
 		}
 		// Only trailing entries disappeared. Release their footprints.
-		return slices.Clone(currentIndex[:accu.matched]), nil
+		return slices.Clone(currentIndex[:accu.matched]), stamps, nil
 	}
-	return accu.dst, nil
+	return accu.dst, stamps, nil
 }
