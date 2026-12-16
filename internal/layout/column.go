@@ -68,10 +68,10 @@ const maxNestedColumnPasses = 4096
 // singleColumnLayout lays out a multi-column container as the block box it
 // would be without columns.
 func singleColumnLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) BlockResult {
-	return blockBoxLayout(ctx, styledCopy(box, map[props.PropID]props.Value{
-		props.PropColumnWidth: props.Length{Keyword: "auto"},
-		props.PropColumnCount: props.IntOrKeyword{Keyword: "auto"},
-	}), containing, opts)
+	return blockBoxLayout(ctx, styledCopy(box,
+		styleOverride{props.PropColumnWidth, props.Length{Keyword: "auto"}},
+		styleOverride{props.PropColumnCount, props.IntOrKeyword{Keyword: "auto"}},
+	), containing, opts)
 }
 
 // maxLinearBalancingPasses is the number of passes that balancing columns

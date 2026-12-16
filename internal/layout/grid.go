@@ -2381,7 +2381,7 @@ func (g *gridFragment) run() BlockResult {
 			if c.Base().Style.BoxSizing() == "content-box" {
 				size = childContentWidth
 			}
-			c = styledCopy(c, map[props.PropID]props.Value{props.PropWidth: props.Px(size)})
+			c = styledCopy(c, styleOverride{props.PropWidth, props.Px(size)})
 		}
 		alignSelf := c.Base().Style.AlignSelf()
 		if anyKeyword(alignSelf, "auto") {
@@ -2392,7 +2392,7 @@ func (g *gridFragment) run() BlockResult {
 			if c.Base().Style.BoxSizing() == "content-box" {
 				size = childContentHeight
 			}
-			c = styledCopy(c, map[props.PropID]props.Value{props.PropHeight: props.Px(size)})
+			c = styledCopy(c, styleOverride{props.PropHeight, props.Px(size)})
 		}
 
 		parent := gridAnonymousBlock(box, g.containing)
