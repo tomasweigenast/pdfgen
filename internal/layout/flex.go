@@ -328,11 +328,7 @@ func flexLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) Bloc
 		childStyle := cbase.Style
 		if childStyle.MinWidth().IsAuto() {
 			specified := cbase.Width
-			probe := styledCopy(child, map[props.PropID]props.Value{
-				props.PropWidth:    props.LengthKeyword("auto"),
-				props.PropMinWidth: props.Px(0),
-				props.PropMaxWidth: props.Px(math.Inf(1)),
-			})
+			probe := styledCopy(child, styleOverride{props.PropWidth, props.LengthKeyword("auto")}, styleOverride{props.PropMinWidth, props.Px(0)}, styleOverride{props.PropMaxWidth, props.Px(math.Inf(1))})
 			contentSize := minContentWidth(ctx, probe, false)
 			transferred := math.NaN()
 			if replaced, ok := child.(boxes.Replaced); ok {
@@ -353,11 +349,7 @@ func flexLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) Bloc
 		}
 		if childStyle.MinHeight().IsAuto() {
 			specified := cbase.Height
-			probe := styledCopy(child, map[props.PropID]props.Value{
-				props.PropHeight:    props.LengthKeyword("auto"),
-				props.PropMinHeight: props.Px(0),
-				props.PropMaxHeight: props.Px(math.Inf(1)),
-			})
+			probe := styledCopy(child, styleOverride{props.PropHeight, props.LengthKeyword("auto")}, styleOverride{props.PropMinHeight, props.Px(0)}, styleOverride{props.PropMaxHeight, props.Px(math.Inf(1))})
 			if probe.Base().Style.Width().IsAuto() {
 				width := maxContentWidth(ctx, probe, true)
 				probe.Base().Style.Set(props.PropWidth, props.Px(width))
@@ -418,17 +410,11 @@ func flexLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) Bloc
 				item.outerExtra += end.V
 			}
 		} else if row {
-			probe := styledCopy(child, map[props.PropID]props.Value{
-				props.PropMinWidth: props.Px(0),
-				props.PropMaxWidth: props.Px(math.Inf(1)),
-			})
+			probe := styledCopy(child, styleOverride{props.PropMinWidth, props.Px(0)}, styleOverride{props.PropMaxWidth, props.Px(math.Inf(1))})
 			item.baseSize = maxContentWidth(ctx, probe, false)
 			item.outerExtra = maxContentWidth(ctx, child, true) - item.baseSize
 		} else {
-			probe := styledCopy(child, map[props.PropID]props.Value{
-				props.PropMinHeight: props.Px(0),
-				props.PropMaxHeight: props.Px(math.Inf(1)),
-			})
+			probe := styledCopy(child, styleOverride{props.PropMinHeight, props.Px(0)}, styleOverride{props.PropMaxHeight, props.Px(math.Inf(1))})
 			probe.Base().Width = units.F(math.Inf(1))
 			laid := blockLevelLayout(ctx, probe, parentBox, blockOptions{
 				BottomSpace: bottomSpace,
@@ -1316,13 +1302,20 @@ func maxOf(values []float64) float64 {
 	return result
 }
 
+// styleOverride is a computed value that a probe sees in place of the one of
+// the box.
+type styleOverride struct {
+	id    props.PropID
+	value props.Value
+}
+
 // styledCopy returns a copy of box whose style has the given computed values,
 // so that a probe can be measured without changing the box.
-func styledCopy(box boxes.Box, values map[props.PropID]props.Value) boxes.Box {
+func styledCopy(box boxes.Box, overrides ...styleOverride) boxes.Box {
 	probe := box.Copy()
 	style := box.Base().Style.Copy()
-	for id, value := range values {
-		style.Set(id, value)
+	for _, o := range overrides {
+		style.Set(o.id, o.value)
 	}
 	probe.Base().Style = style
 	return probe
