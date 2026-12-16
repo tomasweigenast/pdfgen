@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/tomasweigenast/pdfgen"
@@ -233,10 +234,85 @@ func render(t *testing.T, path, extraCSS string, fontConfig *pdfgen.FontConfigur
 	return out.String()
 }
 
+// stagedDirs are the directories, relative to the repository, the documents
+// of the corpus read from.
+var stagedDirs = []string{
+	"testdata/bench",
+	"testdata/samples",
+	"testdata/text-pipeline",
+	"testdata/perfgolden/docs",
+	"internal/harfbuzz/testdata",
+}
+
+var (
+	stageOnce sync.Once
+	stageRoot string
+	stageErr  error
+)
+
+// staged returns the path of a document of the corpus in a copy of its
+// directories at a fixed place. The URLs of the fonts and images of a
+// document reach the face identifiers and the PDF file, so rendering where
+// the repository is checked out would make the golden files depend on that
+// path.
+func staged(t *testing.T, path string) string {
+	t.Helper()
+	stageOnce.Do(func() {
+		stageRoot = filepath.Join(os.TempDir(), "pdfgen-perfgolden")
+		repo := filepath.Join("..", "..")
+		for _, dir := range stagedDirs {
+			stageErr = filepath.WalkDir(filepath.Join(repo, dir), func(p string, d os.DirEntry, err error) error {
+				if err != nil {
+					return err
+				}
+				rel, err := filepath.Rel(repo, p)
+				if err != nil {
+					return err
+				}
+				dst := filepath.Join(stageRoot, rel)
+				if d.IsDir() {
+					return os.MkdirAll(dst, 0o755)
+				}
+				data, err := os.ReadFile(p)
+				if err != nil {
+					return err
+				}
+				if old, err := os.ReadFile(dst); err == nil && bytes.Equal(old, data) {
+					return nil
+				}
+				tmp, err := os.CreateTemp(filepath.Dir(dst), ".stage-*")
+				if err != nil {
+					return err
+				}
+				_, err = tmp.Write(data)
+				if cerr := tmp.Close(); err == nil {
+					err = cerr
+				}
+				if err != nil {
+					os.Remove(tmp.Name())
+					return err
+				}
+				return os.Rename(tmp.Name(), dst)
+			})
+			if stageErr != nil {
+				return
+			}
+		}
+	})
+	if stageErr != nil {
+		t.Fatal(stageErr)
+	}
+	rel, err := filepath.Rel(filepath.Join("..", ".."), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return filepath.Join(stageRoot, filepath.FromSlash(rel))
+}
+
 // pdfHash renders the document with the public API and hashes the file.
 func pdfHash(t *testing.T, path, extraCSS string, fontConfig *pdfgen.FontConfiguration) string {
 	t.Helper()
-	h, err := pdfgen.HTMLFromFile(path)
+	h, err := pdfgen.HTMLFromFile(staged(t, path))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -277,7 +353,7 @@ var attachmentDates = regexp.MustCompile(`(/Size \d+)/CreationDate \(D:\d{14}Z\)
 // the steps of the public rendering, and returns its page boxes.
 func layoutPages(t *testing.T, path, extraCSS string, fontConfig *fonts.FontConfiguration) []*boxes.PageBox {
 	t.Helper()
-	abs, err := filepath.Abs(path)
+	abs, err := filepath.Abs(staged(t, path))
 	if err != nil {
 		t.Fatal(err)
 	}
