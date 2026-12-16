@@ -1122,15 +1122,12 @@ func resolveTracks(ctx *Context, box boxes.Box, fns []trackSizing, boxSize units
 			for _, index := range indexes {
 				p := *placed.slots[index]
 				width := sumOf(negativeSlice(orthogonal, p.x, p.x+p.width))
-				item := children[index].DeepCopy()
-				item.Base().PositionX, item.Base().PositionY = 0, 0
 				parent := gridAnonymousBlock(box, box)
 				parent.Base().PositionX, parent.Base().PositionY = 0, 0
 				parent.Base().Width = units.F(width)
 				parent.Base().Height = units.F(height)
-				laid := gridItemLayout(ctx, item, parent, blockOptions{BottomSpace: math.Inf(-1)}, false)
-				if laid.Box != nil {
-					height = max(height, laid.Box.Base().MarginHeight())
+				if itemHeight, ok := measureGridItem(ctx, children[index], parent); ok {
+					height = max(height, itemHeight)
 				}
 			}
 			// The rows have no intrinsic contributions yet: the laid out
@@ -1192,11 +1189,8 @@ func resolveTracks(ctx *Context, box boxes.Box, fns []trackSizing, boxSize units
 				// rather than in each of them: a grid nested in a spanning
 				// item would otherwise be laid out five more times at each
 				// level, a cost that grows exponentially with the depth.
-				item := entry.box.DeepCopy()
-				item.Base().PositionX, item.Base().PositionY = 0, 0
-				laid := gridItemLayout(ctx, item, parent, blockOptions{BottomSpace: math.Inf(-1)}, false)
-				if laid.Box != nil {
-					entry.height = laid.Box.Base().MarginHeight()
+				if itemHeight, ok := measureGridItem(ctx, entry.box, parent); ok {
+					entry.height = itemHeight
 				}
 			}
 			entries[t] = append(entries[t], entry)
@@ -2341,7 +2335,7 @@ func (g *gridFragment) run() BlockResult {
 			}
 		}
 
-		c := child.DeepCopy()
+		c := deepCopyMeasured(ctx, child)
 		cb := c.Base()
 		cb.PositionX = wrapValueAt(g.columnsPositions, x)
 		cb.PositionY = wrapValueAt(g.rowsPositions, y) - skipHeight
@@ -2601,6 +2595,25 @@ func minKeyOf[V any](rows map[int]V) int {
 // slicesIndex returns the position of v in values, or -1.
 func slicesIndex(values []int, v int) int {
 	return slices.Index(values, v)
+}
+
+// measureGridItem lays out a copy of a grid item at the top of parent, an
+// area of a row being sized, and returns its margin height, or false when it
+// makes no box.
+func measureGridItem(ctx *Context, item, parent boxes.Box) (float64, bool) {
+	key, cacheable := measureKeyOf(ctx, measureGridRow, item, parent, nil, math.Inf(-1), blockOptions{})
+	// The copy is laid out at the top of the area.
+	key.numbers[keyPositionX], key.numbers[keyPositionY] = 0, 0
+	measured := cachedMeasure(ctx, key, cacheable, func() measureResult {
+		c := deepCopyMeasured(ctx, item)
+		c.Base().PositionX, c.Base().PositionY = 0, 0
+		laid := gridItemLayout(ctx, c, parent, blockOptions{BottomSpace: math.Inf(-1)}, false)
+		if laid.Box == nil {
+			return measureResult{}
+		}
+		return measureResult{laid: true, a: laid.Box.Base().MarginHeight()}
+	})
+	return measured.a, measured.laid
 }
 
 // gridItemLayout lays out a grid item in the formatting context of its grid

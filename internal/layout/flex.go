@@ -145,6 +145,7 @@ func chargeFlexGrid(ctx *Context, box boxes.Box) (mode flexGridMode, done func()
 		return asFlexGrid, func() {
 			ctx.flexGridBaseUsed += max(0, work-share)
 			ctx.flexGridWork = nil
+			ctx.measures.endContainer()
 		}
 	}
 	count := ctx.flexGridWork
@@ -349,20 +350,25 @@ func flexLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) Bloc
 		}
 		if childStyle.MinHeight().IsAuto() {
 			specified := cbase.Height
-			probe := styledCopy(child, styleOverride{props.PropHeight, props.LengthKeyword("auto")}, styleOverride{props.PropMinHeight, props.Px(0)}, styleOverride{props.PropMaxHeight, props.Px(math.Inf(1))})
-			if probe.Base().Style.Width().IsAuto() {
-				width := maxContentWidth(ctx, probe, true)
-				probe.Base().Style.Set(props.PropWidth, props.Px(width))
-			}
-			laid := blockLevelLayout(ctx, probe, parentBox, blockOptions{
-				BottomSpace: bottomSpace,
-				SkipStack:   childSkipStack,
-				PageIsEmpty: opts.PageIsEmpty,
+			key, cacheable := measureKeyOf(ctx, measureFlexMinHeight, child, parentBox, childSkipStack, bottomSpace, blockOptions{PageIsEmpty: opts.PageIsEmpty})
+			measured := cachedMeasure(ctx, key, cacheable, func() measureResult {
+				probe := styledCopy(child, styleOverride{props.PropHeight, props.LengthKeyword("auto")}, styleOverride{props.PropMinHeight, props.Px(0)}, styleOverride{props.PropMaxHeight, props.Px(math.Inf(1))})
+				if probe.Base().Style.Width().IsAuto() {
+					width := maxContentWidth(ctx, probe, true)
+					probe.Base().Style.Set(props.PropWidth, props.Px(width))
+				}
+				laid := blockLevelLayout(ctx, probe, parentBox, blockOptions{
+					BottomSpace: bottomSpace,
+					SkipStack:   childSkipStack,
+					PageIsEmpty: opts.PageIsEmpty,
+				})
+				if laid.Box == nil {
+					return measureResult{}
+				}
+				ctx.removePlaceholders(boxes.ChildrenOf(laid.Box), positioned)
+				return measureResult{laid: true, a: laid.Box.Base().Height.V}
 			})
-			contentSize := 0.0
-			if laid.Box != nil {
-				contentSize = laid.Box.Base().Height.V
-			}
+			contentSize := measured.a
 			transferred := math.NaN()
 			if replaced, ok := child.(boxes.Replaced); ok {
 				width, _, ratio := intrinsicSize(replaced.ReplacedBase())
@@ -380,9 +386,6 @@ func flexLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) Bloc
 				cbase.MinHeight = units.F(firstMin(transferred, contentSize))
 			default:
 				cbase.MinHeight = units.F(contentSize)
-			}
-			if laid.Box != nil {
-				ctx.removePlaceholders(boxes.ChildrenOf(laid.Box), positioned)
 			}
 		}
 
@@ -414,19 +417,26 @@ func flexLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) Bloc
 			item.baseSize = maxContentWidth(ctx, probe, false)
 			item.outerExtra = maxContentWidth(ctx, child, true) - item.baseSize
 		} else {
-			probe := styledCopy(child, styleOverride{props.PropMinHeight, props.Px(0)}, styleOverride{props.PropMaxHeight, props.Px(math.Inf(1))})
-			probe.Base().Width = units.F(math.Inf(1))
-			laid := blockLevelLayout(ctx, probe, parentBox, blockOptions{
-				BottomSpace: bottomSpace,
-				SkipStack:   childSkipStack,
-				PageIsEmpty: opts.PageIsEmpty,
-				Positioned:  positioned,
-			})
-			if laid.Box != nil {
+			key, cacheable := measureKeyOf(ctx, measureFlexBasis, child, parentBox, childSkipStack, bottomSpace, blockOptions{PageIsEmpty: opts.PageIsEmpty})
+			measured := cachedMeasure(ctx, key, cacheable, func() measureResult {
+				probe := styledCopy(child, styleOverride{props.PropMinHeight, props.Px(0)}, styleOverride{props.PropMaxHeight, props.Px(math.Inf(1))})
+				probe.Base().Width = units.F(math.Inf(1))
+				laid := blockLevelLayout(ctx, probe, parentBox, blockOptions{
+					BottomSpace: bottomSpace,
+					SkipStack:   childSkipStack,
+					PageIsEmpty: opts.PageIsEmpty,
+					Positioned:  positioned,
+				})
+				if laid.Box == nil {
+					return measureResult{}
+				}
 				nb := laid.Box.Base()
 				nb.Height = units.F(nb.Height.V + laid.AdjoiningMargins.collapse())
-				item.baseSize = nb.Height.V
-				item.outerExtra = nb.MarginHeight() - nb.Height.V
+				return measureResult{laid: true, a: nb.Height.V, b: nb.MarginHeight() - nb.Height.V}
+			})
+			if measured.laid {
+				item.baseSize = measured.a
+				item.outerExtra = measured.b
 			}
 		}
 
@@ -526,25 +536,33 @@ func flexLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) Bloc
 			if cbase.MarginBottom.Auto {
 				cbase.MarginBottom = units.F(0)
 			}
-			newChild := child.Copy()
-			laid := blockLevelLayoutSwitch(ctx, newChild, parentBox, blockOptions{
-				BottomSpace:      math.Inf(-1),
-				SkipStack:        childSkipStack,
-				PageIsEmpty:      opts.PageIsEmpty,
-				Positioned:       positioned,
-				Discard:          discard,
-				AdjoiningMargins: &marginList{},
-			})
-			if laid.Box != nil {
-				if baseline := findInFlowBaseline(laid.Box, false); baseline != nil {
-					item.baseline = *baseline
+			key, cacheable := measureKeyOf(ctx, measureFlexCross, child, parentBox, childSkipStack, math.Inf(-1), blockOptions{PageIsEmpty: opts.PageIsEmpty, Discard: discard})
+			measured := cachedMeasure(ctx, key, cacheable, func() measureResult {
+				newChild := child.Copy()
+				laid := blockLevelLayoutSwitch(ctx, newChild, parentBox, blockOptions{
+					BottomSpace:      math.Inf(-1),
+					SkipStack:        childSkipStack,
+					PageIsEmpty:      opts.PageIsEmpty,
+					Positioned:       positioned,
+					Discard:          discard,
+					AdjoiningMargins: &marginList{},
+				})
+				result := measureResult{d: laid.AdjoiningMargins.collapse()}
+				if laid.Box != nil {
+					result.laid = true
+					if baseline := findInFlowBaseline(laid.Box, false); baseline != nil {
+						result.hasBase, result.a = true, *baseline
+					}
+					result.b, result.c = laid.Box.Base().Width.V, laid.Box.Base().Height.V
+					ctx.removePlaceholders(boxes.ChildrenOf(laid.Box), positioned)
 				}
+				return result
+			})
+			if measured.hasBase {
+				item.baseline = measured.a
 			}
-			adjoining := laid.AdjoiningMargins.collapse()
-			newWidth, newHeight := 0.0, 0.0
-			if laid.Box != nil {
-				newWidth, newHeight = laid.Box.Base().Width.V, laid.Box.Base().Height.V
-			}
+			adjoining := measured.d
+			newWidth, newHeight := measured.b, measured.c
 			if row {
 				cbase.Height = units.F(newHeight + adjoining)
 			} else if cbase.Width.Auto {
@@ -553,9 +571,6 @@ func flexLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) Bloc
 				cbase.Width = units.F(firstMin(firstMax(minWidth, newWidth), maxWidth))
 			} else {
 				cbase.Width = units.F(newWidth)
-			}
-			if laid.Box != nil {
-				ctx.removePlaceholders(boxes.ChildrenOf(laid.Box), positioned)
 			}
 			kept = append(kept, item)
 			childSkipStack = nil
