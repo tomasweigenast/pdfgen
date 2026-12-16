@@ -34,14 +34,18 @@ func intrinsicContentWidth(ctx *Context, box boxes.Box, outer, minimum bool) flo
 	if !box.Base().IsTableWrapper && box.Kind() != boxes.KindTableCell {
 		switch box := box.(type) {
 		case boxes.FlexContainer:
-			if minimum {
-				return flexMinContentWidth(ctx, box, outer)
-			}
-			return flexMaxContentWidth(ctx, box, outer)
+			return cachedContentWidth(ctx, box, outer, minimum, func() float64 {
+				if minimum {
+					return flexMinContentWidth(ctx, box, outer)
+				}
+				return flexMaxContentWidth(ctx, box, outer)
+			})
 		case boxes.GridContainer:
 			return gridContentWidth(ctx, box, outer, minimum)
 		case boxes.BlockContainer:
-			return blockContentWidth(ctx, box, outer, minimum)
+			return cachedContentWidth(ctx, box, outer, minimum, func() float64 {
+				return blockContentWidth(ctx, box, outer, minimum)
+			})
 		case *boxes.InlineBox, *boxes.LineBox:
 			if minimum {
 				return inlineMinContentWidth(ctx, box, outer, nil, false, true)
@@ -118,6 +122,7 @@ func (ctx *Context) rememberIntrinsicWidth(key intrinsicKey, width float64) {
 // measured.
 func (ctx *Context) forgetIntrinsicWidths() {
 	clear(ctx.intrinsicWidths)
+	ctx.measures.forget()
 }
 
 func blockContentWidth(ctx *Context, box boxes.Parent, outer, minimum bool) float64 {
