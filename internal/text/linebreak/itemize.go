@@ -182,6 +182,9 @@ func (l *Layout) itemize(start, end int) []*item {
 	if start == end {
 		return nil
 	}
+	if l.para != nil && start == 0 {
+		return l.viewItems(end)
+	}
 	para := l.runes[start:end]
 	dir := bidi.LeftToRight
 	if l.Style.rtl() {

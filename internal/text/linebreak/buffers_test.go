@@ -67,7 +67,7 @@ func TestSplitLayoutDropsItsLinesUntilUsed(t *testing.T) {
 	style := testStyle()
 	style.LetterSpacing = 1
 	for _, text := range []string{"short", longParagraph, "tab\tstop and more words"} {
-		kept := splitFirstLine(ctx, text, style, width(200), 0, true, false, nil)
+		kept := splitFirstLine(ctx, text, style, width(200), 0, true, false, nil, view{})
 		r := SplitFirstLine(ctx, text, style, width(200), 0, true, false)
 		if r.Layout.textBuffers != nil || r.Layout.line != nil {
 			t.Errorf("%.10q: the split layout keeps its shaped text", text)

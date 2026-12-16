@@ -78,10 +78,14 @@ func NewContextShaper(fc *fonts.FontConfiguration, s shape.Shaper) *Context {
 	if fc != nil {
 		logger = fc.Logger
 	}
+	raw := shape.GuardWith(s, logger)
+	cached := shape.NewCache(raw)
 	return &Context{
-		Fonts:       fc,
-		Shaper:      shape.NewCache(shape.GuardWith(s, logger)),
-		hyphenators: map[hyphenatorKey]*hyphen.Hyphenator{},
-		charWidths:  map[faceSize]int{},
+		Fonts:        fc,
+		Shaper:       cached,
+		cachedShaper: cached,
+		rawShaper:    raw,
+		hyphenators:  map[hyphenatorKey]*hyphen.Hyphenator{},
+		charWidths:   map[faceSize]int{},
 	}
 }

@@ -184,6 +184,16 @@ type Layout struct {
 	glyphScratch *[]Glyph
 	// features are the font features of the style, computed once.
 	features []fonts.Feature
+	// view offers the paragraph the text of the layout may be a view of.
+	// para is set while it is, and paraStart is the index in the paragraph
+	// of the first character of the view.
+	view      view
+	para      *paragraph
+	paraStart int
+	viewEnd   int // byte offset in the source of the end of the view
+	// suffix is the number of characters of the hyphenation character
+	// that follows the view in the text of the layout.
+	suffix int
 }
 
 // newLayout returns an empty layout. Lines do not wrap until a width is
@@ -312,6 +322,7 @@ func (l *Layout) setText(text string, justify bool) {
 	}
 	l.attrs = l.attrs[:0]
 	l.line, l.built = nil, false
+	l.bind()
 }
 
 // maxSpacing bounds letter-spacing and word-spacing, in px. Glyph
@@ -348,6 +359,7 @@ func (l *Layout) release() {
 	l.textBuffers = nil
 	l.line, l.built = nil, false
 	l.glyphScratch, l.reuse = nil, false
+	l.view, l.para = view{}, nil
 	l.released = true
 }
 
@@ -504,6 +516,10 @@ func (l *Layout) canDeferBreakAttrs(end int) bool {
 }
 
 func (l *Layout) buildAttrs(end, next int) {
+	if l.para != nil {
+		l.copyParagraphAttrs()
+		return
+	}
 	l.attrs = resize(l.attrs, len(l.runes)+1)
 	for start := 0; ; {
 		l.paragraphAttrs(start, next)
@@ -560,6 +576,9 @@ func (l *Layout) runeIndex(offset int) int {
 func (l *Layout) shapeItem(it *item) []Glyph {
 	if l.runes[it.start] == '\t' {
 		return nil
+	}
+	if l.para != nil {
+		return l.positionItemGlyphs(it, l.shapeView(it))
 	}
 	return l.positionItemGlyphs(it, l.ctx.Shaper.Shape(l.itemShapeRun(it)))
 }
