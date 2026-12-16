@@ -21,6 +21,7 @@ typedef struct {
 typedef struct {
   uint32_t id, cluster;
   int32_t x_advance, y_advance, x_offset, y_offset;
+  uint32_t flags;
 } pdf_hb_glyph;
 
 hb_face_t *pdf_hb_face_create(const char *data, uint32_t len, uint32_t index);

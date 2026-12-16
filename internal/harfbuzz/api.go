@@ -56,6 +56,28 @@ const (
 	PreserveDefaultIgnorables
 	RemoveDefaultIgnorables
 	NoDottedCircle
+	// ProduceUnsafeToConcat makes the shaper set GlyphUnsafeToConcat, which
+	// it otherwise leaves out because it costs time. GlyphUnsafeToBreak is
+	// always set.
+	ProduceUnsafeToConcat BufferFlags = 1 << 6
+)
+
+// GlyphFlags are the HarfBuzz glyph flags of a glyph. They describe the
+// cluster the glyph belongs to.
+type GlyphFlags uint32
+
+const (
+	// GlyphUnsafeToBreak is set when the glyph run cannot be split at the
+	// start of the glyph's cluster without changing the shaping: shaping the
+	// two halves of the text separately would not give the glyphs of the
+	// whole. Without it, the split is exact.
+	GlyphUnsafeToBreak GlyphFlags = 1 << iota
+	// GlyphUnsafeToConcat is set when changing the text on one side of the
+	// start of the glyph's cluster might change the shaping of the other.
+	// It implies nothing when absent for one piece of text alone: two pieces
+	// that are both clear of it can be joined. It needs
+	// ProduceUnsafeToConcat, and GlyphUnsafeToBreak implies it.
+	GlyphUnsafeToConcat
 )
 
 // Feature applies an OpenType feature to the half-open range of UTF-8 byte
@@ -92,6 +114,8 @@ type Run struct {
 type Glyph struct {
 	ID, Cluster                          uint32
 	XAdvance, YAdvance, XOffset, YOffset int32
+	// Flags are the glyph flags HarfBuzz reports for the glyph.
+	Flags GlyphFlags
 }
 
 // SubsetFlags configure subsetting. The default removes hinting, compacts

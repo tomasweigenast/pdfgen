@@ -1,7 +1,6 @@
 package shape
 
 import (
-	"slices"
 	"testing"
 
 	"github.com/tomasweigenast/pdfgen/internal/gotext/font"
@@ -55,7 +54,7 @@ func TestGPOSFeatureVariations(t *testing.T) {
 					{Tag: opentype.MustNewTag("opsz"), Value: tc.opsz},
 					{Tag: opentype.MustNewTag("wght"), Value: tc.wght},
 				})
-				if got := shapeText(s, instance, 16, text); !slices.Equal(got, tc.want) {
+				if got := shapeText(s, instance, 16, text); !equalGlyphs(got, tc.want) {
 					t.Errorf("shaping %q\n got %v\nwant %v", text, got, tc.want)
 				}
 			})

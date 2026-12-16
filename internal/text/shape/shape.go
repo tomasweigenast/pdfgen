@@ -30,6 +30,9 @@ type Glyph struct {
 	// on, as opposed to one the face has no glyph for. It sits after ID and
 	// takes 4 bytes of the glyph with its padding.
 	failed bool
+	// flags are the shaper's glyph flags, see [Glyph.UnsafeToBreak]. They
+	// fill the padding after failed.
+	flags glyphFlags
 	// Cluster is the byte offset, in the UTF-8 encoding of the shaped text,
 	// of the first character of the cluster the glyph belongs to. It is 32
 	// bits wide, as HarfBuzz clusters are.
@@ -38,6 +41,35 @@ type Glyph struct {
 	XAdvance, YAdvance int32
 	XOffset, YOffset   int32
 }
+
+// glyphFlags holds the unsafe-to-break and unsafe-to-concat bits of a glyph.
+type glyphFlags uint8
+
+const (
+	flagUnsafeToBreak glyphFlags = 1 << iota
+	flagUnsafeToConcat
+)
+
+// UnsafeToBreak reports whether the shaping of the run cannot be split at
+// the start of the cluster of the glyph. Where it is false, shaping the text
+// before and after the start of the cluster separately gives the glyphs the
+// whole text gives, with the clusters of the second part offset by the
+// length of the first. A glyph that is not the first of its cluster carries
+// the flag of the cluster, so check the glyph at which a cluster begins.
+// It is always set where the text is not shaped by a font: a glyph that
+// stands for a failure, which no split can be trusted on.
+func (g Glyph) UnsafeToBreak() bool { return g.flags&flagUnsafeToBreak != 0 }
+
+// UnsafeToConcat reports whether changing the text on one side of the start
+// of the cluster of the glyph might change the shaping of the other side.
+// Pieces of text that are both clear of it at the joint can be shaped apart
+// and concatenated, which also holds across a split that is UnsafeToBreak
+// where the text next to it changes, as with a hyphen at a line end.
+// UnsafeToBreak implies it. Only the HarfBuzz shaper (cgo) looks for the
+// cases beyond UnsafeToBreak, as it costs time the pure Go shaper does not
+// spend: there, this flag is the same as UnsafeToBreak. Use it only as a hint
+// to make the reshaping cheaper, and rely on UnsafeToBreak for correctness.
+func (g Glyph) UnsafeToConcat() bool { return g.flags&flagUnsafeToConcat != 0 }
 
 // Failed reports whether the glyph is a .notdef that replaces a run the
 // shaper failed on. The failure was already warned of, once for the run.
@@ -173,12 +205,24 @@ func (GoText) Shape(r Run) []Glyph {
 			YAdvance: pos.YAdvance,
 			XOffset:  pos.XOffset,
 			YOffset:  pos.YOffset,
+			flags:    gotextFlags(info.Mask),
 		}
 	}
 	if r.Orientation == Upright {
 		toLineFrame(glyphs, face, units)
 	}
 	return glyphs
+}
+
+func gotextFlags(m harfbuzz.GlyphMask) glyphFlags {
+	var f glyphFlags
+	if m&harfbuzz.GlyphUnsafeToBreak != 0 {
+		f |= flagUnsafeToBreak | flagUnsafeToConcat
+	}
+	if m&harfbuzz.GlyphUnsafeToConcat != 0 {
+		f |= flagUnsafeToConcat
+	}
+	return f
 }
 
 // clusterOffset returns a byte offset as a Glyph.Cluster. Runs are kept

@@ -119,7 +119,7 @@ func TestHarfBuzzMatchesReferenceCorpus(t *testing.T) {
 				}
 			}
 			got := h.Shape(run)
-			if !slices.Equal(got, want) {
+			if !equalGlyphs(got, want) {
 				t.Errorf("glyphs differ\n got %v\nwant %v", got, want)
 			}
 			compared++
@@ -152,7 +152,7 @@ func TestHarfBuzzMatchesGoText(t *testing.T) {
 	h := NewHarfBuzz(HarfBuzzLimits{})
 	for i, r := range cacheRuns(t) {
 		got, want := h.Shape(r), GoText{}.Shape(r)
-		if !slices.Equal(got, want) {
+		if !equalGlyphs(got, want) {
 			t.Errorf("run %d (%q %d:%d rtl=%v hyphen=%v size=%v features=%v): got %v, want %v",
 				i, string(r.Text), r.Start, r.End, r.RTL, r.Hyphen, r.Size, r.Features, got, want)
 		}
@@ -177,7 +177,7 @@ func TestHarfBuzzVariations(t *testing.T) {
 			t.Errorf("wght %v: run variations give %v, the instance %v", weight, withRun, instance)
 		}
 		goText := GoText{}.Shape(Run{Text: runes, End: len(runes), Face: face, Size: 16, Variations: vars})
-		if !slices.Equal(withRun, goText) {
+		if !equalGlyphs(withRun, goText) {
 			t.Errorf("wght %v: HarfBuzz gives %v, go-text %v", weight, withRun, goText)
 		}
 	}
@@ -267,7 +267,7 @@ func TestHarfBuzzUprightMatchesGoText(t *testing.T) {
 			for _, features := range [][]fonts.Feature{nil, rotatedForms} {
 				runes := []rune("あ、。「」ーA B")
 				r := Run{Text: runes, End: len(runes), Face: face, Size: size, Features: features, Orientation: Upright}
-				if got, want := (HarfBuzz{}).Shape(r), (GoText{}).Shape(r); !slices.Equal(got, want) {
+				if got, want := (HarfBuzz{}).Shape(r), (GoText{}).Shape(r); !equalGlyphs(got, want) {
 					t.Errorf("%s at %v %v: got %v, want %v", name, size, features, got, want)
 				}
 			}
@@ -480,7 +480,7 @@ func TestHarfBuzzWithoutCgoShapesWithGoText(t *testing.T) {
 	face := testFace(t)
 	runes := []rune("kk liga")
 	r := Run{Text: runes, End: len(runes), Face: face, Size: 16}
-	if got, want := (HarfBuzz{}).Shape(r), (GoText{}).Shape(r); !slices.Equal(got, want) {
+	if got, want := (HarfBuzz{}).Shape(r), (GoText{}).Shape(r); !equalGlyphs(got, want) {
 		t.Errorf("got %v, want %v", got, want)
 	}
 }

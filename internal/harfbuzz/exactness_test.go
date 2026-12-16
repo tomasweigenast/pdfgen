@@ -64,7 +64,7 @@ func TestShapeExactness(t *testing.T) {
 			}
 			want := make([]Glyph, len(tc.Glyphs))
 			for i, v := range tc.Glyphs {
-				want[i] = Glyph{uint32(v[0]), uint32(v[1]), int32(v[2]), int32(v[3]), int32(v[4]), int32(v[5])}
+				want[i] = Glyph{uint32(v[0]), uint32(v[1]), int32(v[2]), int32(v[3]), int32(v[4]), int32(v[5]), 0}
 			}
 			run := Run{
 				Text: tc.Text, Offset: tc.Offset, Length: tc.Length, Direction: directions[tc.Direction],
@@ -75,6 +75,9 @@ func TestShapeExactness(t *testing.T) {
 			var counts [1]int
 			if n, err := shaper.Shape(font, []Run{run}, dst, counts[:]); err != nil || n != len(want) || counts[0] != n {
 				t.Fatalf("Shape = (%d, %v), count %d, want %d glyphs", n, err, counts[0], len(want))
+			}
+			for i := range dst {
+				dst[i].Flags = 0 // the flags are checked in internal/text/shape
 			}
 			if !slices.Equal(dst, want) {
 				for i := range want {
