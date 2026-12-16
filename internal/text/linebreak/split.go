@@ -78,6 +78,9 @@ func newWrappingLayout(ctx *Context, style *Style, maxWidth *float64, justificat
 // Reactivate lays the text out again for drawing, without width limit and
 // with the justification spacing added to word-spacing.
 func (l *Layout) Reactivate(style *Style) {
+	if l.reactivateKept(style) {
+		return
+	}
 	l.Style = style
 	l.features = nil
 	l.width = -1
@@ -123,6 +126,12 @@ func firstLineMetrics(line *Line, text string, layout *Layout, resumeIndex int, 
 // Unless a line is hyphenated, the trailing spaces of a line are left out
 // of its width when spaces collapse.
 func SplitFirstLine(ctx *Context, text string, style *Style, maxWidth *float64, justificationSpacing float64, isLineStart, minimum bool) SplitResult {
+	return splitFirstLineText(ctx, text, style, maxWidth, justificationSpacing, isLineStart, minimum, false)
+}
+
+// splitFirstLineText is SplitFirstLine. With keep, the layout of the result
+// keeps its line for drawing, see keptLine.
+func splitFirstLineText(ctx *Context, text string, style *Style, maxWidth *float64, justificationSpacing float64, isLineStart, minimum, keep bool) SplitResult {
 	valid := text
 	if !utf8.ValidString(text) {
 		// Lines are laid out on valid text, each invalid byte replaced by
@@ -131,6 +140,9 @@ func SplitFirstLine(ctx *Context, text string, style *Style, maxWidth *float64, 
 		valid = toValidUTF8Bytes(text)
 	}
 	r := splitFirstLine(ctx, valid, style, maxWidth, justificationSpacing, isLineStart, minimum, &ctx.splitScratch, view{})
+	if keep && valid == text {
+		r.Layout.keepLine()
+	}
 	r.Layout.release()
 	ctx.splitScratch.glyphs = ctx.splitScratch.glyphs[:0]
 	// A lone space is laid out with a zero-width space after it, which
@@ -152,6 +164,19 @@ func SplitFirstLine(ctx *Context, text string, style *Style, maxWidth *float64, 
 // and shared by the lines that start in the same part of it, instead of
 // being computed again for each line.
 func SplitLine(ctx *Context, text string, offset int, style *Style, maxWidth *float64, justificationSpacing float64, isLineStart, minimum bool) SplitResult {
+	return splitLine(ctx, text, offset, style, maxWidth, justificationSpacing, isLineStart, minimum, false)
+}
+
+// SplitLineKeeping is SplitLine for a line that is going to be drawn: the
+// layout of the result keeps the line it laid out, which holds the shaped
+// glyphs in compact form, so that drawing the text does not shape it again
+// (see Reactivate). It takes memory until the text is drawn, which pays off
+// when the line is justified, as its spaces are widened without shaping.
+func SplitLineKeeping(ctx *Context, text string, offset int, style *Style, maxWidth *float64, justificationSpacing float64, isLineStart, minimum bool) SplitResult {
+	return splitLine(ctx, text, offset, style, maxWidth, justificationSpacing, isLineStart, minimum, true)
+}
+
+func splitLine(ctx *Context, text string, offset int, style *Style, maxWidth *float64, justificationSpacing float64, isLineStart, minimum, keep bool) SplitResult {
 	var p *paragraph
 	if maxWidth != nil && !fitsOnLine(len(text)-offset, style, *maxWidth) {
 		p = ctx.paragraphFor(text, offset, style)
@@ -165,10 +190,13 @@ func SplitLine(ctx *Context, text string, offset int, style *Style, maxWidth *fl
 		}
 	}
 	if p == nil {
-		return SplitFirstLine(ctx, text[offset:], style, maxWidth, justificationSpacing, isLineStart, minimum)
+		return splitFirstLineText(ctx, text[offset:], style, maxWidth, justificationSpacing, isLineStart, minimum, keep)
 	}
 	rest := text[offset:]
 	r := splitFirstLine(ctx, rest, style, maxWidth, justificationSpacing, isLineStart, minimum, &ctx.splitScratch, view{p, offset})
+	if keep {
+		r.Layout.keepLine()
+	}
 	r.Layout.release()
 	ctx.splitScratch.glyphs = ctx.splitScratch.glyphs[:0]
 	r.Length = min(r.Length, len(rest))

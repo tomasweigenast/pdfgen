@@ -194,6 +194,8 @@ type Layout struct {
 	// suffix is the number of characters of the hyphenation character
 	// that follows the view in the text of the layout.
 	suffix int
+	// kept is the line of the layout when it was split, see keptLine.
+	kept *keptLine
 }
 
 // newLayout returns an empty layout. Lines do not wrap until a width is
@@ -257,7 +259,7 @@ func (l *Layout) setText(text string, justify bool) {
 
 	// A single space cannot get word-spacing, so a zero-width space is
 	// added after it. Letter-spacing only covers the text as given.
-	l.source, l.justify, l.released = text, justify, false
+	l.source, l.justify, l.released, l.kept = text, justify, false, nil
 	letterSpaced := utf8.RuneCountInString(text)
 	n := letterSpaced
 	if text == " " && wordSpacing != 0 {
