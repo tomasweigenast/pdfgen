@@ -80,6 +80,12 @@ type Style struct {
 	custom    map[string]props.Tokens
 	specified map[props.PropID]props.Value
 
+	// shared has a bit for every chunk that another style may hold too, see
+	// Copy; such a chunk is cloned before it is written. customShared and
+	// specifiedShared say the same of the maps.
+	shared                        uint64
+	customShared, specifiedShared bool
+
 	parent, root *Style
 	cascaded     Cascaded
 	pseudoType   string
@@ -119,15 +125,22 @@ func (s *Style) lookup(id props.PropID) (props.Value, bool) {
 	return c.values[id%chunkSize], true
 }
 
-// chunk returns the chunk of a property, allocating it when needed.
+// chunk returns the chunk of a property to write to, allocating it when
+// needed and cloning it when another style shares it.
 func (s *Style) chunk(id props.PropID) *valueChunk {
 	if s.chunks == nil {
 		s.chunks = make([]*valueChunk, numChunks)
 	}
-	c := s.chunks[id/chunkSize]
-	if c == nil {
+	i := id / chunkSize
+	c := s.chunks[i]
+	switch {
+	case c == nil:
 		c = &valueChunk{}
-		s.chunks[id/chunkSize] = c
+		s.chunks[i] = c
+	case s.shared&(1<<i) != 0:
+		c = &valueChunk{computed: c.computed, values: c.values}
+		s.chunks[i] = c
+		s.shared &^= 1 << i
 	}
 	return c
 }
@@ -135,8 +148,34 @@ func (s *Style) chunk(id props.PropID) *valueChunk {
 func (s *Style) setCustom(name string, v props.Tokens) {
 	if s.custom == nil {
 		s.custom = map[string]props.Tokens{}
+	} else if s.customShared {
+		s.custom = maps.Clone(s.custom)
+		s.customShared = false
 	}
 	s.custom[name] = v
+}
+
+// deleteCustom removes a custom property.
+func (s *Style) deleteCustom(name string) {
+	if _, ok := s.custom[name]; !ok {
+		return
+	}
+	if s.customShared {
+		s.custom = maps.Clone(s.custom)
+		s.customShared = false
+	}
+	delete(s.custom, name)
+}
+
+// setSpecified records the specified value of a property.
+func (s *Style) setSpecified(id props.PropID, v props.Value) {
+	if s.specified == nil {
+		s.specified = map[props.PropID]props.Value{}
+	} else if s.specifiedShared {
+		s.specified = maps.Clone(s.specified)
+		s.specifiedShared = false
+	}
+	s.specified[id] = v
 }
 
 // NewStyle returns the style of an element or pseudo-element whose
@@ -197,7 +236,8 @@ func (s *Style) Anonymous() *Style {
 }
 
 // Copy returns a style with the same values and sources. Values that the
-// copy computes later are its own.
+// copy computes later are its own. Chunks and maps are shared with s until
+// either style writes to them, except the chunks being computed.
 func (s *Style) Copy() *Style {
 	c := &Style{
 		kind:       s.kind,
@@ -207,16 +247,29 @@ func (s *Style) Copy() *Style {
 		pseudoType: s.pseudoType,
 		baseURL:    s.baseURL,
 		ctx:        s.ctx,
-		custom:     maps.Clone(s.custom),
-		specified:  maps.Clone(s.specified),
+		custom:     s.custom,
+		specified:  s.specified,
 
 		pageContext: s.pageContext,
+	}
+	if s.custom != nil {
+		s.customShared, c.customShared = true, true
+	}
+	if s.specified != nil {
+		s.specifiedShared, c.specifiedShared = true, true
 	}
 	if s.chunks != nil {
 		c.chunks = make([]*valueChunk, numChunks)
 		for i, chunk := range s.chunks {
-			if chunk != nil {
+			switch {
+			case chunk == nil:
+			case chunk.computing != 0:
+				// Lazy computation writes to the chunk.
 				c.chunks[i] = &valueChunk{computed: chunk.computed, values: chunk.values}
+			default:
+				c.chunks[i] = chunk
+				s.shared |= 1 << i
+				c.shared |= 1 << i
 			}
 		}
 	}
@@ -304,7 +357,7 @@ func (s *Style) store(id props.PropID, v props.Value) {
 
 func (s *Style) unstore(id props.PropID) {
 	if _, ok := s.lookup(id); ok {
-		c := s.chunks[id/chunkSize]
+		c := s.chunk(id)
 		c.values[id%chunkSize] = nil
 		c.computed &^= 1 << (id % chunkSize)
 	}
@@ -466,10 +519,7 @@ func (s *Style) compute(id props.PropID) props.Value {
 		s.unstore(id)
 	case id == props.PropPosition || id == props.PropFloat || id == props.PropDisplay ||
 		id == props.PropOverflowX || id == props.PropOverflowY:
-		if s.specified == nil {
-			s.specified = map[props.PropID]props.Value{}
-		}
-		s.specified[id] = value
+		s.setSpecified(id, value)
 	}
 
 	if id == props.PropWritingMode && parent != nil {
@@ -588,7 +638,7 @@ func (s *Style) Custom(name string) props.Tokens {
 		// breaks dependency cycles.
 		s.setCustom(name, nil)
 		tokens, ok := s.substitute(v.Tokens)
-		delete(s.custom, name)
+		s.deleteCustom(name)
 		if ok && s.ctx != nil {
 			ok = s.ctx.keepVarTokens(deepLen(tokens, maxContextVarTokens+1))
 		}
