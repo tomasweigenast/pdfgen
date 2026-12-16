@@ -9,6 +9,7 @@ import {
   verifyIdentity,
   expectedAssets,
   assetPlan,
+  waitFor,
 } from './release.mjs';
 
 test('strict release SemVer, including numeric prerelease identifiers', () => {
@@ -78,4 +79,22 @@ test('older recovery preserves newer aliases and retries matching aliases safely
     () => aliasAction('0.2.0', current, { version: '0.2.0', digest: 'sha256:other' }),
     /Conflicting/,
   );
+});
+
+test('registry reads are retried until a fresh alias becomes visible', async () => {
+  let calls = 0;
+  const delays = [];
+  const ok = await waitFor(
+    async () => ++calls >= 3,
+    { attempts: 5, delay: 10, sleep: async (ms) => delays.push(ms) },
+  );
+  assert.equal(ok, true);
+  assert.equal(calls, 3);
+  assert.deepEqual(delays, [10, 20]);
+  calls = 0;
+  assert.equal(
+    await waitFor(async () => (calls++, false), { attempts: 3, delay: 1, sleep: async () => {} }),
+    false,
+  );
+  assert.equal(calls, 3);
 });
