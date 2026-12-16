@@ -14,7 +14,7 @@ func splitTextBox(ctx *Context, box *boxes.TextBox, width float64, skip int, lin
 		return textResult{}
 	}
 	text := box.Text[skip:]
-	split := ctx.splitFirstLine(text, box.Style.LineBreakStyle(), width, box.JustificationSpacing, lineStart)
+	split := ctx.splitFirstLine(box.Text, skip, box.Style.LineBreakStyle(), width, box.JustificationSpacing, lineStart)
 	result := textResult{}
 	if split.Length > 0 {
 		fragment := box.CopyWithText(split.Layout.Text)
@@ -51,14 +51,16 @@ type textSplitKey struct {
 	lineStart     bool
 }
 
-// splitFirstLine splits the first line of text at width px, or at no width
-// when width is +Inf. The layout lays the same lines out again: column
-// balancing tries several heights, and floats, footnotes and repeated passes
-// lay a page out again. Each split is made once per layout: the lines are
+// splitFirstLine splits the first line of source[skip:] at width px, or at
+// no width when width is +Inf. The lines of a source share what is computed
+// from it before its lines are known (see linebreak.SplitLine). The layout
+// lays the same lines out again: column balancing tries several heights,
+// and floats, footnotes and repeated passes lay a page out again. Each split is made once per layout: the lines are
 // the same, as the text, its style, the width and the justification are.
 // The split layouts are only read until they are drawn, so the fragments of
 // the same line share theirs.
-func (ctx *Context) splitFirstLine(text string, style *linebreak.Style, width, justification float64, lineStart bool) linebreak.SplitResult {
+func (ctx *Context) splitFirstLine(source string, skip int, style *linebreak.Style, width, justification float64, lineStart bool) linebreak.SplitResult {
+	text := source[skip:]
 	key := textSplitKey{text: text, style: style, width: width, justification: justification, lineStart: lineStart}
 	if split, ok := ctx.textSplits[key]; ok {
 		return split
@@ -67,7 +69,7 @@ func (ctx *Context) splitFirstLine(text string, style *linebreak.Style, width, j
 	if !math.IsInf(width, 1) {
 		maxWidth = new(width)
 	}
-	split := linebreak.SplitFirstLine(ctx.Text, text, style, maxWidth, justification, lineStart, false)
+	split := linebreak.SplitLine(ctx.Text, source, skip, style, maxWidth, justification, lineStart, false)
 	if ctx.splitAgain {
 		return split
 	}

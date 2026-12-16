@@ -26,6 +26,10 @@ type SplitResult struct {
 	Width, Height, Baseline float64
 }
 
+// viewDraftRatio is the ratio of the first draft of a view: views are
+// cheap, and lengthened as needed.
+var viewDraftRatio = 3.0
+
 // maxWrapWidth is the widest width lines wrap at: wider widths do not fit
 // in 32-bit 1/1024 px units and are treated as unconstrained.
 const maxWrapWidth = 1 << 21
@@ -126,7 +130,7 @@ func SplitFirstLine(ctx *Context, text string, style *Style, maxWidth *float64, 
 		// back in the bytes of text.
 		valid = toValidUTF8Bytes(text)
 	}
-	r := splitFirstLine(ctx, valid, style, maxWidth, justificationSpacing, isLineStart, minimum, &ctx.splitScratch)
+	r := splitFirstLine(ctx, valid, style, maxWidth, justificationSpacing, isLineStart, minimum, &ctx.splitScratch, view{})
 	r.Layout.release()
 	ctx.splitScratch.glyphs = ctx.splitScratch.glyphs[:0]
 	// A lone space is laid out with a zero-width space after it, which
@@ -139,6 +143,44 @@ func SplitFirstLine(ctx *Context, text string, style *Style, maxWidth *float64, 
 		}
 	}
 	return r
+}
+
+// SplitLine splits the first line of text[offset:] as SplitFirstLine does,
+// with offsets relative to offset. text is the whole text the lines are
+// broken from, as the text of a box: what is computed from it before its
+// lines are known, as break opportunities and shaped glyphs, is kept in ctx
+// and shared by the lines that start in the same part of it, instead of
+// being computed again for each line.
+func SplitLine(ctx *Context, text string, offset int, style *Style, maxWidth *float64, justificationSpacing float64, isLineStart, minimum bool) SplitResult {
+	var p *paragraph
+	if maxWidth != nil && !fitsOnLine(len(text)-offset, style, *maxWidth) {
+		p = ctx.paragraphFor(text, offset, style)
+	}
+	if p != nil && offset > p.base {
+		// A line starting with spaces inside a paragraph is laid out on
+		// its own: spaces at the start of a text take the face of what
+		// follows them.
+		if r, _ := utf8.DecodeRuneInString(text[offset:]); r == ' ' || considerAsSpace(r) {
+			p = nil
+		}
+	}
+	if p == nil {
+		return SplitFirstLine(ctx, text[offset:], style, maxWidth, justificationSpacing, isLineStart, minimum)
+	}
+	rest := text[offset:]
+	r := splitFirstLine(ctx, rest, style, maxWidth, justificationSpacing, isLineStart, minimum, &ctx.splitScratch, view{p, offset})
+	r.Layout.release()
+	ctx.splitScratch.glyphs = ctx.splitScratch.glyphs[:0]
+	r.Length = min(r.Length, len(rest))
+	return r
+}
+
+// fitsOnLine tells whether a text of n bytes is likely to fit on a line of
+// maxWidth px, as no character of a usual font is twice as wide as tall.
+// Such a text is split once and laid out on its own: analysing it as a
+// paragraph would be done for that one line only.
+func fitsOnLine(n int, style *Style, maxWidth float64) bool {
+	return float64(n)*style.Font.Size*2 <= maxWidth
 }
 
 // toValidUTF8Bytes returns text with each invalid byte replaced by U+FFFD.
@@ -166,12 +208,25 @@ func sourceOffset(text string, offset int) int {
 
 // longerDraft returns the next draft of the first line of text after
 // draft: the whole text when it is at most maxWholeText bytes long,
-// otherwise a draft twice as long.
-func longerDraft(text, draft string) string {
-	if len(text) <= maxWholeText {
+// otherwise a draft twice as long. Drafts of views are always made twice
+// as long: they are cheap, and where their line breaks does not depend on
+// their length.
+func longerDraft(text, draft string, view bool) string {
+	if len(text) <= maxWholeText && !view {
 		return text
 	}
 	return text[:byteOffset(text, 2*utf8.RuneCountInString(draft))]
+}
+
+// keepLineBreak returns draft, lengthened by the line feed of text that
+// follows it when it ends with a carriage return: a view must not take a
+// CR LF pair for a lone CR, as where its line ends would then depend on
+// where the draft ends.
+func keepLineBreak(text, draft string, view bool) string {
+	if view && strings.HasSuffix(draft, "\r") && len(text) > len(draft) && text[len(draft)] == '\n' {
+		return text[:len(draft)+1]
+	}
+	return draft
 }
 
 // splitScratch is lent to transient drafts. A returned layout is released
@@ -189,7 +244,7 @@ func retainDraftBuffer[T any](s []T) []T {
 	return s[:0]
 }
 
-func splitFirstLine(ctx *Context, text string, style *Style, maxWidth *float64, justificationSpacing float64, isLineStart, minimum bool, scratch *splitScratch) SplitResult {
+func splitFirstLine(ctx *Context, text string, style *Style, maxWidth *float64, justificationSpacing float64, isLineStart, minimum bool, scratch *splitScratch, v view) SplitResult {
 	var primary *Layout
 	defer func() {
 		if primary != nil {
@@ -211,6 +266,7 @@ func splitFirstLine(ctx *Context, text string, style *Style, maxWidth *float64, 
 			}
 		}
 		layout.reuse = true
+		layout.view = v
 		layout.SetText(text)
 		return layout
 	}
@@ -227,7 +283,10 @@ func splitFirstLine(ctx *Context, text string, style *Style, maxWidth *float64, 
 	// Step 1: lay out a draft of the first line. Laying out the whole
 	// text is slow, so only a part of it is used when its first line and
 	// a break opportunity on the second line are likely to fit in it.
-	const ratio = 4 // characters are almost always less than 4 times as wide as tall
+	ratio := 4.0 // characters are almost always less than 4 times as wide as tall
+	if v.p != nil {
+		ratio = viewDraftRatio
+	}
 	shortText := text
 	var layout *Layout
 	var line *Line
@@ -255,6 +314,7 @@ func splitFirstLine(ctx *Context, text string, style *Style, maxWidth *float64, 
 		} else {
 			shortText = text[:byteOffset(text, int(*maxWidth/fontSize*ratio))]
 		}
+		shortText = keepLineBreak(text, shortText, v.p != nil)
 		layout = newDraft(shortText, maxWidth)
 		line, resumeIndex = layout.firstLine()
 		for shortText != text {
@@ -271,7 +331,8 @@ func splitFirstLine(ctx *Context, text string, style *Style, maxWidth *float64, 
 				// end to be the break of the whole text.
 				break
 			}
-			shortText = longerDraft(text, shortText)
+			shortText = longerDraft(text, shortText, v.p != nil)
+			shortText = keepLineBreak(text, shortText, v.p != nil)
 			layout.SetText(shortText)
 			line, resumeIndex = layout.firstLine()
 		}
@@ -287,11 +348,21 @@ func splitFirstLine(ctx *Context, text string, style *Style, maxWidth *float64, 
 				text = shortText
 				break
 			}
+			if q := layout.paragraphBreak(utf8.RuneCountInString(firstLineText) + 1); q >= 0 {
+				// The paragraph shows where the break is: the draft is
+				// lengthened up to it, whatever the length of the text.
+				shortText = text[:byteOffset(text, q+1)]
+				shortText = keepLineBreak(text, shortText, v.p != nil)
+				layout.SetText(shortText)
+				line, resumeIndex = layout.firstLine()
+				continue
+			}
 			if len(text) <= maxWholeText {
 				// The whole text is used by the following steps.
 				break
 			}
-			shortText = longerDraft(text, shortText)
+			shortText = longerDraft(text, shortText, v.p != nil)
+			shortText = keepLineBreak(text, shortText, v.p != nil)
 			layout.SetText(shortText)
 			line, resumeIndex = layout.firstLine()
 		}
@@ -366,7 +437,22 @@ func splitFirstLine(ctx *Context, text string, style *Style, maxWidth *float64, 
 	const softHyphen = "\u00ad"
 	hyphenChar := style.HyphenateCharacter
 
-	manual := hyphens != "none" && (strings.Contains(firstLineText, softHyphen) || strings.Contains(secondLineText, softHyphen))
+	// Soft hyphens are looked for in the rest of the text, which drafts
+	// cut at various places. Views look for them in the next word, the
+	// text before the next break opportunity, which does not depend on
+	// the draft: words with soft hyphens are hyphenated at them, and the
+	// others as hyphens asks.
+	hyphenText := secondLineText
+	if v.p != nil {
+		hyphenText = secondLineText[:byteOffset(secondLineText, maxHyphenationScan)]
+		if hyphens != "none" && strings.Contains(hyphenText, softHyphen) {
+			start := utf8.RuneCountInString(text[:len(text)-len(secondLineText)])
+			if q := layout.paragraphBreakWithin(start+1, maxHyphenationScan); q > start {
+				hyphenText = secondLineText[:byteOffset(secondLineText, q-start)]
+			}
+		}
+	}
+	manual := hyphens != "none" && (strings.Contains(firstLineText, softHyphen) || strings.Contains(hyphenText, softHyphen))
 	auto := false
 	nextTextIndex := 0
 	if hyphens == "auto" && lang != "" {
@@ -404,8 +490,9 @@ func splitFirstLine(ctx *Context, text string, style *Style, maxWidth *float64, 
 		if strings.HasSuffix(firstLineText, softHyphen) {
 			// The line was broken at a soft hyphen.
 			firstLineText, secondLineText = "", firstLineText
+			hyphenText = secondLineText
 		}
-		scanned := secondLineText[:byteOffset(secondLineText, maxHyphenationScan)]
+		scanned := hyphenText[:byteOffset(hyphenText, maxHyphenationScan)]
 		attempts = softHyphenAttempts(scanned)
 	case auto:
 		if dict := ctx.hyphenator(lang, limits.Before, limits.After); dict != nil {
@@ -418,9 +505,21 @@ func splitFirstLine(ctx *Context, text string, style *Style, maxWidth *float64, 
 
 	var newFirstLineText, hyphenatedText string
 	if len(attempts) > 0 {
-		for _, part := range attempts {
+		for i, part := range attempts {
 			newFirstLineText = firstLineText + part
 			hyphenatedText = newFirstLineText + hyphenChar
+			if v.p != nil && i < len(attempts)-1 {
+				// An attempt whose text before the hyphen is already wider
+				// than the line, by more than a hyphen and its kerning can
+				// take back, does not fit: its text is measured on the
+				// paragraph instead of being laid out.
+				prefix := newDraft(newFirstLineText, nil)
+				if prefix.para != nil {
+					if w, _ := LineSize(prefix.FirstLine(), style); w-style.Font.Size > available {
+						continue
+					}
+				}
+			}
 			newLayout := newDraft(hyphenatedText, maxWidth)
 			newLine, index := newLayout.firstLine()
 			newWidth, _ := LineSize(newLine, style)

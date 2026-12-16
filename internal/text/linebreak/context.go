@@ -22,6 +22,11 @@ type Context struct {
 	unwrappedBatch *unwrappedBatch
 	breakSegmenter segmenter.Segmenter
 	drawnLines     *drawnLines
+	paragraphs     *paragraphCache
+	// cachedShaper is the cache NewContextShaper puts in Shaper, and
+	// rawShaper the shaper it wraps, which shapes long paragraph items
+	// that would only flush the cache.
+	cachedShaper, rawShaper shape.Shaper
 }
 
 // Keep recently drawn lines available when a caller reuses a layout, as
