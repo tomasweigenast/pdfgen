@@ -61,6 +61,9 @@ if err := doc.WriteFile("hello.pdf", pdfgen.Options{}); err != nil {
 ## Examples
 
 Complete, runnable programs are in [examples/](examples): `go run ./examples/invoice`.
+Sample output: [invoice](examples/invoice/invoice.pdf),
+[PDF/A-3b with attachment](examples/archival/invoice.pdf),
+[merged document](examples/merge/book.pdf).
 
 ### Invoice from a Go template
 
