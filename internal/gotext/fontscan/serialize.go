@@ -188,15 +188,30 @@ func (ff *fileFootprints) deserializeFrom(src []byte) error {
 // Version 9 drops faces whose long metric counts contradict maxp.
 const cacheFormatVersion = 9
 
-// serialize into binary format, compressed with gzip, with this build's
-// stamp in the gzip header (see indexStamp)
+// serializeTo serializes the index into binary format, in a gzip container,
+// with this build's stamp in the gzip header (see indexStamp).
+//
+//lint:ignore U1000 used by the tests
 func (index systemFontsIndex) serializeTo(w io.Writer) error {
-	return index.serializeStampedTo(w, indexStamp())
+	return index.serializeWith(w, indexStamp(), nil)
 }
 
 // serializeStampedTo writes the index with the given stamp, which is
 // either nil or indexStampSize bytes.
+//
+//lint:ignore U1000 used by the tests
 func (index systemFontsIndex) serializeStampedTo(w io.Writer, stamp []byte) error {
+	return index.serializeWith(w, stamp, nil)
+}
+
+// serializeWith writes the index in binary format, in a gzip container, with
+// the given stamp (nil, or indexStampSize bytes) and directory stamps (see
+// dirStamps) in the gzip header.
+//
+// The records are stored, not deflated: the index is read by every process
+// that renders text, and inflating it costs more than reading it. Readers of
+// the format do not care how the container compresses.
+func (index systemFontsIndex) serializeWith(w io.Writer, stamp []byte, dirs dirStamps) error {
 	// version as uint16 + len as uint32 + somewhat the minimum size for a footprint
 	buffer := make([]byte, 6, max(6, 4+len(index)*(aspectSize+1+2)))
 	binary.BigEndian.PutUint16(buffer[:], cacheFormatVersion)
@@ -213,11 +228,19 @@ func (index systemFontsIndex) serializeStampedTo(w io.Writer, stamp []byte) erro
 		size := len(buffer) - n - 4
 		binary.BigEndian.PutUint32(buffer[n:], uint32(size))
 	}
-	wr := gzip.NewWriter(w)
-	if stamp != nil {
-		wr.Header.Extra = stampExtra(stamp)
+	wr, err := gzip.NewWriterLevel(w, gzip.NoCompression)
+	if err != nil {
+		return fmt.Errorf("serializing font footprints: %s", err)
 	}
-	_, err := wr.Write(buffer)
+	var extra []byte
+	if stamp != nil {
+		extra = stampExtra(stamp)
+	}
+	if dirs != nil {
+		extra = append(extra, dirsExtra(dirs, maxExtraSize-len(extra))...)
+	}
+	wr.Header.Extra = extra
+	_, err = wr.Write(buffer)
 	if err != nil {
 		return fmt.Errorf("serializing font footprints: %s", err)
 	}
@@ -228,75 +251,141 @@ func (index systemFontsIndex) serializeStampedTo(w io.Writer, stamp []byte) erro
 	return nil
 }
 
-// parses the format written by `fontIndex.serializeTo`, returning the
-// stamp of the index, or nil when it has none
+// maxIndexSize bounds the memory taken by a decoded index file.
+const maxIndexSize = 1 << 30
+
+// deserializeIndex parses the format written by serializeTo, returning the
+// stamp of the index, or nil when it has none.
+//
+//lint:ignore U1000 used by the tests
 func deserializeIndex(src io.Reader) (systemFontsIndex, []byte, error) {
+	index, stamp, _, err := deserializeIndexWithDirs(src, 0)
+	return index, stamp, err
+}
+
+// deserializeIndexWithDirs parses the format written by serializeWith,
+// returning the stamp of the index, or nil when it has none, and its
+// directory stamps, or nil. sizeHint is the expected size of the records,
+// or zero.
+func deserializeIndexWithDirs(src io.Reader, sizeHint int) (systemFontsIndex, []byte, dirStamps, error) {
 	r, err := gzip.NewReader(src)
 	if err != nil {
-		return nil, nil, fmt.Errorf("invalid compressed index file: %s", err)
+		return nil, nil, nil, fmt.Errorf("invalid compressed index file: %s", err)
 	}
 	defer r.Close()
 
-	var (
-		buf    [6]byte
-		out    systemFontsIndex
-		buffer bytes.Buffer
-	)
+	// The records are read whole: this is a single copy of the data, and a
+	// read to EOF also verifies the gzip checksum.
+	var buffer bytes.Buffer
+	buffer.Grow(max(0, min(sizeHint, maxIndexSize)) + bytes.MinRead)
+	if _, err := io.Copy(&buffer, io.LimitReader(r, maxIndexSize+1)); err != nil {
+		return nil, nil, nil, fmt.Errorf("invalid index: %s", err)
+	}
+	data := buffer.Bytes()
+	if len(data) > maxIndexSize {
+		return nil, nil, nil, errors.New("font index too large")
+	}
 
 	// read the expected length
-	if _, err := io.ReadFull(r, buf[:]); err != nil {
-		return nil, nil, fmt.Errorf("invalid index format: %s", err)
+	if len(data) < 6 {
+		return nil, nil, nil, errors.New("invalid index format: unexpected EOF")
 	}
-	version := binary.BigEndian.Uint16(buf[:])
+	version := binary.BigEndian.Uint16(data)
 	if version != cacheFormatVersion {
-		return nil, nil, fmt.Errorf("different index version format: found %d", version)
+		return nil, nil, nil, fmt.Errorf("different index version format: found %d", version)
 	}
-	L := binary.BigEndian.Uint32(buf[2:])
+	L := binary.BigEndian.Uint32(data[2:])
+	data = data[6:]
+	const minRecord = 4 + 2 + 8 // size, path length, modification time
+	if uint64(L)*minRecord > uint64(len(data)) {
+		return nil, nil, nil, errors.New("invalid index: unexpected EOF")
+	}
+	out := make(systemFontsIndex, 0, L)
 	for i := uint32(0); i < L; i++ {
 		// size of the encoded footprint
-		if _, err := io.ReadFull(r, buf[:4]); err != nil {
-			return nil, nil, fmt.Errorf("invalid index: %s", err)
+		if len(data) < 4 {
+			return nil, nil, nil, errors.New("invalid index: unexpected EOF")
 		}
-		size := binary.BigEndian.Uint32(buf[:4])
-		// buffer the fileFootprints segment
-		buffer.Reset()
-		_, err := io.CopyN(&buffer, r, int64(size))
-		if err != nil {
-			return nil, nil, fmt.Errorf("invalid index: %s", err)
+		size := uint64(binary.BigEndian.Uint32(data))
+		data = data[4:]
+		if size > uint64(len(data)) {
+			return nil, nil, nil, errors.New("invalid index: unexpected EOF")
 		}
 
 		var fp fileFootprints
-		err = fp.deserializeFrom(buffer.Bytes())
+		err = fp.deserializeFrom(data[:size])
 		if err != nil {
-			return nil, nil, fmt.Errorf("invalid index: %s", err)
+			return nil, nil, nil, fmt.Errorf("invalid index: %s", err)
 		}
+		data = data[size:]
 
 		out = append(out, fp)
 	}
-
-	// Reading to EOF verifies the gzip checksum even when the last record
-	// ends before the trailer. Reject extra data without buffering it.
-	if _, err := io.ReadFull(r, buf[:1]); err != io.EOF {
-		if err == nil {
-			return nil, nil, errors.New("unexpected data after font index")
-		}
-		return nil, nil, fmt.Errorf("invalid index trailer: %w", err)
+	if len(data) != 0 {
+		return nil, nil, nil, errors.New("unexpected data after font index")
 	}
 
-	return out, extraStamp(r.Header.Extra), nil
+	return out, extraStamp(r.Header.Extra), extraDirs(r.Header.Extra), nil
 }
 
+// readIndexData reads f whole, in one allocation when its size is known.
+func readIndexData(f *os.File) ([]byte, error) {
+	info, err := f.Stat()
+	if err != nil || info.Size() <= 0 || info.Size() > maxIndexSize {
+		return io.ReadAll(io.LimitReader(f, maxIndexSize))
+	}
+	// One byte more than the size shows whether the file grew.
+	data := make([]byte, info.Size()+1)
+	n, err := io.ReadFull(f, data)
+	if err == io.ErrUnexpectedEOF || err == io.EOF {
+		return data[:n], nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	rest, err := io.ReadAll(io.LimitReader(f, maxIndexSize))
+	return append(data, rest...), err
+}
+
+// deserializeIndexFile reads the index at cachePath, with its stamp.
+//
+//lint:ignore U1000 used by the tests
 func deserializeIndexFile(cachePath string) (systemFontsIndex, []byte, error) {
+	index, stamp, _, err := readIndexFile(cachePath)
+	return index, stamp, err
+}
+
+// readIndexFile reads the index at cachePath, with its stamp and directory
+// stamps.
+func readIndexFile(cachePath string) (systemFontsIndex, []byte, dirStamps, error) {
 	f, err := openIndexFile(cachePath)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	defer f.Close()
 
-	return deserializeIndex(f)
+	data, err := readIndexData(f)
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("reading index file: %s", err)
+	}
+
+	// The size of the records is in the last four bytes of the gzip stream.
+	hint := 0
+	if len(data) >= 4 {
+		hint = int(binary.LittleEndian.Uint32(data[len(data)-4:]))
+	}
+	return deserializeIndexWithDirs(bytes.NewReader(data), hint)
 }
 
+// serializeToFile writes the index to cachePath.
+//
+//lint:ignore U1000 used by the tests
 func (index systemFontsIndex) serializeToFile(cachePath string) error {
+	return index.writeFile(cachePath, nil)
+}
+
+// writeFile writes the index and its directory stamps to cachePath.
+func (index systemFontsIndex) writeFile(cachePath string, dirs dirStamps) error {
 	dir := filepath.Dir(cachePath)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("unable to create system font cache dir %q: %w", dir, err)
@@ -305,10 +394,10 @@ func (index systemFontsIndex) serializeToFile(cachePath string) error {
 	if err != nil {
 		return err
 	}
-	return index.replaceFile(cachePath, info)
+	return index.replaceFile(cachePath, info, dirs)
 }
 
-func (index systemFontsIndex) replaceFile(cachePath string, info os.FileInfo) error {
+func (index systemFontsIndex) replaceFile(cachePath string, info os.FileInfo, dirs dirStamps) error {
 	mode := os.FileMode(0o666) // match os.Create, including the caller's umask
 	if info != nil {
 		mode = 0o600 // apply the existing permissions before publication
@@ -320,7 +409,7 @@ func (index systemFontsIndex) replaceFile(cachePath string, info os.FileInfo) er
 	}
 	defer os.Remove(tempPath)
 
-	writeErr := index.serializeTo(f)
+	writeErr := index.serializeWith(f, indexStamp(), dirs)
 	if writeErr == nil && info != nil {
 		writeErr = f.Chmod(info.Mode().Perm())
 	}

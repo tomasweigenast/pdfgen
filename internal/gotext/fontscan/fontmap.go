@@ -8,6 +8,7 @@ import (
 	"log"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"github.com/tomasweigenast/pdfgen/internal/gotext/font"
 	ot "github.com/tomasweigenast/pdfgen/internal/gotext/font/opentype"
@@ -229,34 +230,46 @@ func refreshSystemFontsIndex(logger Logger, cachePath string) (systemFontsIndex,
 }
 
 func refreshFontsIndex(logger Logger, cachePath string, fontDirectories []string) (systemFontsIndex, error) {
-	currentIndex, stamp, readErr := deserializeIndexFile(cachePath)
+	start := time.Now()
+	currentIndex, stamp, storedDirs, readErr := readIndexFile(cachePath)
 	if readErr != nil && !errors.Is(readErr, fs.ErrNotExist) {
 		// The cache file is missing on first run. Any other error means the
 		// cache is corrupt, and the scan starts from scratch.
 		logger.Printf("ignoring invalid font index cache %q: %v", cachePath, readErr)
 	}
 
-	updatedIndex, err := scanFontFootprints(logger, currentIndex, fontDirectories...)
+	// An index written by this build, for these font directories, is the
+	// one that this build validated, and it lists the files that the file
+	// system had while the directories did not change: see indexStamp and
+	// dirStamps. Looking at each file is not needed.
+	own := indexStamp()
+	stamped := readErr == nil && own != nil && bytes.Equal(stamp, own)
+	if stamped && storedDirs.unchanged(fontDirectories) {
+		return currentIndex, nil
+	}
+
+	updatedIndex, dirs, err := scanFontIndex(logger, currentIndex, fontDirectories...)
 	if err != nil {
 		return nil, fmt.Errorf("scanning system fonts: %s", err)
 	}
+	dirs = dirs.settled(start)
 
 	// The scan reuses footprints by path and modification time. With the
 	// same ordered files and this build's stamp, the index on disk is the
 	// one this build wrote and validated: see indexStamp.
-	own := indexStamp()
 	sameFiles := readErr == nil && updatedIndex.sameFiles(currentIndex)
-	stamped := own != nil && bytes.Equal(stamp, own)
-	if sameFiles && stamped {
+	if sameFiles && stamped && dirs.equal(storedDirs) {
 		return updatedIndex, nil
 	}
 
-	// since ResolveFace must always return a valid face, we make sure
-	// at least one font exists and is valid.
-	// Otherwise, the font map is useless; this is an extreme case anyway.
-	err = validateIndex(updatedIndex)
-	if err != nil {
-		return nil, fmt.Errorf("loading system fonts: %s", err)
+	if !(sameFiles && stamped) {
+		// since ResolveFace must always return a valid face, we make sure
+		// at least one font exists and is valid.
+		// Otherwise, the font map is useless; this is an extreme case anyway.
+		err = validateIndex(updatedIndex)
+		if err != nil {
+			return nil, fmt.Errorf("loading system fonts: %s", err)
+		}
 	}
 
 	// A build that cannot stamp leaves an up-to-date index as it is.
@@ -264,10 +277,10 @@ func refreshFontsIndex(logger Logger, cachePath string, fontDirectories []string
 		return updatedIndex, nil
 	}
 
-	if err := writeIndex(updatedIndex, cachePath); err != nil {
+	if err := writeIndex(updatedIndex, cachePath, dirs); err != nil {
 		if sameFiles {
-			// Only the stamp is missing: the index on disk is current and
-			// has just been validated.
+			// Only the stamp or the directories are out of date: the index
+			// on disk is current and has been validated.
 			logger.Printf("unable to stamp font index cache %q: %v", cachePath, err)
 			return updatedIndex, nil
 		}
@@ -281,7 +294,7 @@ func refreshFontsIndex(logger Logger, cachePath string, fontDirectories []string
 // validations and to make writes fail.
 var (
 	validateIndex = systemFontsIndex.assertValid
-	writeIndex    = systemFontsIndex.serializeToFile
+	writeIndex    = systemFontsIndex.writeFile
 )
 
 // [AddFont] loads the faces contained in [fontFile] and add them to
