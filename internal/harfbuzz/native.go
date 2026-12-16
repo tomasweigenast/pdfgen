@@ -447,7 +447,7 @@ func (f *Font) AddVerticalOrigins(glyphs []Glyph) error {
 
 func validRun(run *Run) bool {
 	const flags = BeginningOfText | EndOfText | PreserveDefaultIgnorables |
-		RemoveDefaultIgnorables | NoDottedCircle
+		RemoveDefaultIgnorables | NoDottedCircle | ProduceUnsafeToConcat
 	const ignorableFlags = PreserveDefaultIgnorables | RemoveDefaultIgnorables
 	if run.Offset < 0 || run.Offset > len(run.Text) || run.Length < 0 ||
 		run.Length > len(run.Text)-run.Offset || run.Direction < LTR || run.Direction > BTT ||

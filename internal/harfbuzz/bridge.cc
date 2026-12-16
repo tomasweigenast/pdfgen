@@ -111,7 +111,8 @@ pdf_hb_shape(hb_font_t *const *fonts, hb_buffer_t *buffer,
       for (unsigned int g = 0; g < count; ++g)
         dst[total + g] = {info[g].codepoint, info[g].cluster,
                          pos[g].x_advance, pos[g].y_advance,
-                         pos[g].x_offset, pos[g].y_offset};
+                         pos[g].x_offset, pos[g].y_offset,
+                         hb_glyph_info_get_glyph_flags(&info[g])};
       if (run.v_origins)
         pdf_hb_add_v_origins(font, dst + total, count);
     }

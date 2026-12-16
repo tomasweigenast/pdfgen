@@ -188,11 +188,11 @@ func notdefGlyphs(r Run) []Glyph {
 	var last int32
 	for _, c := range r.Text[r.Start:r.End] {
 		last = clusterOffset(offset)
-		glyphs = append(glyphs, Glyph{Cluster: last, XAdvance: advance, failed: true})
+		glyphs = append(glyphs, Glyph{Cluster: last, XAdvance: advance, failed: true, flags: flagUnsafeToBreak | flagUnsafeToConcat})
 		offset += utf8.RuneLen(c)
 	}
 	if r.Hyphen {
-		glyphs = append(glyphs, Glyph{Cluster: last, XAdvance: advance, failed: true})
+		glyphs = append(glyphs, Glyph{Cluster: last, XAdvance: advance, failed: true, flags: flagUnsafeToBreak | flagUnsafeToConcat})
 	}
 	return glyphs
 }

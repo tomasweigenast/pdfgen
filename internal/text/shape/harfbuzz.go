@@ -270,7 +270,7 @@ func (c *hbCache) shape(ctx *hbContext, runs []Run, out [][]Glyph, report func(R
 			Script:       uint32(r.Script),
 			Language:     hbLanguage(string(r.Lang)),
 			Features:     ctx.features[m.features:m.featuresEnd:m.featuresEnd],
-			Flags:        harfbuzz.BeginningOfText | harfbuzz.EndOfText,
+			Flags:        harfbuzz.BeginningOfText | harfbuzz.EndOfText | harfbuzz.ProduceUnsafeToConcat,
 			ClusterLevel: harfbuzz.MonotoneCharacters,
 			// Shaping from top to bottom subtracts the vertical origins,
 			// which the frame of the line keeps.
@@ -352,7 +352,7 @@ func (c *hbCache) shape(ctx *hbContext, runs []Run, out [][]Glyph, report func(R
 			} else {
 				cluster = max(cluster-m.start, 0)
 			}
-			out := Glyph{ID: g.ID, Cluster: clusterOffset(cluster)}
+			out := Glyph{ID: g.ID, Cluster: clusterOffset(cluster), flags: cgoFlags(g.Flags)}
 			switch {
 			case m.zero:
 			case m.upright:
@@ -378,6 +378,18 @@ func (c *hbCache) shape(ctx *hbContext, runs []Run, out [][]Glyph, report func(R
 			out[i] = fallbackShape(runs[i], err, report)
 		}
 	}
+}
+
+// cgoFlags converts the glyph flags of the HarfBuzz bridge.
+func cgoFlags(m harfbuzz.GlyphFlags) glyphFlags {
+	var f glyphFlags
+	if m&harfbuzz.GlyphUnsafeToBreak != 0 {
+		f |= flagUnsafeToBreak | flagUnsafeToConcat
+	}
+	if m&harfbuzz.GlyphUnsafeToConcat != 0 {
+		f |= flagUnsafeToConcat
+	}
+	return f
 }
 
 // goTextFallback serializes the runs shaped by GoText in place of HarfBuzz:
