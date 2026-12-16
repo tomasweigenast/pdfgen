@@ -167,7 +167,7 @@ func TestXMPMetadataIsReadWithoutVariant(t *testing.T) {
 		t.Fatal(err)
 	}
 	doc := docRender(t, fakeHTML(t, "abc"), pdfgen.Options{})
-	doc.Metadata.XMPMetadata = [][]byte{[]byte("<x:inline/>")}
+	doc.Metadata.XMPFragments = [][]byte{[]byte("<x:inline/>")}
 	var out bytes.Buffer
 	if err := doc.WritePDF(&out, pdfgen.Options{UncompressedPDF: true, XMPMetadata: []string{path}}); err != nil {
 		t.Fatal(err)

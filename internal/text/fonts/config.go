@@ -80,13 +80,15 @@ type FontConfiguration struct {
 	fontMap    *fontscan.FontMap
 	footprints []fontscan.Footprint
 
-	faces     map[string][]*registered
-	rules     map[[16]byte]bool
+	faces map[string][]*registered
+	rules map[[16]byte]bool
+	// ledger counts the @font-face fonts of the current rendering.
+	ledger    *ledger
 	systemSet map[fontscan.Location]*Face
 	instances map[string]*Face
 	// resolved keeps the faces that resolve found, by description and
 	// language and then by character.
-	resolved map[resolveKey]map[rune]*Face
+	resolved map[resolveKey]*resolvedFaces
 	// files pins one file revision per installed font path for all faces
 	// and document snapshots, even when Trim evicts a parsed face.
 	files map[string]fontData
@@ -117,9 +119,10 @@ func NewFontConfiguration(opts ...Option) *FontConfiguration {
 	fc := &FontConfiguration{
 		faces:     map[string][]*registered{},
 		rules:     map[[16]byte]bool{},
+		ledger:    &ledger{sources: map[sourceKey]*loadedSource{}},
 		systemSet: map[fontscan.Location]*Face{},
 		instances: map[string]*Face{},
-		resolved:  map[resolveKey]map[rune]*Face{},
+		resolved:  map[resolveKey]*resolvedFaces{},
 		files:     map[string]fontData{},
 		fallbacks: map[fallbackKey][]int{},
 		generics:  map[string]string{},
@@ -168,9 +171,10 @@ func (fc *FontConfiguration) Snapshot() *FontConfiguration {
 		parent:    root,
 		faces:     make(map[string][]*registered, len(fc.faces)),
 		rules:     maps.Clone(fc.rules),
+		ledger:    root.ledger,
 		systemSet: fc.systemSet,
 		instances: fc.instances,
-		resolved:  map[resolveKey]map[rune]*Face{},
+		resolved:  map[resolveKey]*resolvedFaces{},
 		files:     fc.files,
 		fallbacks: fc.fallbacks,
 		generics:  fc.generics,
@@ -302,30 +306,35 @@ func (fc *FontConfiguration) logger() *slog.Logger {
 // in order and the first one that loads is used. It returns an error wrapping
 // ErrFontFaceUnavailable when none does.
 func (fc *FontConfiguration) AddFontFace(rule FontFaceRule, fetch Fetcher) error {
+	return fc.AddFontFaceWith(rule, fetch, nil)
+}
+
+// AddFontFaceWith works like AddFontFace. fetcherID is the identity of the
+// fetcher behind fetch (see urls.CacheIdentity): the rules of a rendering
+// whose sources are the same URL loaded by the same fetcher, or the same
+// installed font, share the data, loaded and decompressed once. A nil
+// fetcherID shares nothing loaded through fetch.
+func (fc *FontConfiguration) AddFontFaceWith(rule FontFaceRule, fetch Fetcher, fetcherID any) error {
 	digest := md5.Sum(fmt.Appendf(nil, "%+v", rule))
 	if fc.rules[digest] {
 		return nil
+	}
+	l := fc.ledger
+	if l.rules >= maxDocumentFontRules {
+		fc.overBudget(fmt.Sprintf("more than %d @font-face rules", maxDocumentFontRules))
+		return fmt.Errorf("%w: %q: %w", ErrFontFaceUnavailable, rule.Family, errFontBudget)
 	}
 	for _, src := range rule.Src {
 		if src.Value == "" {
 			continue
 		}
-		data, err := fc.load(src, fetch)
-		if err != nil {
-			logging.Or(fc.logger()).Debug("Failed to load font", "source", src.Value, "error", err)
+		loaded := fc.source(src, fetch, fetcherID)
+		if loaded.err != nil {
+			logging.Or(fc.logger()).Debug("Failed to load font", "source", src.Value, "error", loaded.err)
 			continue
 		}
-		face, err := NewFace(data, 0)
-		if err == nil {
-			// Composite glyphs that use themselves or expand without
-			// bound cannot be subset, and viewers given the whole font
-			// follow them without end: such a font is not used.
-			err = checkComposites(face.loader)
-		}
-		if err != nil {
-			logging.Or(fc.logger()).Debug("Failed to load font", "source", src.Value, "error", err)
-			continue
-		}
+		face := loaded.ruleFace()
+		l.rules++
 		// Each rule embeds its own font, named after its family, even when
 		// several rules share a file.
 		face.ID += "#" + hex.EncodeToString(digest[:6])
@@ -450,12 +459,44 @@ type resolveKey struct {
 	style, stretch, lang string
 }
 
+// resolvedFaces keeps the faces found for the characters of one description
+// and language. The characters below lowRunes, the common ones, are kept in
+// an array, as a map lookup per character is costly while itemizing.
+type resolvedFaces struct {
+	low   [lowRunes]*Face
+	known [lowRunes]bool
+	other map[rune]*Face
+	n     int
+}
+
+const lowRunes = 256
+
+func (f *resolvedFaces) get(r rune) (*Face, bool) {
+	if uint32(r) < lowRunes {
+		return f.low[r], f.known[r]
+	}
+	face, ok := f.other[r]
+	return face, ok
+}
+
+func (f *resolvedFaces) put(r rune, face *Face) {
+	f.n++
+	if uint32(r) < lowRunes {
+		f.low[r], f.known[r] = face, true
+		return
+	}
+	if f.other == nil {
+		f.other = map[rune]*Face{}
+	}
+	f.other[r] = face
+}
+
 // Resolver looks up faces for one description and language.
 type Resolver struct {
 	config      *FontConfiguration
 	description Description
 	lang        string
-	faces       map[rune]*Face
+	faces       *resolvedFaces
 }
 
 // Resolver returns a cached lookup with the same results as Query. Create
@@ -467,7 +508,7 @@ func (fc *FontConfiguration) Resolver(d Description, lang string) Resolver {
 	}
 	faces := fc.resolved[key]
 	if faces == nil {
-		faces = map[rune]*Face{}
+		faces = &resolvedFaces{}
 		fc.resolved[key] = faces
 	}
 	return Resolver{config: fc, description: d, lang: lang, faces: faces}
@@ -475,10 +516,10 @@ func (fc *FontConfiguration) Resolver(d Description, lang string) Resolver {
 
 // Face returns the face for r, with the description's variations applied.
 func (res Resolver) Face(r rune) *Face {
-	base, ok := res.faces[r]
+	base, ok := res.faces.get(r)
 	if !ok {
 		base = res.config.resolve(res.description, res.lang, r)
-		res.faces[r] = base
+		res.faces.put(r, base)
 	}
 	if base == nil {
 		return nil
@@ -495,8 +536,14 @@ func (fc *FontConfiguration) instance(base *Face, d Description) *Face {
 	if inst, ok := fc.instances[key]; ok {
 		return inst
 	}
+	// Each instance is embedded on its own: a rendering makes a bounded
+	// number of them.
+	if inst := fc.closestInstance(base, key, vars); inst != nil {
+		return inst
+	}
 	inst := base.Instance(vars)
 	fc.instances[key] = inst
+	fc.madeInstance(base, inst)
 	return inst
 }
 

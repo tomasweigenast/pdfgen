@@ -55,6 +55,14 @@ jobs:
         run: go install honnef.co/go/tools/cmd/staticcheck@2026.2.2
       - run: echo "$RUNNER_TEMP/tools" >> "$GITHUB_PATH"
       - run: staticcheck ./...
+      # Known vulnerabilities in the standard library and the dependencies
+      # that the code reaches. github.com/tdewolff/font has no advisory
+      # channel: review its updates by hand.
+      - name: Install govulncheck
+        env:
+          GOBIN: ${{ runner.temp }}/tools
+        run: go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+      - run: govulncheck ./...
 
   build:
     # Release PRs only touch version metadata; "CI result" still reports.
@@ -82,13 +90,15 @@ jobs:
       matrix:
         # Ghostscript 10.06 (ubuntu-26.04) samples images unevenly on pixel
         # boundaries, which breaks pixel tests; 24.04 ships a correct version.
-        # The first three legs build HarfBuzz with cgo; the last two cover the
-        # pure-Go build and the go-text shaper on a cgo build.
+        # Test both the HarfBuzz cgo build and the pure-Go build on each OS.
+        # Linux also tests the go-text shaper with cgo enabled.
         include:
           - {name: ubuntu-24.04, os: ubuntu-24.04, cgo: '1', shaper: ''}
           - {name: macos-latest, os: macos-latest, cgo: '1', shaper: ''}
           - {name: windows-latest, os: windows-latest, cgo: '1', shaper: ''}
           - {name: ubuntu-24.04 without cgo, os: ubuntu-24.04, cgo: '0', shaper: ''}
+          - {name: macos-latest without cgo, os: macos-latest, cgo: '0', shaper: ''}
+          - {name: windows-latest without cgo, os: windows-latest, cgo: '0', shaper: ''}
           - {name: ubuntu-24.04 gotext shaper, os: ubuntu-24.04, cgo: '1', shaper: gotext}
     runs-on: ${{ matrix.os }}
     env:
@@ -212,13 +222,17 @@ jobs:
       - run: go test ./...
         if: runner.os == 'Windows'
 
-  # The race detector needs cgo and is only exercised on Linux; the
-  # Linux/macOS/Windows matrix above runs the regular tests.
+  # The race detector needs cgo and runs on Linux only; the
+  # Linux/macOS/Windows matrix above runs the regular tests. This job is
+  # required by "CI result".
   race:
     # Release PRs only touch version metadata; "CI result" still reports.
     if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'release-please--')) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # The whole suite under the detector takes about 11 minutes on an 8-core
+    # arm64 workstation (internal/layout alone about 96 s at a ~2 GB RSS
+    # peak); the 4-core runner and a cold build cache take a few times that.
+    timeout-minutes: 45
     permissions:
       contents: read
     steps:
@@ -542,10 +556,8 @@ jobs:
   result:
     name: CI result
     if: always()
-    # race is not required yet: internal/layout needs more memory under -race
-    # than a first run has shown to fit. Add it once it has passed in CI.
     # The go-text jobs only run when the copy changes and on the weekly run.
-    needs: [lint, build, test, govulncheck, verapdf, packaging, container, gotext-changes, gotext-suite]
+    needs: [lint, build, test, race, govulncheck, verapdf, packaging, container, gotext-changes, gotext-suite]
     runs-on: ubuntu-latest
     steps:
       - name: Require all checks

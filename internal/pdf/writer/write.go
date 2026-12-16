@@ -3,6 +3,7 @@ package writer
 import (
 	"bufio"
 	"bytes"
+	"compress/zlib"
 	"crypto/md5"
 	"encoding/hex"
 	"fmt"
@@ -27,6 +28,10 @@ type WriteOptions struct {
 	// object stream and replaces the cross-reference table with a
 	// cross-reference stream.
 	Compress bool
+	// CompressionLevel is the zlib level of the compressed streams, from 1
+	// (fastest, largest output) to 9 (slowest, smallest). Zero means 9. The
+	// same level always gives the same bytes.
+	CompressionLevel int
 }
 
 const defaultVersion = "1.7"
@@ -41,6 +46,12 @@ func (p *PDF) Write(w io.Writer, o WriteOptions) error {
 	if !validVersion(o.Version) {
 		return fmt.Errorf("writer: invalid PDF version %q", o.Version)
 	}
+	if o.CompressionLevel < 0 || o.CompressionLevel > zlib.BestCompression {
+		return fmt.Errorf("writer: invalid compression level %d: want 0 to 9", o.CompressionLevel)
+	}
+	if o.CompressionLevel == 0 {
+		o.CompressionLevel = DefaultCompressionLevel
+	}
 	objs := append([]Object(nil), p.objects...)
 	for i, obj := range objs[1:] {
 		if obj == nil {
@@ -54,8 +65,12 @@ func (p *PDF) Write(w io.Writer, o WriteOptions) error {
 	}
 
 	e := &encoder{w: bufio.NewWriter(w), opts: o, objs: objs, info: info}
+	packed := o.Version >= "1.5" && o.Compress
+	if packed {
+		e.packObjects()
+	}
 	e.compressStreams()
-	if o.Version >= "1.5" && o.Compress {
+	if packed {
 		e.writeCompressed()
 	} else {
 		e.writeClassic()
@@ -90,6 +105,17 @@ type encoder struct {
 	// compressed holds the serialization of the streams to compress, by
 	// object number.
 	compressed [][]byte
+
+	// The following are set when the objects are packed into an object
+	// stream. plain holds the serialization of the objects that go into it,
+	// by object number, packed their numbers, and index the table at the
+	// start of the stream. objStm is the object stream and objStmData its
+	// serialization when it was compressed with the streams.
+	plain      [][]byte
+	packed     []int
+	index      []byte
+	objStm     *Stream
+	objStmData []byte
 }
 
 func (e *encoder) write(b []byte) {
@@ -129,14 +155,57 @@ func (e *encoder) data(num int) []byte {
 		e.compressed[num] = nil
 		return data
 	}
+	return e.serialize(num)
+}
+
+// serialize returns the serialization of object num, streams compressed at
+// the level of the options.
+func (e *encoder) serialize(num int) []byte {
+	if s, ok := e.objs[num].(*Stream); ok {
+		return s.encode(nil, e.opts.Compress, e.opts.CompressionLevel)
+	}
 	return e.objs[num].appendTo(nil, e.opts.Compress)
 }
 
-// compressStreams serializes the streams to compress in parallel, as the
-// compression takes most of the time of writing. They are then written in
-// order, so the file does not depend on the number of threads. A few
-// goroutines get most of the gain; each one more keeps a compressor of
-// about a megabyte.
+// packObjects serializes the objects that are not streams and builds the
+// object stream that holds them, to be compressed along with the other
+// streams.
+func (e *encoder) packObjects() {
+	n := len(e.objs)
+	e.plain = make([][]byte, n)
+	for num := 1; num < n; num++ {
+		if _, isStream := e.objs[num].(*Stream); isStream {
+			continue
+		}
+		e.plain[num] = e.objs[num].appendTo(nil, true)
+		e.packed = append(e.packed, num)
+	}
+	parts := [][]byte{nil}
+	off := 0
+	for i, num := range e.packed {
+		if i > 0 {
+			e.index = append(e.index, ' ')
+		}
+		e.index = strconv.AppendInt(e.index, int64(num), 10)
+		e.index = append(e.index, ' ')
+		e.index = strconv.AppendInt(e.index, int64(off), 10)
+		off += len(e.plain[num]) + 1
+		parts = append(parts, e.plain[num])
+	}
+	parts[0] = e.index
+	compress := true
+	e.objStm = &Stream{
+		Dict:     NewDict("Type", Name("ObjStm"), "N", len(e.packed), "First", len(e.index)+1),
+		Data:     bytes.Join(parts, []byte("\n")),
+		Compress: &compress,
+	}
+}
+
+// compressStreams serializes the streams to compress, and the object stream
+// if there is one, in parallel, as the compression takes most of the time of
+// writing. They are then written in order, so the file does not depend on
+// the number of threads. A few goroutines get most of the gain; each one
+// more keeps a compressor of about a megabyte.
 func (e *encoder) compressStreams() {
 	var nums []int
 	for num, obj := range e.objs {
@@ -144,22 +213,36 @@ func (e *encoder) compressStreams() {
 			nums = append(nums, num)
 		}
 	}
-	workers := min(runtime.GOMAXPROCS(0), 4, len(nums))
+	jobs := len(nums)
+	if e.objStm != nil {
+		jobs++
+	}
+	workers := min(runtime.GOMAXPROCS(0), 4, jobs)
 	if workers < 2 {
 		return
 	}
 	e.compressed = make([][]byte, len(e.objs))
+	// The object stream holds every small object, so it is the largest job
+	// of many documents: it goes first.
+	first := 0
+	if e.objStm != nil {
+		first = 1
+	}
 	var next atomic.Int64
 	var wg sync.WaitGroup
 	for range workers {
 		wg.Go(func() {
 			for {
 				i := int(next.Add(1)) - 1
-				if i >= len(nums) {
+				if i >= jobs {
 					return
 				}
-				num := nums[i]
-				e.compressed[num] = e.objs[num].appendTo(nil, e.opts.Compress)
+				if i < first {
+					e.objStmData = e.objStm.encode(nil, true, e.opts.CompressionLevel)
+					continue
+				}
+				num := nums[i-first]
+				e.compressed[num] = e.serialize(num)
 			}
 		})
 	}
@@ -237,40 +320,25 @@ func (e *encoder) writeCompressed() {
 
 	datas := make([][]byte, n+1) // retained for the /ID digest
 	offsets := make([]int64, n+2)
-	var packed []int
+	slot := make(map[int]int, len(e.packed))
+	for i, num := range e.packed {
+		slot[num] = i
+	}
 	for num := 1; num < n; num++ {
-		datas[num] = e.data(num)
-		if _, isStream := e.objs[num].(*Stream); !isStream {
-			packed = append(packed, num)
+		if _, packed := slot[num]; packed {
+			datas[num] = e.plain[num]
 			continue
 		}
+		datas[num] = e.data(num)
 		offsets[num] = e.pos
 		e.writeIndirect(num, datas[num])
 	}
 
-	var index []byte
-	parts := [][]byte{nil}
-	slot := make(map[int]int, len(packed))
-	off := 0
-	for i, num := range packed {
-		if i > 0 {
-			index = append(index, ' ')
-		}
-		index = strconv.AppendInt(index, int64(num), 10)
-		index = append(index, ' ')
-		index = strconv.AppendInt(index, int64(off), 10)
-		off += len(datas[num]) + 1
-		parts = append(parts, datas[num])
-		slot[num] = i
-	}
-	parts[0] = index
-	objStm := &Stream{
-		Dict:     NewDict("Type", Name("ObjStm"), "N", len(packed), "First", len(index)+1),
-		Data:     bytes.Join(parts, []byte("\n")),
-		Compress: &compress,
-	}
 	objStmNum := n
-	datas[objStmNum] = objStm.appendTo(nil, compress)
+	datas[objStmNum] = e.objStmData
+	if datas[objStmNum] == nil {
+		datas[objStmNum] = e.objStm.encode(nil, true, e.opts.CompressionLevel)
+	}
 	offsets[objStmNum] = e.pos
 	e.writeIndirect(objStmNum, datas[objStmNum])
 
@@ -280,7 +348,7 @@ func (e *encoder) writeCompressed() {
 	// Field widths: the largest offset is the xref stream's own, and the
 	// third field holds generation 65535 of the free head or an index.
 	w2 := byteWidth(xrefPos)
-	w3 := byteWidth(int64(max(65535, len(packed))))
+	w3 := byteWidth(int64(max(65535, len(e.packed))))
 	var rows []byte
 	row := func(typ byte, f2, f3 int64) {
 		rows = append(rows, typ)
@@ -316,7 +384,7 @@ func (e *encoder) writeCompressed() {
 		d.Set("ID", rawObject(e.idEntry(sum)))
 	}
 	xref := &Stream{Dict: d, Data: rows, Compress: &compress}
-	e.writeIndirect(xrefNum, xref.appendTo(nil, compress))
+	e.writeIndirect(xrefNum, xref.encode(nil, compress, e.opts.CompressionLevel))
 
 	e.line("startxref")
 	e.line(strconv.FormatInt(xrefPos, 10))

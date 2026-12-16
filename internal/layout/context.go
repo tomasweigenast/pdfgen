@@ -1,6 +1,7 @@
 package layout
 
 import (
+	"context"
 	"errors"
 	"github.com/tomasweigenast/pdfgen/internal/css/computed"
 	"log/slog"
@@ -39,6 +40,14 @@ type Context struct {
 	// the layout used.
 	flexGridWork     *flexGridCount
 	flexGridBaseUsed int
+	// fragmentWork counts the items that the fragments of flex and grid
+	// containers split across pages laid out in the current pass of the
+	// layout, see maxFragmentWork.
+	fragmentWork       int
+	warnedFragmentWork bool
+	// watchIntrinsicWidths, when set by tests, is told the number of
+	// content widths remembered each time one is added.
+	watchIntrinsicWidths func(int)
 	// textSplits are the first lines split by splitFirstLine and
 	// textWidths the line widths of the texts measured by textLineWidths.
 	// splitAgain makes both work every split and measure out again, which
@@ -46,6 +55,9 @@ type Context struct {
 	textSplits map[textSplitKey]linebreak.SplitResult
 	textWidths map[textKey]textLines
 	splitAgain bool
+	// wordWidths are the widths of the segments of the texts measured for
+	// their min-content width, which repeat across boxes.
+	wordWidths linebreak.WordWidths
 	// footnoteAreaLayouts is the number of times the footnote area of the
 	// current page was laid out, see maxFootnoteAreaLayouts, and
 	// footnoteWorkWarned is set once the warning about the limit is given.
@@ -78,7 +90,14 @@ type Context struct {
 	// intrinsicWidths keeps the content widths of inline-blocks measured in
 	// the current pass of the layout (see cachedIntrinsicWidth).
 	intrinsicWidths map[intrinsicKey]float64
-	err             error
+	// measures keeps the measures of flex and grid items and the content
+	// widths of containers made in the current pass of the layout (see
+	// measureCache).
+	measures measureCache
+	err      error
+	// Cancel, when not nil, stops the layout once it is done: Err
+	// returns its error.
+	Cancel context.Context
 
 	// repeatedBoxes counts the boxes that pages repeat, up to
 	// maxRepeatedBoxes; repeatedBoxesLimit lowers that limit in tests.
@@ -154,6 +173,11 @@ func NewContext(builder *boxes.Builder) *Context {
 func (ctx *Context) Err() error {
 	if ctx.err != nil {
 		return ctx.err
+	}
+	if ctx.Cancel != nil {
+		if err := ctx.Cancel.Err(); err != nil {
+			return err
+		}
 	}
 	if ctx.Builder != nil {
 		return ctx.Builder.Err()

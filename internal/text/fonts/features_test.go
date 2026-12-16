@@ -152,3 +152,22 @@ func TestHBFeaturesClampsValues(t *testing.T) {
 		}
 	}
 }
+
+// The quick path for the common style gives what the general one does.
+func TestFeaturesQuickPathMatchesGeneral(t *testing.T) {
+	settings := props.FontSettings{Items: []props.FontSetting{{Tag: "kern", Value: 0}, {Tag: "ss01", Value: 1}}}
+	for _, s := range []FeatureStyle{
+		{},
+		{Kerning: "none"},
+		{Kerning: "normal", Settings: settings},
+		{Settings: props.FontSettings{Normal: true, Items: settings.Items}},
+	} {
+		got := Features(s)
+		slow := s
+		slow.Position = "normal" // not the common style: takes the general path
+		want := Features(slow)
+		if FeatureString(got) != FeatureString(want) {
+			t.Errorf("Features(%+v) = %q, want %q", s, FeatureString(got), FeatureString(want))
+		}
+	}
+}

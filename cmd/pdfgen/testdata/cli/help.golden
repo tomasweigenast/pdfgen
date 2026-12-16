@@ -1,0 +1,110 @@
+usage: pdfgen [-h] [-i] [--version] [-s STYLESHEET] [-a ATTACHMENT]
+              [--attachment-relationship RELATIONSHIP]
+              [--pdf-identifier IDENTIFIER] [--pdf-variant VARIANT]
+              [--pdf-version VERSION] [--pdf-forms] [--pdf-tags]
+              [--uncompressed-pdf] [--compression-level N]
+              [--xmp-metadata XMP] [--custom-metadata]
+              [--output-intent INTENT] [-p] [--optimize-images] [-j QUALITY]
+              [-D DPI] [--full-fonts] [--hinting] [-c FOLDER] [-z FACTOR]
+              [--shaper SHAPER] [-e ENCODING] [-m TYPE] [-u URL] [-t SECONDS]
+              [--allowed-protocols PROTOCOLS] [--no-http-redirects]
+              [--allow-private-networks] [--block-private-networks]
+              [--fail-on-http-errors] [--http-header NAME:VALUE]
+              [-v | -d | -q] input output
+
+Render an HTML document to PDF.
+
+positional arguments:
+  input                 HTML file path or URL, or - for standard input
+  output                PDF file path, or - for standard output
+
+options:
+  -h, --help            show this help message and exit
+  -i, --info            print information about the system and exit
+  --version             print the version of pdfgen and exit
+
+rendering options:
+  -s, --stylesheet STYLESHEET
+                        user stylesheet, a file path or a URL; can be repeated
+  -a, --attachment ATTACHMENT
+                        file to embed in the PDF, a file path or a URL; can be
+                        repeated
+  --attachment-relationship RELATIONSHIP
+                        how the next attachment relates to the document, such
+                        as Source or Data; can be repeated
+  --pdf-identifier IDENTIFIER
+                        identifier of the PDF file
+  --pdf-variant VARIANT
+                        PDF standard the file conforms to: pdf/a-1b, pdf/a-2b,
+                        pdf/a-3b, pdf/a-2u, pdf/a-3u, pdf/a-4u, pdf/a-1a,
+                        pdf/a-2a, pdf/a-3a, pdf/a-4e, pdf/a-4f, pdf/ua-1,
+                        pdf/ua-2, pdf/x-1a, pdf/x-3, pdf/x-4, pdf/x-5g, debug
+  --pdf-version VERSION
+                        version of the PDF format, such as 1.7
+  --pdf-forms           turn form controls into PDF form fields
+  --pdf-tags            tag the content of the PDF for accessibility
+  --uncompressed-pdf    write the PDF without compressing it, to ease
+                        debugging
+  --compression-level N
+                        zlib level of the PDF streams, from 1 (fastest,
+                        largest file) to 9 (slowest, smallest, the default)
+  --xmp-metadata XMP    XMP metadata file to embed in the PDF, a file path or
+                        a URL; can be repeated
+  --custom-metadata     store the custom meta elements of the document in the
+                        PDF metadata
+  --output-intent INTENT
+                        color space of the output intent: srgb, device-cmyk or
+                        the name of a color profile
+  -p, --presentational-hints
+                        turn presentational HTML attributes into styles
+  --optimize-images     recompress images as tightly as possible without
+                        losing quality
+  -j, --jpeg-quality QUALITY
+                        recompress JPEG images at this quality, from 1 (worst)
+                        to 100 (best)
+  -D, --dpi DPI         highest resolution of the images in the PDF; larger
+                        ones are scaled down
+  --full-fonts          embed whole font files instead of the glyphs the
+                        document uses
+  --hinting             keep the hinting instructions of embedded fonts
+  -c, --cache-folder FOLDER
+                        keep the cache in this folder instead of memory;
+                        created if needed, and the files it writes are removed
+                        at the end
+  -z, --zoom FACTOR     scale the pages of the PDF by this factor
+  --shaper SHAPER       text shaping engine: auto uses harfbuzz when this
+                        build has it (it needs cgo) and gotext otherwise; the
+                        PDF of builds with and without cgo may differ
+                        slightly: auto, harfbuzz, gotext
+
+HTML options:
+  -e, --encoding ENCODING
+                        character encoding of the input, overriding the one it
+                        declares
+  -m, --media-type TYPE
+                        media type that media queries match, print by default
+  -u, --base-url URL    URL that relative references of the input resolve
+                        against; by default the location of the input, or the
+                        current directory for standard input; empty means none
+
+URL fetcher options:
+  -t, --timeout SECONDS
+                        time limit of HTTP requests, in seconds
+  --allowed-protocols PROTOCOLS
+                        only fetch URLs of these protocols, a comma-separated
+                        list
+  --no-http-redirects   do not follow HTTP redirects
+  --allow-private-networks
+                        allow connections to loopback, private and link-local
+                        addresses, which are refused by default
+  --block-private-networks
+                        deprecated: private networks are blocked by default
+  --fail-on-http-errors
+                        stop the rendering at the first HTTP error
+  --http-header NAME:VALUE
+                        add this header to HTTP requests; can be repeated
+
+command-line logging options:
+  -v, --verbose         show warnings and the steps of the rendering
+  -d, --debug           show debugging messages too
+  -q, --quiet           hide every message

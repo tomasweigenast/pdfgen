@@ -53,6 +53,8 @@ func (fc *FontConfiguration) Generation() uint64 { return fc.generation }
 // Renderings call it before they start, with the configuration locked. It
 // reports whether anything was forgotten.
 func (fc *FontConfiguration) Trim() bool {
+	// The limits of the fonts of a document count from here.
+	fc.ledger.reset()
 	dropFaces := fc.overFaceLimits() && fc.held.Load() == 0
 	if !dropFaces && !fc.overMemoLimits() {
 		return false
@@ -73,7 +75,7 @@ func (fc *FontConfiguration) Trim() bool {
 	}
 	fc.systemSet = map[fontscan.Location]*Face{}
 	fc.instances = map[string]*Face{}
-	fc.resolved = map[resolveKey]map[rune]*Face{}
+	fc.resolved = map[resolveKey]*resolvedFaces{}
 	fc.fallbacks = map[fallbackKey][]int{}
 	fc.generics = map[string]string{}
 	fc.closest = map[closestKey]int{}
@@ -103,7 +105,7 @@ func (fc *FontConfiguration) overMemoLimits() bool {
 	entries := len(fc.instances) + len(fc.fallbacks) + len(fc.generics) + len(fc.closest) +
 		len(fc.metrics) + len(fc.ratios)
 	for _, faces := range fc.resolved {
-		entries += 1 + len(faces)
+		entries += 1 + faces.n
 	}
 	if entries > maxKeptEntries {
 		return true

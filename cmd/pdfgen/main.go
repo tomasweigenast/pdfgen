@@ -1,23 +1,8 @@
-// Command pdfgen renders an HTML document to PDF.
-//
-//	pdfgen [options] input output
-//
-// The input is a file path or a URL, or "-" for standard input. The output
-// is a file path, or "-" for standard output. Run pdfgen -h for the options.
-//
-// Options may come before, between and after the two arguments, and follow
-// the usual conventions: long options may be abbreviated
-// when that is not ambiguous, values may be attached with = (--dpi=96) or,
-// for short options, directly (-j10), and short options without a value may
-// be grouped (-pq).
-//
-// Warnings about content that could not be rendered go to standard error;
-// they do not change the exit status. The status is 0 on success, 2 when the
-// command line is wrong, and 1 when the rendering fails.
 package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -84,8 +69,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 // without the cache, the stylesheets and the attachments, which need files.
 func buildOptions(cfg *config) pdfgen.Options {
 	opts := pdfgen.Options{
-		AttachmentRelationships: cfg.attachmentRelationships,
-		PDFVariant:              cfg.pdfVariant,
+		AttachmentRelationships: relationships(cfg.attachmentRelationships),
+		PDFVariant:              pdfgen.PDFVariant(cfg.pdfVariant),
 		PDFVersion:              cfg.pdfVersion,
 		PDFForms:                cfg.pdfForms,
 		PDFTags:                 cfg.pdfTags,
@@ -93,7 +78,7 @@ func buildOptions(cfg *config) pdfgen.Options {
 		XMPMetadata:             cfg.xmpMetadata,
 		CustomMetadata:          cfg.customMetadata,
 		PresentationalHints:     cfg.presentationalHints,
-		OutputIntent:            cfg.outputIntent,
+		OutputIntent:            pdfgen.OutputIntent(cfg.outputIntent),
 		OptimizeImages:          cfg.optimizeImages,
 		FullFonts:               cfg.fullFonts,
 		Hinting:                 cfg.hinting,
@@ -106,6 +91,9 @@ func buildOptions(cfg *config) pdfgen.Options {
 	if cfg.jpegQuality != nil {
 		// Zero would leave the images alone; the lowest quality is 1.
 		opts.JPEGQuality = max(*cfg.jpegQuality, 1)
+	}
+	if cfg.compressionLevel != nil {
+		opts.CompressionLevel = *cfg.compressionLevel
 	}
 	if cfg.dpi != nil {
 		opts.DPI = *cfg.dpi
@@ -139,7 +127,11 @@ func convert(cfg *config, stdin io.Reader, stdout io.Writer) error {
 		opts.Cache = cache
 	}
 
-	sourceOpts := []pdfgen.SourceOption{pdfgen.WithFetcher(fetcher), pdfgen.WithMediaType(cfg.mediaType)}
+	var sourceFetcher pdfgen.Fetcher = fetcher
+	if cfg.timeoutSet && cfg.timeout <= 0 {
+		sourceFetcher = noTimeFetcher{fetcher}
+	}
+	sourceOpts := []pdfgen.SourceOption{pdfgen.WithFetcher(sourceFetcher), pdfgen.WithMediaType(cfg.mediaType)}
 	if cfg.encoding != "" {
 		sourceOpts = append(sourceOpts, pdfgen.WithEncoding(cfg.encoding))
 	}
@@ -200,6 +192,24 @@ func convert(cfg *config, stdin io.Reader, stdout io.Writer) error {
 	return nil
 }
 
+// noTimeFetcher fails every network request: a timeout of zero or less leaves
+// no time to make one. A timeout of one nanosecond would not do, since a
+// coarse clock lets a fast local response arrive before it expires.
+type noTimeFetcher struct{ *pdfgen.DefaultFetcher }
+
+func (f noTimeFetcher) Fetch(ctx context.Context, url string, headers http.Header) (*pdfgen.Response, error) {
+	if i := strings.IndexByte(url, ':'); i > 0 {
+		if s := strings.ToLower(url[:i]); s == "http" || s == "https" {
+			err := fmt.Errorf("timeout: %w", context.DeadlineExceeded)
+			if f.FailOnErrors {
+				return nil, &pdfgen.FatalError{URL: url, Err: err}
+			}
+			return nil, &pdfgen.FetchError{URL: url, Err: err}
+		}
+	}
+	return f.DefaultFetcher.Fetch(ctx, url, headers)
+}
+
 // newFetcher returns the fetcher that the URL options describe.
 func newFetcher(cfg *config) (*pdfgen.DefaultFetcher, error) {
 	f := pdfgen.NewDefaultFetcher()
@@ -228,7 +238,7 @@ func newFetcher(cfg *config) (*pdfgen.DefaultFetcher, error) {
 		f.AllowRedirects = false
 	}
 	f.FailOnErrors = cfg.failOnHTTPErrors
-	f.BlockPrivateNetworks = cfg.blockPrivate
+	f.AllowPrivateNetworks = cfg.allowPrivate
 	for _, h := range cfg.httpHeaders {
 		if !strings.Contains(h, ":") {
 			return nil, errors.New(`":" needed to separate HTTP header and value`)
@@ -242,4 +252,13 @@ func newFetcher(cfg *config) (*pdfgen.DefaultFetcher, error) {
 		f.Header.Set(name, value)
 	}
 	return f, nil
+}
+
+// relationships converts the values of --attachment-relationship.
+func relationships(list []string) []pdfgen.AttachmentRelationship {
+	var out []pdfgen.AttachmentRelationship
+	for _, r := range list {
+		out = append(out, pdfgen.AttachmentRelationship(r))
+	}
+	return out
 }

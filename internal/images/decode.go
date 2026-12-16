@@ -78,7 +78,7 @@ func decodeCostError(width, height int, cost int64) error {
 // and samples, and the coefficients of a progressive one, which more than
 // double the cost.
 func jpegDecodeCost(info jpegInfo) int64 {
-	model := jpegModel(info)
+	model := info.costModel()
 	perPixel := decodedBytesPerPixel(model) + samplesPerPixel(model)
 	return int64(info.width)*int64(info.height)*perPixel + info.coefficientBytes()
 }
@@ -105,24 +105,11 @@ func checkJPEGDecode(data []byte, info jpegInfo) error {
 		// Decoding fails the same way, before allocating the image.
 		return nil
 	}
-	if config.Width != info.width || config.Height != info.height || config.ColorModel != jpegModel(info) {
+	if config.Width != info.width || config.Height != info.height || config.ColorModel != info.config {
 		return fmt.Errorf("the decoder reads a frame of %d×%d pixels, not %d×%d",
 			config.Width, config.Height, info.width, info.height)
 	}
 	return nil
-}
-
-// jpegModel is the color model of a JPEG, as the Go decoder returns it.
-func jpegModel(info jpegInfo) color.Model {
-	switch {
-	case info.components == 1:
-		return color.GrayModel
-	case info.components == 4:
-		return color.CMYKModel
-	case info.rgb:
-		return color.RGBAModel
-	}
-	return color.YCbCrModel
 }
 
 // preparing is the memory budget of the images prepared at the same time:

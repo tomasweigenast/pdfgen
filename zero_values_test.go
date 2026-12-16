@@ -29,11 +29,11 @@ func TestZeroValuesAreErrorsNotPanics(t *testing.T) {
 			}
 		})
 	}
-	if tree := (&pdfgen.Document{}).BookmarkTree(0, false); tree != nil {
+	if tree := (&pdfgen.Document{}).Outline(pdfgen.OutlineOptions{}); tree != nil {
 		t.Errorf("bookmarks of a zero document: %v", tree)
 	}
 	var nilDoc *pdfgen.Document
-	if tree := nilDoc.BookmarkTree(0, false); tree != nil {
+	if tree := nilDoc.Outline(pdfgen.OutlineOptions{}); tree != nil {
 		t.Errorf("bookmarks of a nil document: %v", tree)
 	}
 }

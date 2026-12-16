@@ -270,7 +270,7 @@ func (c *hbCache) shape(ctx *hbContext, runs []Run, out [][]Glyph, report func(R
 			Script:       uint32(r.Script),
 			Language:     hbLanguage(string(r.Lang)),
 			Features:     ctx.features[m.features:m.featuresEnd:m.featuresEnd],
-			Flags:        harfbuzz.BeginningOfText | harfbuzz.EndOfText,
+			Flags:        harfbuzz.BeginningOfText | harfbuzz.EndOfText | harfbuzz.ProduceUnsafeToConcat,
 			ClusterLevel: harfbuzz.MonotoneCharacters,
 			// Shaping from top to bottom subtracts the vertical origins,
 			// which the frame of the line keeps.
@@ -352,7 +352,7 @@ func (c *hbCache) shape(ctx *hbContext, runs []Run, out [][]Glyph, report func(R
 			} else {
 				cluster = max(cluster-m.start, 0)
 			}
-			out := Glyph{ID: g.ID, Cluster: clusterOffset(cluster)}
+			out := Glyph{ID: g.ID, Cluster: clusterOffset(cluster), flags: cgoFlags(g.Flags)}
 			switch {
 			case m.zero:
 			case m.upright:
@@ -378,6 +378,18 @@ func (c *hbCache) shape(ctx *hbContext, runs []Run, out [][]Glyph, report func(R
 			out[i] = fallbackShape(runs[i], err, report)
 		}
 	}
+}
+
+// cgoFlags converts the glyph flags of the HarfBuzz bridge.
+func cgoFlags(m harfbuzz.GlyphFlags) glyphFlags {
+	var f glyphFlags
+	if m&harfbuzz.GlyphUnsafeToBreak != 0 {
+		f |= flagUnsafeToBreak | flagUnsafeToConcat
+	}
+	if m&harfbuzz.GlyphUnsafeToConcat != 0 {
+		f |= flagUnsafeToConcat
+	}
+	return f
 }
 
 // goTextFallback serializes the runs shaped by GoText in place of HarfBuzz:
@@ -518,22 +530,6 @@ func appendHBFeatures(dst []harfbuzz.Feature, features []fonts.Feature) []harfbu
 		})
 	}
 	return dst
-}
-
-// hbLanguage returns lang when HarfBuzz takes it, and otherwise the empty
-// language, which has no language-specific shaping, as for an unknown
-// language.
-func hbLanguage(lang string) string {
-	if len(lang) > 63 {
-		return ""
-	}
-	for i := range len(lang) {
-		c := lang[i]
-		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-') {
-			return ""
-		}
-	}
-	return lang
 }
 
 // hbCache keeps the HarfBuzz faces and fonts of a HarfBuzz shaper.

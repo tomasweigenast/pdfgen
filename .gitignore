@@ -2,3 +2,4 @@ testdata/results/
 .DS_Store
 
 dist/
+/pdfgen

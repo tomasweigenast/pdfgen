@@ -33,7 +33,7 @@ func newFetchCustom(t testing.TB) *fetchCustom {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &fetchCustom{t: t, pattern: pattern, next: pdfgen.NewDefaultFetcher()}
+	return &fetchCustom{t: t, pattern: pattern, next: localFetcher()}
 }
 
 func fetchResponse(url, contentType, mimeType, charset string, body []byte) *pdfgen.Response {
@@ -58,9 +58,9 @@ func (*fetchBody) Close() error { return nil }
 func (f *fetchCustom) Fetch(ctx context.Context, url string, headers http.Header) (*pdfgen.Response, error) {
 	switch {
 	case strings.HasPrefix(url, "fatal:"):
-		return nil, &urls.FatalError{URL: url, Err: errors.New("Fatal error")}
+		return nil, &pdfgen.FatalError{URL: url, Err: errors.New("Fatal error")}
 	case strings.Contains(url, "forbidden"):
-		return nil, &urls.FatalError{URL: url, Err: errors.New("Forbidden URL")}
+		return nil, &pdfgen.FatalError{URL: url, Err: errors.New("Forbidden URL")}
 	case strings.HasPrefix(url, "bad:"):
 		return nil, errors.New("Bad protocol")
 	case url == "redirect:":
@@ -112,7 +112,7 @@ func TestCustomFetcherServesEveryResource(t *testing.T) {
 func TestDefaultFetcherServesRelativeImages(t *testing.T) {
 	testutil.AssertNoLogs(t)
 	base := testutil.ResourcePath(t, "dummy.html")
-	h := fakeHTML(t, `<body><img src="pattern.png">`, pdfgen.WithFetcher(pdfgen.NewDefaultFetcher()), pdfgen.WithBaseURL(base))
+	h := fakeHTML(t, `<body><img src="pattern.png">`, pdfgen.WithFetcher(localFetcher()), pdfgen.WithBaseURL(base))
 	png := writePNG(t, h, pdfgen.Options{Stylesheets: []*pdfgen.CSS{fetchPatternStylesheet(base)}}, 96)
 	checkPNGPattern(t, png, "normal")
 }
@@ -143,7 +143,7 @@ func TestFetcherBodyReplacesAMissingFile(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			fetcher := fetchReplacing{body: body, mime: tt.mime, next: pdfgen.NewDefaultFetcher()}
+			fetcher := fetchReplacing{body: body, mime: tt.mime, next: localFetcher()}
 			h := fakeHTML(t, `<body><img src="missing/replaced`+filepath.Ext(tt.name)+`">`,
 				pdfgen.WithFetcher(fetcher), pdfgen.WithBaseURL(testutil.ResourcePath(t, "dummy.html")))
 			if out := writeFakePDF(t, h, pdfgen.Options{}); !bytes.Contains(out, []byte("/Subtype /Image")) {
@@ -160,7 +160,7 @@ func fetchFatal(t *testing.T, err error, cause string) {
 	if err == nil {
 		t.Fatal("no error")
 	}
-	var fatal *urls.FatalError
+	var fatal *pdfgen.FatalError
 	if !errors.As(err, &fatal) {
 		t.Fatalf("error %q is not fatal", err)
 	}
@@ -235,7 +235,7 @@ func TestFatalFetchErrorStopsTheRender(t *testing.T) {
 
 func TestFailOnErrorsStopsTheRender(t *testing.T) {
 	testutil.AssertNoLogs(t)
-	fetcher := pdfgen.NewDefaultFetcher()
+	fetcher := localFetcher()
 	fetcher.FailOnErrors = true
 	h := fakeHTML(t, `<body><img src="unknown.png">`,
 		pdfgen.WithFetcher(fetcher), pdfgen.WithBaseURL(testutil.ResourcePath(t, "dummy.html")))
@@ -243,7 +243,7 @@ func TestFailOnErrorsStopsTheRender(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "Error fetching") {
 		t.Errorf("error: %v", err)
 	}
-	var fatal *urls.FatalError
+	var fatal *pdfgen.FatalError
 	if !errors.As(err, &fatal) {
 		t.Errorf("error %v is not fatal", err)
 	}
@@ -256,7 +256,7 @@ func TestHTTPRendering(t *testing.T) {
 	t.Run("redirects are followed", func(t *testing.T) {
 		testutil.AssertNoLogs(t)
 		for _, path := range []string{"/gzip", "/redirect"} {
-			h := withTestUA(t, func() (*pdfgen.HTML, error) { return pdfgen.HTMLFromURL(root + path) })
+			h := withTestUA(t, func() (*pdfgen.HTML, error) { return pdfgen.HTMLFromURL(root+path, withLocal()) })
 			if _, err := h.Render(pdfgen.Options{}); err != nil {
 				t.Errorf("%s: %v", path, err)
 			}
@@ -265,14 +265,14 @@ func TestHTTPRendering(t *testing.T) {
 
 	t.Run("a stylesheet without a type is reported", func(t *testing.T) {
 		logs := testutil.CaptureLogs(t)
-		writeFakePDF(t, fakeHTML(t, link, pdfgen.WithFetcher(pdfgen.NewDefaultFetcher())), pdfgen.Options{})
+		writeFakePDF(t, fakeHTML(t, link, pdfgen.WithFetcher(localFetcher())), pdfgen.Options{})
 		if lines := logs.Lines(); len(lines) != 1 || !strings.Contains(lines[0], "Unsupported stylesheet") {
 			t.Errorf("logs: %q", lines)
 		}
 	})
 
 	t.Run("without redirects", func(t *testing.T) {
-		fetcher := pdfgen.NewDefaultFetcher()
+		fetcher := localFetcher()
 		fetcher.AllowRedirects = false
 		if _, err := pdfgen.HTMLFromURL(root+"/redirect", pdfgen.WithFetcher(fetcher)); err == nil || !strings.Contains(err.Error(), "301") {
 			t.Errorf("error: %v", err)
@@ -286,7 +286,7 @@ func TestHTTPRendering(t *testing.T) {
 
 	t.Run("failing on errors", func(t *testing.T) {
 		testutil.AssertNoLogs(t)
-		fetcher := pdfgen.NewDefaultFetcher()
+		fetcher := localFetcher()
 		fetcher.FailOnErrors = true
 		h, err := pdfgen.HTMLFromURL(root+"/redirect", pdfgen.WithFetcher(fetcher))
 		if err != nil {
@@ -304,7 +304,7 @@ func TestHTTPRendering(t *testing.T) {
 
 	t.Run("failing on errors without redirects", func(t *testing.T) {
 		testutil.AssertNoLogs(t)
-		fetcher := pdfgen.NewDefaultFetcher()
+		fetcher := localFetcher()
 		fetcher.AllowRedirects = false
 		fetcher.FailOnErrors = true
 		_, err := pdfgen.HTMLFromURL(root+"/redirect", pdfgen.WithFetcher(fetcher))

@@ -31,23 +31,23 @@ type Attachment struct {
 	// AttachmentFromFile, and to the time the attachment is made otherwise.
 	Created, Modified time.Time
 	// Relationship is the relationship between the attachment and the PDF
-	// file, such as "Data" or "Source" (ISO 32000-2 §7.11.3). Empty takes
-	// the next entry of Options.AttachmentRelationships, or "Unspecified"
-	// when there is none left.
-	Relationship string
+	// file, such as RelationshipData or RelationshipSource. Empty takes the
+	// next entry of Options.AttachmentRelationships, or
+	// RelationshipUnspecified when there is none left.
+	Relationship AttachmentRelationship
 
-	open func() (*urls.Source, error)
+	open func(ctx context.Context) (*urls.Source, error)
 }
 
 // newAttachment makes an attachment dated now, whose source is opened by
 // open with the configured fetcher or a new default one.
-func newAttachment(c *sourceConfig, open func(f Fetcher, baseURL string) (*urls.Source, error)) *Attachment {
+func newAttachment(c *sourceConfig, open func(ctx context.Context, f Fetcher, baseURL string) (*urls.Source, error)) *Attachment {
 	now := time.Now()
 	return &Attachment{
 		Created:  now,
 		Modified: now,
-		open: func() (*urls.Source, error) {
-			return open(c.fetcherOrDefault(), c.baseURL)
+		open: func(ctx context.Context) (*urls.Source, error) {
+			return open(ctx, c.fetcherOrDefault(), c.baseURL)
 		},
 	}
 }
@@ -60,7 +60,7 @@ func AttachmentFromFile(path string, o ...SourceOption) (*Attachment, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open attachment: %w", err)
 	}
-	a := newAttachment(newSourceConfig(o), func(_ Fetcher, baseURL string) (*urls.Source, error) {
+	a := newAttachment(newSourceConfig(o), func(_ context.Context, _ Fetcher, baseURL string) (*urls.Source, error) {
 		return urls.OpenPath(path, baseURL)
 	})
 	a.Created, a.Modified = changeTime(info), info.ModTime()
@@ -69,8 +69,8 @@ func AttachmentFromFile(path string, o ...SourceOption) (*Attachment, error) {
 
 // AttachmentFromURL makes an attachment of the resource at url.
 func AttachmentFromURL(url string, o ...SourceOption) *Attachment {
-	return newAttachment(newSourceConfig(o), func(f Fetcher, baseURL string) (*urls.Source, error) {
-		return urls.OpenURL(context.Background(), f, url, baseURL)
+	return newAttachment(newSourceConfig(o), func(ctx context.Context, f Fetcher, baseURL string) (*urls.Source, error) {
+		return urls.OpenURL(ctx, internalFetcher(f), url, baseURL)
 	})
 }
 
@@ -79,7 +79,7 @@ func AttachmentFromURL(url string, o ...SourceOption) *Attachment {
 // attachment. The attachment reads r when the document is written, and does
 // not close it.
 func AttachmentFromReader(r io.Reader, o ...SourceOption) *Attachment {
-	return newAttachment(newSourceConfig(o), func(_ Fetcher, baseURL string) (*urls.Source, error) {
+	return newAttachment(newSourceConfig(o), func(_ context.Context, _ Fetcher, baseURL string) (*urls.Source, error) {
 		return urls.FromReader(r, readerName(r), baseURL), nil
 	})
 }
@@ -91,7 +91,7 @@ func AttachmentFromString(s string, o ...SourceOption) *Attachment {
 
 // AttachmentFromBytes makes an attachment holding b.
 func AttachmentFromBytes(b []byte, o ...SourceOption) *Attachment {
-	return newAttachment(newSourceConfig(o), func(_ Fetcher, baseURL string) (*urls.Source, error) {
+	return newAttachment(newSourceConfig(o), func(_ context.Context, _ Fetcher, baseURL string) (*urls.Source, error) {
 		return urls.FromBytes(b, baseURL), nil
 	})
 }
@@ -100,17 +100,18 @@ func AttachmentFromBytes(b []byte, o ...SourceOption) *Attachment {
 // with a scheme, and of the file at path s otherwise. Unlike
 // AttachmentFromFile, it dates the attachment with the time it is made.
 func AttachmentGuess(s string, o ...SourceOption) *Attachment {
-	return newAttachment(newSourceConfig(o), func(f Fetcher, baseURL string) (*urls.Source, error) {
-		return urls.Guess(context.Background(), f, s, baseURL)
+	return newAttachment(newSourceConfig(o), func(ctx context.Context, f Fetcher, baseURL string) (*urls.Source, error) {
+		return urls.Guess(ctx, internalFetcher(f), s, baseURL)
 	})
 }
 
-// source opens the source of the attachment; the caller closes its body.
-func (a *Attachment) source() (*urls.Source, error) {
+// source opens the source of the attachment with ctx; the caller closes its
+// body.
+func (a *Attachment) source(ctx context.Context) (*urls.Source, error) {
 	if a.open == nil {
 		return nil, errors.New("attachment without a source: make it with one of the Attachment functions")
 	}
-	return a.open()
+	return a.open(ctx)
 }
 
 // changeTime returns the time the status of a file last changed, or its
@@ -141,19 +142,19 @@ func changeTime(info fs.FileInfo) time.Time {
 }
 
 // attachmentsOf converts attachments for the PDF writer.
-func attachmentsOf(list []*Attachment) []pdf.Attachment {
+func attachmentsOf(ctx context.Context, list []*Attachment) []pdf.Attachment {
 	if len(list) == 0 {
 		return nil
 	}
 	out := make([]pdf.Attachment, len(list))
 	for i, a := range list {
 		out[i] = pdf.Attachment{
-			Open:         a.source,
+			Open:         func() (*urls.Source, error) { return a.source(ctx) },
 			Name:         a.Name,
 			Description:  a.Description,
 			Created:      a.Created,
 			Modified:     a.Modified,
-			Relationship: a.Relationship,
+			Relationship: string(a.Relationship),
 		}
 	}
 	return out

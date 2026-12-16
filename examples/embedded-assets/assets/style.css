@@ -1,0 +1,5 @@
+@page { size: A5; margin: 15mm }
+body { font-family: sans-serif; color: #222 }
+header { display: flex; align-items: center; gap: 4mm; border-bottom: 1pt solid #1f4e79 }
+header img { width: 12mm }
+h1 { color: #1f4e79; font-size: 16pt }

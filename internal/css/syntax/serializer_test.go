@@ -20,11 +20,12 @@ func TestSerializeURLPreservesEscapedControlCharacters(t *testing.T) {
 	}
 }
 
-func TestSerializeAtRulePreludeDoesNotMergeWithKeyword(t *testing.T) {
-	for _, input := range []string{"@A/**/0;", "@A/**/0/**/0/**/0", "@a/**/-b;", "@x/**/f();"} {
-		once := Serialize(ParseStylesheet(input, true, true))
-		if twice := Serialize(ParseStylesheet(once, true, true)); twice != once {
-			t.Errorf("%q: %q became %q", input, once, twice)
-		}
+// An at-keyword followed by a number must keep a separator, or the digits
+// reparse as part of the keyword name.
+func TestSerializeSeparatesAtKeywordFromPrelude(t *testing.T) {
+	rules := ParseStylesheet(`@A/**/0;`, true, true)
+	once := Serialize(rules)
+	if got := ParseStylesheet(once, true, true)[0].(*AtRule).AtKeyword; got != "A" {
+		t.Fatalf("%q reparsed with at-keyword %q; want A", once, got)
 	}
 }

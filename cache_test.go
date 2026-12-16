@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -340,5 +341,50 @@ func TestDiskCacheKeepsImageBytesOffTheHeap(t *testing.T) {
 	}
 	if disk > pixels/4 {
 		t.Errorf("the heap grew by %d bytes with a disk cache, want at most %d", disk, pixels/4)
+	}
+}
+
+// A JPEG that the disk cache reads again from its file when the PDF is
+// written is not embedded if the file changed after the rendering: the
+// image dictionary describes the bytes that were decoded.
+func TestDiskCacheRefusesALocalImageChangedAfterRendering(t *testing.T) {
+	src, err := os.ReadFile(testutil.ResourcePath(t, "not-optimized.jpg"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, change := range []struct {
+		name string
+		data []byte
+	}{
+		{"same size", bytes.Repeat([]byte("M"), len(src))},
+		{"larger", bytes.Repeat([]byte("L"), 4*len(src))},
+		{"other jpeg bytes", append(slices.Clone(src[:len(src)-2]), 0xff, 0xd8)},
+	} {
+		t.Run(change.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "photo.jpg")
+			if err := os.WriteFile(path, src, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			h, err := pdfgen.HTMLFromString(`<img src="photo.jpg">`, pdfgen.WithBaseURL(path))
+			if err != nil {
+				t.Fatal(err)
+			}
+			cache, _ := cacheDisk(t)
+			doc, err := h.Render(pdfgen.Options{Cache: cache})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, change.data, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			var out bytes.Buffer
+			err = doc.WritePDF(&out, pdfgen.Options{Cache: cache})
+			if err == nil {
+				t.Error("WritePDF embedded an image whose file changed")
+			}
+			if bytes.Contains(out.Bytes(), change.data[len(change.data)-64:]) {
+				t.Error("the changed bytes are in the PDF")
+			}
+		})
 	}
 }

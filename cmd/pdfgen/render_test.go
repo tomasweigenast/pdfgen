@@ -356,16 +356,16 @@ func TestOutputIsReproducible(t *testing.T) {
 
 func TestNoHTTPRedirectsOption(t *testing.T) {
 	root := testutil.HTTPServer(t)
-	if res := runCmd(t, "", "--no-http-redirect", root+"/gzip", "-"); res.exit != 0 || len(res.stderr) != 0 {
+	if res := runCmd(t, "", "--allow-private-networks", "--no-http-redirects", root+"/gzip", "-"); res.exit != 0 || len(res.stderr) != 0 {
 		t.Errorf("a page without redirect: exit %d, stderr %q", res.exit, res.stderr)
 	}
 	for _, path := range []string{"/bad", "/redirect"} {
-		res := runCmd(t, "", "--no-http-redirect", root+path, "-")
+		res := runCmd(t, "", "--allow-private-networks", "--no-http-redirects", root+path, "-")
 		if res.exit != 1 || !bytes.HasPrefix(res.stderr, []byte("pdfgen: ")) {
 			t.Errorf("%s: exit %d, stderr %q", path, res.exit, res.stderr)
 		}
 	}
-	res := runCmd(t, `<link rel=stylesheet href="`+root+`/redirect">`, "--no-http-redirect", "-", "-")
+	res := runCmd(t, `<link rel=stylesheet href="`+root+`/redirect">`, "--allow-private-networks", "--no-http-redirects", "-", "-")
 	if lines := stderrLines(res); res.exit != 0 || len(lines) != 1 || !strings.Contains(lines[0], "Failed to load stylesheet") {
 		t.Errorf("a redirected stylesheet: exit %d, stderr %q", res.exit, res.stderr)
 	}
@@ -374,15 +374,15 @@ func TestNoHTTPRedirectsOption(t *testing.T) {
 func TestFailOnHTTPErrorsOption(t *testing.T) {
 	root := testutil.HTTPServer(t)
 	for _, path := range []string{"/gzip", "/redirect"} {
-		if res := runCmd(t, "", "--fail-on-http-error", root+path, "-"); res.exit != 0 || len(res.stderr) != 0 {
+		if res := runCmd(t, "", "--allow-private-networks", "--fail-on-http-errors", root+path, "-"); res.exit != 0 || len(res.stderr) != 0 {
 			t.Errorf("%s: exit %d, stderr %q", path, res.exit, res.stderr)
 		}
 	}
-	res := runCmd(t, "", "--fail-on-http-error", root+"/bad", "-")
+	res := runCmd(t, "", "--allow-private-networks", "--fail-on-http-errors", root+"/bad", "-")
 	if res.exit != 1 || !bytes.HasPrefix(res.stderr, []byte("pdfgen: ")) {
 		t.Errorf("/bad: exit %d, stderr %q", res.exit, res.stderr)
 	}
-	res = runCmd(t, `<link rel=stylesheet href="`+root+`/bad">`, "--fail-on-http-error", "-", "-")
+	res = runCmd(t, `<link rel=stylesheet href="`+root+`/bad">`, "--allow-private-networks", "--fail-on-http-errors", "-", "-")
 	if res.exit != 1 || bytes.Contains(res.stderr, []byte("ERROR:")) {
 		t.Errorf("a stylesheet that fails: exit %d, stderr %q", res.exit, res.stderr)
 	}
@@ -390,16 +390,16 @@ func TestFailOnHTTPErrorsOption(t *testing.T) {
 
 func TestNoRedirectsAndFailOnErrors(t *testing.T) {
 	root := testutil.HTTPServer(t)
-	flags := []string{"--no-http-redirect", "--fail-on-http-error"}
-	if res := runCmd(t, "", append(flags, root+"/gzip", "-")...); res.exit != 0 || len(res.stderr) != 0 {
+	flags := []string{"--no-http-redirects", "--fail-on-http-errors"}
+	if res := runCmd(t, "", append([]string{"--allow-private-networks"}, append(flags, root+"/gzip", "-")...)...); res.exit != 0 || len(res.stderr) != 0 {
 		t.Errorf("/gzip: exit %d, stderr %q", res.exit, res.stderr)
 	}
 	for _, path := range []string{"/redirect", "/bad"} {
-		if res := runCmd(t, "", append(flags, root+path, "-")...); res.exit != 1 {
+		if res := runCmd(t, "", append([]string{"--allow-private-networks"}, append(flags, root+path, "-")...)...); res.exit != 1 {
 			t.Errorf("%s: exit %d, stderr %q", path, res.exit, res.stderr)
 		}
 	}
-	res := runCmd(t, `<link rel=stylesheet href="`+root+`/bad">`, append(flags, "-", "-")...)
+	res := runCmd(t, `<link rel=stylesheet href="`+root+`/bad">`, append([]string{"--allow-private-networks"}, append(flags, "-", "-")...)...)
 	if res.exit != 1 {
 		t.Errorf("a stylesheet that fails: exit %d, stderr %q", res.exit, res.stderr)
 	}
@@ -414,7 +414,7 @@ func TestHTTPHeaderOption(t *testing.T) {
 	}
 	for _, tt := range tests {
 		args := append([]string{root + tt[0], "-"}, tt[1:]...)
-		if res := runCmd(t, "", args...); res.exit != 0 || len(res.stderr) != 0 {
+		if res := runCmd(t, "", append([]string{"--allow-private-networks"}, args...)...); res.exit != 0 || len(res.stderr) != 0 {
 			t.Errorf("%v: exit %d, stderr %q", tt, res.exit, res.stderr)
 		}
 	}
@@ -429,7 +429,7 @@ func TestHTTPHeaderOptionWithoutAuthorization(t *testing.T) {
 	}
 	for _, tt := range tests {
 		args := append([]string{root + tt[0], "-"}, tt[1:]...)
-		if res := runCmd(t, "", args...); res.exit != 1 || !bytes.HasPrefix(res.stderr, []byte("pdfgen: ")) {
+		if res := runCmd(t, "", append([]string{"--allow-private-networks"}, args...)...); res.exit != 1 || !bytes.HasPrefix(res.stderr, []byte("pdfgen: ")) {
 			t.Errorf("%v: exit %d, stderr %q", tt, res.exit, res.stderr)
 		}
 	}
@@ -444,7 +444,7 @@ func TestAllowedProtocolsOption(t *testing.T) {
 		{"--allowed-protocols", "file,file", "-", "-"},
 		{"--allowed-protocols", "Http,File", "-", "-"},
 	} {
-		if res := runCmd(t, doc, args...); res.exit != 0 || len(res.stderr) != 0 {
+		if res := runCmd(t, doc, append([]string{"--allow-private-networks"}, args...)...); res.exit != 0 || len(res.stderr) != 0 {
 			t.Errorf("%v: exit %d, stderr %q", args, res.exit, res.stderr)
 		}
 	}
@@ -461,7 +461,7 @@ func TestAllowedProtocolsWithData(t *testing.T) {
 		{"--allowed-protocols", "data", "-", "-"},
 		{"--allowed-protocols", "File,Data", "-", "-"},
 	} {
-		if res := runCmd(t, doc, args...); res.exit != 0 || len(res.stderr) != 0 {
+		if res := runCmd(t, doc, append([]string{"--allow-private-networks"}, args...)...); res.exit != 0 || len(res.stderr) != 0 {
 			t.Errorf("%v: exit %d, stderr %q", args, res.exit, res.stderr)
 		}
 	}
@@ -470,7 +470,7 @@ func TestAllowedProtocolsWithData(t *testing.T) {
 func TestDisallowedProtocols(t *testing.T) {
 	doc := `<img src="` + testutil.ResourceURL(t, "pattern.png") + `">`
 	for _, protocols := range []string{"http", "http,https", "filetest", ""} {
-		res := runCmd(t, doc, "--allowed-protocols", protocols, "-", "-")
+		res := runCmd(t, doc, "--allow-private-networks", "--allowed-protocols", protocols, "-", "-")
 		lines := stderrLines(res)
 		if res.exit != 0 || len(lines) != 1 || !strings.Contains(lines[0], "URI uses disallowed protocol") {
 			t.Errorf("--allowed-protocols %q: exit %d, stderr %q", protocols, res.exit, res.stderr)
@@ -480,7 +480,7 @@ func TestDisallowedProtocols(t *testing.T) {
 
 func TestRedirectLoopFails(t *testing.T) {
 	root := testutil.HTTPServer(t)
-	res := runCmd(t, "", root+"/redirect-loop", "-")
+	res := runCmd(t, "", "--allow-private-networks", root+"/redirect-loop", "-")
 	if res.exit != 1 || !bytes.Contains(res.stderr, []byte("infinite loop")) {
 		t.Errorf("exit %d, stderr %q", res.exit, res.stderr)
 	}

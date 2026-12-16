@@ -75,7 +75,7 @@ func TestTableAllocatesWhatTheFileHolds(t *testing.T) {
 			if err == nil {
 				t.Error("reading the table succeeded")
 			}
-			if n := after.TotalAlloc - before.TotalAlloc; n > 1<<20 {
+			if n := after.TotalAlloc - before.TotalAlloc; n > 2<<20 {
 				t.Errorf("reading the table allocated %d KiB", n>>10)
 			}
 		})

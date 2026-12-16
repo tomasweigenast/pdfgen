@@ -106,7 +106,7 @@ func TestFetchHTTPGzipBombIsBounded(t *testing.T) {
 		w.Write(bomb)
 	}))
 	defer srv.Close()
-	resp, err := NewDefaultFetcher().Fetch(context.Background(), srv.URL, nil)
+	resp, err := loopbackFetcher().Fetch(context.Background(), srv.URL, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +135,7 @@ func TestFetchHTTPEndlessBodyIsBounded(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	resp, err := NewDefaultFetcher().Fetch(context.Background(), srv.URL, nil)
+	resp, err := loopbackFetcher().Fetch(context.Background(), srv.URL, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,22 +149,18 @@ func TestFetchHTTPEndlessBodyIsBounded(t *testing.T) {
 	}
 }
 
-// A file URL that names a device without end, such as /dev/zero, is cut at
-// the body limit instead of filling memory.
-func TestFetchFileDeviceIsBounded(t *testing.T) {
+// A file URL that names a device, such as /dev/zero, which never ends, is
+// refused: a document only reads regular files.
+func TestFetchFileRejectsDevices(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("no /dev/zero")
 	}
-	defer func(n int64) { maxDecodedBody = n }(maxDecodedBody)
-	maxDecodedBody = 4 << 20
-	resp, err := NewDefaultFetcher().Fetch(context.Background(), "file:///dev/zero", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	n, err := io.Copy(io.Discard, resp.Body)
-	if !errors.Is(err, errBodyTooLarge) || n > maxDecodedBody {
-		t.Fatalf("read %d bytes, err = %v; want errBodyTooLarge within the limit", n, err)
+	for _, u := range []string{"file:///dev/zero", "file:///dev/null"} {
+		resp, err := loopbackFetcher().Fetch(context.Background(), u, nil)
+		if err == nil {
+			resp.Body.Close()
+			t.Errorf("%s was fetched", u)
+		}
 	}
 }
 
@@ -173,7 +169,7 @@ func TestFetchFileDeviceIsBounded(t *testing.T) {
 func TestFetchHTTPRedirectToOtherSchemeFails(t *testing.T) {
 	for _, target := range []string{"file:///etc/passwd", "data:,x", "ftp://example.com/"} {
 		srv := httptest.NewServer(http.RedirectHandler(target, http.StatusFound))
-		_, err := NewDefaultFetcher().Fetch(context.Background(), srv.URL, nil)
+		_, err := loopbackFetcher().Fetch(context.Background(), srv.URL, nil)
 		srv.Close()
 		if err == nil {
 			t.Errorf("redirect to %s was followed", target)
@@ -192,7 +188,7 @@ func TestFetchHTTPEndlessBodyStreams(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	resp, err := NewDefaultFetcher().Fetch(context.Background(), srv.URL, nil)
+	resp, err := loopbackFetcher().Fetch(context.Background(), srv.URL, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,10 +202,10 @@ func TestFetchHTTPEndlessBodyStreams(t *testing.T) {
 func TestFetchBlockPrivateNetworks(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) }))
 	defer srv.Close()
-	if _, body := fetchBody(t, NewDefaultFetcher(), srv.URL, nil); body != "ok" {
+	if _, body := fetchBody(t, loopbackFetcher(), srv.URL, nil); body != "ok" {
 		t.Fatalf("default fetcher: body = %q", body)
 	}
-	f := NewDefaultFetcher()
+	f := loopbackFetcher()
 	f.BlockPrivateNetworks = true
 	// The name resolves to loopback: the check runs on the dialled address,
 	// so names and redirects are covered as well as IP literals.
@@ -247,7 +243,7 @@ func TestFetchRedirectToDisallowedProtocol(t *testing.T) {
 	defer tls.Close()
 	srv := httptest.NewServer(http.RedirectHandler(tls.URL, http.StatusFound))
 	defer srv.Close()
-	f := NewDefaultFetcher()
+	f := loopbackFetcher()
 	f.AllowedProtocols = []string{"http"}
 	_, err := f.Fetch(context.Background(), srv.URL, nil)
 	if err == nil || !strings.Contains(err.Error(), "disallowed protocol") {

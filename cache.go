@@ -10,9 +10,10 @@ import (
 // Cache keeps the images that renderings load, so that the renderings
 // sharing it fetch and decode each image only once. Images are kept by URL,
 // orientation and image options (OptimizeImages, JPEGQuality and DPI): a
-// rendering asking for other image options loads its own copy. They are kept
-// whatever fetcher loaded them, so a cache is only shared by renderings
-// whose fetchers may read the same resources.
+// rendering asking for other image options loads its own copy. They are also
+// kept by fetcher: a rendering gets an image only if it was loaded by the
+// same fetcher, or by a DefaultFetcher with the same settings and headers,
+// for a document allowed to load the same resources.
 //
 // A cache keeps its images until it is no longer referenced: its memory
 // grows with the number of different images that the renderings sharing it
@@ -29,8 +30,29 @@ type Cache struct {
 	dir string
 }
 
+// CacheOption adjusts a Cache. This version defines none: the parameter of
+// NewCache and NewDiskCache lets later versions add options, such as a
+// bound on the memory of the cache, without changing their signatures.
+type CacheOption func(*cacheConfig)
+
+// cacheConfig collects the options of a cache.
+type cacheConfig struct{}
+
+func newCacheConfig(opts []CacheOption) *cacheConfig {
+	c := &cacheConfig{}
+	for _, o := range opts {
+		if o != nil {
+			o(c)
+		}
+	}
+	return c
+}
+
 // NewCache returns an empty cache kept in memory.
-func NewCache() *Cache { return &Cache{images: images.NewCache()} }
+func NewCache(o ...CacheOption) *Cache {
+	_ = newCacheConfig(o)
+	return &Cache{images: images.NewCache()}
+}
 
 // NewDiskCache returns an empty cache that writes the bytes of the images in
 // files of a new folder inside dir, which is created if needed, and keeps the
@@ -41,7 +63,8 @@ func NewCache() *Cache { return &Cache{images: images.NewCache()} }
 // Each cache has a folder of its own, so that several caches can share dir,
 // in this or in other processes, and a folder left by a cache that was not
 // closed is never read: the images that it holds may have changed since.
-func NewDiskCache(dir string) (*Cache, error) {
+func NewDiskCache(dir string, o ...CacheOption) (*Cache, error) {
+	_ = newCacheConfig(o)
 	dir, err := filepath.Abs(dir)
 	if err != nil {
 		return nil, err
@@ -66,7 +89,9 @@ func NewDiskCache(dir string) (*Cache, error) {
 // Close removes the files that the cache wrote, and its folders if they are
 // left empty. Errors while removing them are ignored. Close does nothing for a
 // memory cache, and can be called more than once. Renderings using the cache
-// must not run during or after Close.
+// must not run during or after Close, and the documents rendered with a disk
+// cache read the bytes of their images from its files when they are
+// written: close the cache once they have been written.
 func (c *Cache) Close() error {
 	if c == nil || c.disk == nil {
 		return nil

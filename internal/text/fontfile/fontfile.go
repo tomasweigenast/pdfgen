@@ -31,8 +31,10 @@
 // cannot be recovered. For that reason only files found by the system font
 // index or in configured font directories are opened through this package;
 // font data that comes from documents, URLs or other untrusted locations is
-// read into memory instead. Writing fonts in place while a render runs is
-// not supported.
+// read into memory instead. Of those files, only the ones that the process
+// and the other users may not write, such as the system fonts that root
+// owns, are mapped: the fonts of the user running the process are read
+// into memory too.
 package fontfile
 
 import (
@@ -40,9 +42,21 @@ import (
 	"fmt"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
+
+// mapWritable makes files be mapped even when the process may write them.
+// Only tests set it, through MapWritableFilesForTest.
+var mapWritable atomic.Bool
+
+// MapWritableFilesForTest makes the files that the test writes itself be
+// mapped like system fonts, until it ends.
+func MapWritableFilesForTest(t testing.TB) {
+	mapWritable.Store(true)
+	t.Cleanup(func() { mapWritable.Store(false) })
+}
 
 // strict makes lifetime misuse panic. It is on under go test only.
 var strict = testing.Testing()
@@ -104,7 +118,7 @@ func Open(path string) (*File, error) {
 	}
 	mu.Unlock()
 
-	data, unmap, err := load(fd, st.Size())
+	data, unmap, err := load(fd, st)
 	if err != nil {
 		return nil, err
 	}

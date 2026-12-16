@@ -249,3 +249,37 @@ func TestExponentialNestedImagesFailTheImage(t *testing.T) {
 	}
 	t.Errorf("rendering did not fail, logs: %q", logs.Lines())
 }
+
+// maskFanOut returns an SVG document whose masks each hold two shapes masked
+// by the previous mask, depth deep: each use of the last one draws 2^depth
+// groups.
+func maskFanOut(depth int) string {
+	var b strings.Builder
+	b.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><defs><mask id="m0"><rect width="100" height="100" fill="white"/></mask>`)
+	for i := 1; i < depth; i++ {
+		fmt.Fprintf(&b, `<mask id="m%d"><rect width="100" height="100" fill="white" mask="url(#m%d)"/><rect width="99" height="100" fill="white" mask="url(#m%d)"/></mask>`, i, i-1, i-1)
+	}
+	fmt.Fprintf(&b, `</defs><rect width="100" height="100" mask="url(#m%d)"/></svg>`, depth-1)
+	return b.String()
+}
+
+// A document that fails is drawn as nothing: the groups it drew before it
+// failed are taken back. Masks that fan out drew groups until the limit of
+// nodes of the image, and kept them: 3 kB of SVG made 15 MB of PDF.
+func TestFailedImageLeavesNothingInThePage(t *testing.T) {
+	pdf, lines := renderSVG(t, maskFanOut(20))
+	failed := false
+	for _, line := range lines {
+		failed = failed || strings.Contains(line, "Failed to render SVG image")
+	}
+	if !failed {
+		t.Fatalf("rendering did not fail, logs: %q", lines)
+	}
+	if len(pdf) > 50_000 {
+		t.Errorf("%d bytes of PDF for a failed image", len(pdf))
+	}
+	empty, _ := renderSVG(t, `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"/>`)
+	if d := len(pdf) - len(empty); d > 1000 {
+		t.Errorf("the failed image adds %d bytes to the PDF", d)
+	}
+}

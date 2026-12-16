@@ -13,4 +13,7 @@
 //
 // Every object added is written, in the order it was added, and dictionaries
 // keep the order of their keys, so the same calls give the same file.
+//
+// NewDict panics on malformed arguments, such as a key that is not a name:
+// they are mistakes of the program, not of its input.
 package pdfwriter

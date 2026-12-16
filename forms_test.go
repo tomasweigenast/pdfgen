@@ -66,8 +66,8 @@ func TestPageFormsListTheControls(t *testing.T) {
 		t.Fatalf("got %d forms, want 3", len(forms))
 	}
 	want := [][]pdfgen.FormControl{
-		{{Element: "input", Name: "outside", Rect: [4]float64{0, 0, 50, 10}}},
-		{{Element: "input", Type: "checkbox", Name: "inside", Rect: [4]float64{0, 10, 50, 20}}},
+		{{Element: "input", Name: "outside", Rect: pdfgen.Rect{0, 0, 50, 10}}},
+		{{Element: "input", Type: "checkbox", Name: "inside", Rect: pdfgen.Rect{0, 10, 50, 20}}},
 		nil,
 	}
 	for i, form := range forms {

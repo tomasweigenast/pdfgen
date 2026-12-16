@@ -137,7 +137,7 @@ func TestRenderingsReleaseGoroutinesAndFiles(t *testing.T) {
 			return h
 		}},
 		{name: "cancelled context", html: func(t *testing.T) *pdfgen.HTML {
-			base := pdfgen.NewDefaultFetcher()
+			base := localFetcher()
 			cancelled := fetcherFunc(func(ctx context.Context, url string, headers http.Header) (*pdfgen.Response, error) {
 				ctx, cancel := context.WithCancel(ctx)
 				cancel()
@@ -217,18 +217,18 @@ func TestSourcesFromURLReleaseConnections(t *testing.T) {
 	srv := httptest.NewServer(http.FileServer(http.Dir(testutil.ResourcePath(t, ""))))
 	defer srv.Close()
 	checkReleased(t, func() {
-		h, err := pdfgen.HTMLFromURL(srv.URL + "/doc1.html")
+		h, err := pdfgen.HTMLFromURL(srv.URL+"/doc1.html", withLocal())
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := pdfgen.HTMLGuess(srv.URL + "/doc1.html"); err != nil {
+		if _, err := pdfgen.HTMLGuess(srv.URL+"/doc1.html", withLocal()); err != nil {
 			t.Fatal(err)
 		}
-		css, err := pdfgen.CSSFromURL(srv.URL + "/user.css")
+		css, err := pdfgen.CSSFromURL(srv.URL+"/user.css", withLocal())
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := pdfgen.CSSGuess(srv.URL + "/sheet2.css"); err != nil {
+		if _, err := pdfgen.CSSGuess(srv.URL+"/sheet2.css", withLocal()); err != nil {
 			t.Fatal(err)
 		}
 		opts := pdfgen.Options{Stylesheets: []*pdfgen.CSS{css}, FontConfig: pdfgen.NewFontConfiguration()}

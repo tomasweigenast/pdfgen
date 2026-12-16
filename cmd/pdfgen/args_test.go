@@ -78,41 +78,19 @@ func TestHelpAfterAMistakeIsStillAMistake(t *testing.T) {
 	}
 }
 
-func TestAmbiguousAbbreviationIsAnError(t *testing.T) {
-	res := runCmd(t, "", "--pdf", "a.html", "o.pdf")
-	want := "pdfgen: error: ambiguous option: --pdf could match --pdf-identifier, --pdf-variant, --pdf-version, --pdf-forms, --pdf-tags\n"
-	if res.exit != 2 || !bytes.HasSuffix(res.stderr, []byte(want)) {
-		t.Errorf("exit %d, stderr %q", res.exit, res.stderr)
-	}
-	res = runCmd(t, "", "--ver", "a.html", "o.pdf")
-	want = "pdfgen: error: ambiguous option: --ver could match --version, --verbose\n"
-	if res.exit != 2 || !bytes.HasSuffix(res.stderr, []byte(want)) {
-		t.Errorf("exit %d, stderr %q", res.exit, res.stderr)
-	}
-	// The whole word is reported, with its value.
-	res = runCmd(t, "", "--pdf=x", "a.html", "o.pdf")
-	if res.exit != 2 || !bytes.Contains(res.stderr, []byte("ambiguous option: --pdf=x could match")) {
-		t.Errorf("exit %d, stderr %q", res.exit, res.stderr)
-	}
-	// Ambiguity is found whatever the position of the word.
-	res = runCmd(t, "", "-s", "x.css", "a.html", "o.pdf", "--pdf")
-	if res.exit != 2 || !bytes.Contains(res.stderr, []byte("ambiguous option")) {
-		t.Errorf("exit %d, stderr %q", res.exit, res.stderr)
-	}
-}
-
-func TestUniqueAbbreviationIsAccepted(t *testing.T) {
-	// --uncompressed is a prefix of one option only; --pdf-v is not (version
-	// and variant) but --pdf-vers is.
-	res := runCmd(t, page, "--uncompressed", "--pdf-vers=1.4", "-", "-")
-	if res.exit != 0 {
-		t.Fatalf("exit %d, stderr %q", res.exit, res.stderr)
-	}
-	if !bytes.Contains(res.stdout, []byte("%PDF-1.4")) || bytes.Contains(res.stdout, []byte("/FlateDecode")) {
-		t.Errorf("the options were not applied: %.20q", res.stdout)
-	}
-	if res := runCmd(t, page, "--pdf-v", "-", "-"); res.exit != 2 {
-		t.Errorf("--pdf-v: exit %d", res.exit)
+// Long options are spelled in full: an abbreviation, even one that matches
+// a single option, is not an option.
+func TestAbbreviationsAreRefused(t *testing.T) {
+	for _, args := range [][]string{
+		{"--uncompressed", "-", "-"},
+		{"--pdf-vers=1.4", "-", "-"},
+		{"-", "-", "--pdf"},
+		{"--ver", "-", "-"},
+	} {
+		res := runCmd(t, page, args...)
+		if res.exit != 2 || !bytes.Contains(res.stderr, []byte("pdfgen: error: unrecognized arguments: ")) {
+			t.Errorf("%v: exit %d, stderr %q", args, res.exit, res.stderr)
+		}
 	}
 }
 
@@ -151,7 +129,7 @@ func TestAttachedShortOptionValue(t *testing.T) {
 		})
 	}
 	t.Run("JPEG quality", func(t *testing.T) {
-		for _, a := range [][]string{{"-j10"}, {"-j=10"}, {"-j", "10"}, {"--jpeg-quality=10"}, {"--jpeg", "10"}, {"-j-5"}} {
+		for _, a := range [][]string{{"-j10"}, {"-j=10"}, {"-j", "10"}, {"--jpeg-quality=10"}, {"--jpeg-quality", "10"}, {"-j-5"}} {
 			args := append(a, "-", "-")
 			if res := runCmd(t, "<div>", args...); res.exit != 0 {
 				t.Errorf("%v: exit %d, stderr %q", a, res.exit, res.stderr)
@@ -343,8 +321,8 @@ func TestInfoPrintsTheSystemAndTheBuild(t *testing.T) {
 	if short.exit != 0 || string(short.stdout) != out {
 		t.Errorf("-i: exit %d, stdout %q", short.exit, short.stdout)
 	}
-	if res := runCmd(t, "", "--inf", "--version"); !strings.HasPrefix(string(res.stdout), "System: ") {
-		t.Errorf("--inf did not print the information first: %q", res.stdout)
+	if res := runCmd(t, "", "--info", "--version"); !strings.HasPrefix(string(res.stdout), "System: ") {
+		t.Errorf("--info did not print the information first: %q", res.stdout)
 	}
 }
 
@@ -449,7 +427,7 @@ func TestZoomAtTheLimitIsAccepted(t *testing.T) {
 func TestNoTimeLeftFailsHTTPRequests(t *testing.T) {
 	root := testutil.HTTPServer(t)
 	for _, n := range []string{"0", "-1"} {
-		res := runCmd(t, "", "-t", n, root+"/gzip", "-")
+		res := runCmd(t, "", "--allow-private-networks", "-t", n, root+"/gzip", "-")
 		if res.exit != 1 || !bytes.HasPrefix(res.stderr, []byte("pdfgen: ")) ||
 			!bytes.Contains(res.stderr, []byte("timeout")) && !bytes.Contains(res.stderr, []byte("deadline")) {
 			t.Errorf("-t %s: exit %d, stderr %q", n, res.exit, res.stderr)
@@ -457,7 +435,7 @@ func TestNoTimeLeftFailsHTTPRequests(t *testing.T) {
 	}
 	// Huge limits must not overflow into a negative or arbitrary one.
 	for _, n := range []string{"30", "10000000000", "20000000000", "9223372036854775807"} {
-		if res := runCmd(t, "", "-t", n, root+"/gzip", "-"); res.exit != 0 {
+		if res := runCmd(t, "", "--allow-private-networks", "-t", n, root+"/gzip", "-"); res.exit != 0 {
 			t.Errorf("-t %s: exit %d, stderr %q", n, res.exit, res.stderr)
 		}
 	}
@@ -467,8 +445,10 @@ func TestNoTimeLeftFailsHTTPRequests(t *testing.T) {
 	}
 }
 
-func TestBlockPrivateNetworksOption(t *testing.T) {
-	for args, want := range map[string]bool{"in out": false, "--block-private-networks in out": true} {
+func TestPrivateNetworksOption(t *testing.T) {
+	for args, want := range map[string]bool{
+		"in out": false, "--block-private-networks in out": false, "--allow-private-networks in out": true,
+	} {
 		cfg, err := parseArgs(strings.Fields(args))
 		if err != nil {
 			t.Fatal(err)
@@ -477,8 +457,8 @@ func TestBlockPrivateNetworksOption(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if f.BlockPrivateNetworks != want {
-			t.Errorf("%s: BlockPrivateNetworks = %v", args, f.BlockPrivateNetworks)
+		if f.AllowPrivateNetworks != want {
+			t.Errorf("%s: AllowPrivateNetworks = %v", args, f.AllowPrivateNetworks)
 		}
 	}
 }

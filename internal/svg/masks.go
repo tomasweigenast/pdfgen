@@ -14,6 +14,10 @@ func init() {
 	paintMask = paintMaskNode
 }
 
+// maskGroupNodes is the cost of the group of a use of a mask in drawn nodes:
+// a group holds kilobytes of memory while the document is written.
+const maskGroupNodes = 8
+
 // paintMaskNode applies the mask element to node as a soft mask: a
 // luminosity one, or an alpha one when its mask-type is alpha (CSS Masking
 // 1 §8.1).
@@ -57,6 +61,11 @@ func paintMaskNode(s *SVG, node, mask *Node, fontSize float64) {
 		width, height = widthRef, heightRef
 	}
 
+	// Each use of a mask draws its content again in a group of its own: a
+	// mask whose content uses masks fans out. The group counts as
+	// maskGroupNodes nodes, for the document and against the limit of
+	// the image.
+	s.visitGroup(maskGroupNodes)
 	svgStream := s.stream
 	s.stream = s.stream.SetAlphaState(x, y, width, height, mode)
 	s.drawNode(mask, fontSize, true, nil)
@@ -101,8 +110,10 @@ func (m *maskImage) Draw(s *stream.Stream, w, h float64, _ string) {
 	if !s.NodesLeft() {
 		return
 	}
+	checkpoint := s.Checkpoint()
 	defer func() {
 		if r := recover(); r != nil {
+			s.Rollback(checkpoint)
 			logging.Errorf(s.Logger(), "Failed to render SVG mask of %s", m.image.baseURL)
 			logging.Debugf(s.Logger(), "Error while rendering SVG mask: %v", r)
 		}

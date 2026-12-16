@@ -36,18 +36,18 @@ func newStages(b *testing.B, name string, fonts *FontConfiguration) *stages {
 }
 
 func (s *stages) cascade(b *testing.B) {
-	env := &cascade.Environment{MediaType: s.h.mediaType, Fetcher: s.h.fetcher, FontConfig: s.fonts.config}
+	env := &cascade.Environment{MediaType: s.h.mediaType, Fetcher: internalFetcher(s.h.fetcher), FontConfig: s.fonts.config}
 	collector := targets.NewCollector()
 	styleFor, err := cascade.ComputeAll(s.h.doc, cascade.Options{Environment: env, Targets: collector})
 	if err != nil {
 		b.Fatal(err)
 	}
-	getImage := images.NewGetter(context.Background(), s.h.fetcher, nil, images.Options{FontConfig: s.fonts.config})
+	getImage := images.NewGetter(context.Background(), internalFetcher(s.h.fetcher), nil, images.Options{FontConfig: s.fonts.config})
 	s.styleFor = styleFor
 	s.builder = &boxes.Builder{
 		StyleFor:  styleFor,
 		GetImage:  getImage,
-		InlineSVG: svg.NewInlineLoader(context.Background(), s.h.fetcher, getImage, s.fonts.config, nil, nil),
+		InlineSVG: svg.NewInlineLoader(context.Background(), internalFetcher(s.h.fetcher), getImage, s.fonts.config, nil, nil),
 		Targets:   collector,
 	}
 }

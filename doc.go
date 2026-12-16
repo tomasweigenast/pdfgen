@@ -45,11 +45,31 @@
 // skipped; only fatal errors, such as a [FatalError] returned by a fetcher,
 // make the rendering fail.
 //
+// # Errors
+//
+// The errors of the package can be tested with errors.As and errors.Is
+// against the exported types and values only: [InputError] for an invalid
+// option or argument, [ErrUninitialized] for a value that was not made by
+// the functions of the package, [FatalError], [FetchError] and [HTTPError]
+// for fetching, and context.Canceled or context.DeadlineExceeded for a
+// rendering or a writing stopped by its context. The errors of the system,
+// such as an *fs.PathError, stay in the chain of the errors that wrap them.
+// The text of the messages is not stable and may change in any version.
+//
 // # Concurrency
 //
-// Different documents can be rendered at the same time, and a [Document] can
-// be written by several goroutines at once. A [Cache] can be shared by
-// concurrent renderings. A [FontConfiguration] can be shared too, but the
-// renderings and writings using it take turns. A [CounterStyle] must not be
-// used by two renderings at the same time.
+// Different documents can be rendered at the same time, an [HTML] can be
+// rendered by several goroutines at once, and a [Document] can be written by
+// several goroutines at once. A [Cache] can be shared by concurrent
+// renderings; close it only once they have ended and their documents have
+// been written. A [FontConfiguration] can be shared too, but the renderings
+// and writings using it take turns. A [CounterStyle] must not be used by two
+// renderings at the same time. A [Finisher] runs once per writing, and
+// concurrently for concurrent writings.
+//
+// # Compatibility
+//
+// Write [Options] literals with field names: fields are added in new
+// versions, and a new field defaults to its zero value, which keeps the
+// behavior of the versions without it.
 package pdfgen

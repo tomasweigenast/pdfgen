@@ -1,236 +1,41 @@
 # pdfgen
 
-HTML/CSS to PDF rendering engine written in pure Go.
+HTML/CSS to PDF in pure Go. Built for print: page sizes and margins, running
+headers and footers, counters, footnotes, bookmarks, tables that split across
+pages, and tagged, accessible and archival PDF.
 
-pdfgen lays out HTML and CSS for paged media and writes PDF files. It targets print: page sizes and margins, margin boxes, running headers and footers, counters, footnotes, cross references and bookmarks.
-
-Inspired by [WeasyPrint](https://github.com/Kozea/WeasyPrint).
-
-> **Status:** usable for documents such as invoices, reports, books and tickets, including tagged, accessible and archival PDF files with forms and attachments.
-
-## Features
-
-- Pure Go, deterministic output; builds with cgo shape text with HarfBuzz (see [Text shaping](#text-shaping)).
-- HTML5 parsing, CSS 2.1 and the modules that matter for print:
-  - Paged Media and Generated Content for Paged Media: `@page` rules and selectors, named pages, the 16 margin boxes, page counters, running elements, `string-set`, `target-counter`, footnotes, leaders, bleed and crop marks;
-  - Fragmentation, including tables split across pages with repeated headers;
-  - Flexbox, Grid and Multi-column layout;
-  - Fonts 4 (`@font-face`, system fonts, OpenType features, variable fonts), Text 3 (hyphenation, line breaking, justification, bidirectional text), Colors 4/5, gradients, transforms and `@counter-style`.
-- Text shaping with ligatures, kerning and complex scripts; color fonts (COLR, SVG and bitmap glyphs).
-- Images: PNG, JPEG, GIF, WebP, BMP, TIFF and SVG, with a built-in SVG renderer.
-- PDF output: subset fonts (TrueType, CFF, CID-keyed CFF, variable fonts at their instance, bitmap fonts), links, named destinations, outlines, document metadata, optional image recompression and resolution limits.
-- Tagged PDF for accessibility, PDF form fields from HTML form controls, embedded attachments, XMP metadata, ICC color profiles (`@color-profile`, `device-cmyk()`) and output intents.
-- PDF/A (1b, 2b, 3b, 2u, 3u, 4u, 1a, 2a, 3a, 4e, 4f), PDF/UA (1, 2) and PDF/X (1a, 3, 4, 5g) variants; see [PDF standards](#pdf-standards).
-- Fuzz-tested parsers and explicit resource limits; see [Untrusted documents](#untrusted-documents).
-
-## Supported CSS
-
-Besides CSS 2.1 and the print modules above, pdfgen supports these properties
-and values. Declarations it cannot honor are ignored with a warning.
-
-- **Grid:** `repeat(auto-fill, <fixed track list>)` and
-  `repeat(auto-fit, <fixed track list>)` in `grid-template-columns` and
-  `grid-template-rows`; `auto-fit` collapses the repeated tracks that hold no
-  item, with their gaps. Line placement with named lines and occurrence counts
-  (`name 2`, `name -1`, `span name 2`) and negative line numbers. `inline-grid`
-  shrinks to the sum of its columns and aligns on the baseline of its first
-  row. An axis keeps at most 10000 tracks.
-- **Overflow:** `overflow-x`, `overflow-y` and the two-value `overflow`,
-  including `clip`. In paged media `auto` and `scroll` clip like `hidden`.
-- **Keywords and colors:** the `unset` keyword on every property, and
-  `color-mix()` in `srgb`, `srgb-linear`, `oklab` and `oklch` (2 to 16 colors,
-  nested at most 8 deep; other color spaces make the declaration invalid).
-- **Intrinsic sizes:** `min-content`, `max-content`, `fit-content` and
-  `fit-content(<length-percentage>)` for `width`, `min-width`, `max-width` and
-  their logical forms. For `height` and its relatives they behave as `auto`.
-  Tables, table cells and replaced elements treat them as `auto`.
-- **Text wrapping:** `text-wrap`, `text-wrap-mode` and `text-wrap-style`.
-  `balance` works on blocks of 2 to 10 lines; `stable` and `pretty` behave as
-  `auto`. `white-space` also sets `text-wrap-mode`.
-- **Text decoration:**
-  - `text-shadow` lists of `<color>? && <length>{2,3}`, drawn under the text
-    and its decorations, and under the text of the sibling text runs of the
-    same box. Blur radii draw a Gaussian blur as vector soft masks, with no
-    rasterizing; in PDF/A-1, PDF/X-1a and PDF/X-3, which forbid
-    transparency, blurred shadows are drawn sharp and shadows with
-    transparency are left out, with a warning. At most 32 shadows per list
-    are drawn. Shadows of color glyphs are not drawn.
-  - `text-emphasis` and its longhands: dot, circle, double-circle, triangle,
-    sesame or a string character, over or under horizontal text. Marks take no
-    line space, so add `line-height` or padding where they would overlap, and
-    they are not extracted as text.
-- **Effects:** `filter` lists of `blur()`, `drop-shadow()`, `brightness()`,
-  `contrast()`, `grayscale()`, `invert()`, `opacity()`, `saturate()` and
-  `sepia()`, applied in order to the composited element as vector groups,
-  blend modes and soft masks, with nothing rasterized. `grayscale()`,
-  `sepia()` and `saturate()` weigh the channels with the luminance of PDF
-  blend modes, so their grays differ from browsers by a few levels.
-  `hue-rotate()` is skipped with a warning, the rest of the list still
-  applying. At most 16 functions of a list are drawn, and blurs nested in
-  other blurs are left out (shadows drawn sharp) with a warning, as each blur
-  makes readers paint its content up to 2048 times. `mask-image` layers
-  (images, SVG, gradients, and `url(#id)` references to SVG `<mask>`
-  elements of the document) composited by `mask-composite` (`add`,
-  `subtract`, `intersect`, `exclude`), together with `mask-mode`,
-  `mask-repeat`, `mask-position`, `mask-size`, `mask-origin`, `mask-clip`,
-  the `mask` shorthand, `mask-border` and its longhands, and `mask-type` on
-  `<mask>` elements. A `<mask>` reference draws its content over the border
-  box with `maskUnits` and `maskContentUnits`; a reference to a missing
-  element or to anything but a `<mask>` is a transparent layer, with a
-  warning. At most 32 layers of a mask are drawn, a page holds at most 1024
-  masks and effects nest at most 64 deep. `url()` filter references are
-  ignored with a warning. Filters and masks are left out in PDF/A-1,
-  PDF/X-1a and PDF/X-3.
-- **Vertical writing:** `writing-mode: vertical-rl | vertical-lr` and
-  `text-orientation: mixed | upright`, on the root element only (a different
-  `writing-mode` on a descendant is ignored). Tables, flex, grid, floats and
-  multi-column containers inside a vertical document are laid out
-  horizontally and placed as an image, so they do not split across pages.
-  Color glyphs are not drawn in vertical text.
-
-```html
-<style>
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, 120px); gap: 8px }
-  .badge { width: fit-content; color: color-mix(in oklab, red 30%, white) }
-  h1 { text-wrap: balance; text-shadow: 1px 1px #0006; text-emphasis: filled dot }
-  .stamp { filter: sepia(.8) drop-shadow(2px 2px 3px #0006); mask: linear-gradient(black, transparent), url(#holes) subtract }
-</style>
-```
+No browser, no external process. About 4 to 17 times faster than WeasyPrint
+with less memory ([benchmarks](#benchmarks)).
 
 ## Quick start
 
-Building from source requires Go 1.27 or later. Prebuilt binaries do not require Go.
-
-### Downloads
-
-Download archives and the checksum file from [GitHub Releases](https://github.com/tomasweigenast/pdfgen/releases).
-Supported targets: macOS, Linux and Windows, each for AMD64 and ARM64. Extract
-`pdfgen` (or `pdfgen.exe`) and put it on your PATH. Direct binaries use system or
-document-provided fonts. Archives include third-party dictionary notices and
-source data in `third-party/hyphenation`.
-
-For example, verify an archive with the matching release checksum file (replace
-`0.4.0` with the version you downloaded):
-
-```sh
-# Linux (checks downloaded files and skips other targets):
-sha256sum --ignore-missing -c pdfgen_0.4.0_checksums.txt
-# macOS (compare the result with the matching line in the checksum file):
-shasum -a 256 pdfgen_0.4.0_darwin_arm64.tar.gz
-```
-
-```powershell
-Get-FileHash .\pdfgen_0.4.0_windows_amd64.zip -Algorithm SHA256
-# Compare with that filename in pdfgen_0.4.0_checksums.txt.
-```
-
-### Docker
-
-The image at `ghcr.io/tomasweigenast/pdfgen` supports Linux AMD64 and ARM64 and
-includes DejaVu fonts and CA certificates. It runs as non-root. Give the selected
-user write permission to the mounted output directory:
-
-```sh
-docker run --rm \
-  --user "$(id -u):$(id -g)" \
-  -v "$PWD:/work" \
-  ghcr.io/tomasweigenast/pdfgen:0.4.0 input.html output.pdf
-
-cat input.html | docker run --rm -i \
-  ghcr.io/tomasweigenast/pdfgen:0.4.0 - - > output.pdf
-```
-
-Mount additional fonts read-only at `/usr/share/fonts/custom`, for example
-`-v "$PWD/fonts:/usr/share/fonts/custom:ro"`. Exact version tags and digests can
-be pinned; stable `latest`, minor and (from 1.0) major aliases are also available.
-Release candidates only receive their exact version tag.
-
-### From source
+### Command line
 
 ```sh
 go install github.com/tomasweigenast/pdfgen/cmd/pdfgen@latest
-# or, from a checkout:
-go build -o pdfgen ./cmd/pdfgen
-```
 
-## Command line
-
-```sh
 pdfgen invoice.html invoice.pdf          # a file
 pdfgen https://example.org/ example.pdf  # a URL
 cat invoice.html | pdfgen - - > out.pdf  # standard input and output
+pdfgen --pdf-variant pdf/a-3b --pdf-tags invoice.html invoice.pdf  # archival, accessible
 ```
 
-Relative references of standard input resolve against the current directory;
-`-u` sets another base URL, and `-u ''` none.
+Prebuilt binaries (macOS, Linux, Windows) are on
+[GitHub Releases](https://github.com/tomasweigenast/pdfgen/releases), and there
+is a container:
 
-Long options can be abbreviated as long as the abbreviation is unique
-(`--no-http` for `--no-http-redirects`), take their value as the next argument
-or after `=` (`--dpi=150`), and short options can be grouped (`-pq`) or take
-their value attached (`-j80`). `pdfgen -h` lists them all:
+```sh
+docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/work" \
+  ghcr.io/tomasweigenast/pdfgen input.html output.pdf
+```
 
-| Group | Option | Meaning |
-|---|---|---|
-| | `-h`, `--help` | show the help and exit |
-| | `-i`, `--info` | print information about the system and exit |
-| | `--version` | print the version and exit |
-| Rendering | `-s`, `--stylesheet STYLESHEET` | user stylesheet, a file path or a URL; repeatable |
-| | `-a`, `--attachment ATTACHMENT` | file to embed in the PDF; repeatable |
-| | `--attachment-relationship RELATIONSHIP` | relationship of the next attachment, such as `Source` or `Data`; repeatable |
-| | `--pdf-identifier IDENTIFIER` | identifier of the PDF file |
-| | `--pdf-variant VARIANT` | PDF standard to conform to, such as `pdf/a-3b` or `pdf/ua-1` |
-| | `--pdf-version VERSION` | version of the PDF format, such as `1.7` |
-| | `--pdf-forms` | turn form controls into PDF form fields |
-| | `--pdf-tags` | tag the PDF for accessibility |
-| | `--uncompressed-pdf` | write the PDF without compressing it, to ease debugging |
-| | `--xmp-metadata XMP` | XMP metadata file to embed; repeatable |
-| | `--custom-metadata` | store custom `meta` elements in the PDF metadata |
-| | `--output-intent INTENT` | `srgb`, `device-cmyk` or a color profile name |
-| | `-p`, `--presentational-hints` | turn presentational HTML attributes into styles |
-| | `--optimize-images` | recompress images losslessly as tightly as possible |
-| | `-j`, `--jpeg-quality QUALITY` | recompress JPEG images at this quality, 1 to 100 |
-| | `-D`, `--dpi DPI` | highest resolution of images; larger ones are scaled down |
-| | `--full-fonts` | embed whole font files instead of subsets |
-| | `--hinting` | keep the hinting instructions of embedded fonts |
-| | `-c`, `--cache-folder FOLDER` | keep the image cache in this folder, removed at the end |
-| | `-z`, `--zoom FACTOR` | scale the pages of the PDF |
-| | `--shaper SHAPER` | text shaping engine: `auto`, `harfbuzz` or `gotext`; see [Text shaping](#text-shaping) |
-| HTML | `-e`, `--encoding ENCODING` | character encoding of the input |
-| | `-m`, `--media-type TYPE` | media type that media queries match, `print` by default |
-| | `-u`, `--base-url URL` | URL that relative references of the input resolve against |
-| URL fetcher | `-t`, `--timeout SECONDS` | time limit of HTTP requests |
-| | `--allowed-protocols PROTOCOLS` | only fetch URLs of these comma-separated protocols |
-| | `--no-http-redirects` | do not follow HTTP redirects |
-| | `--block-private-networks` | do not connect to loopback, private or link-local addresses; with a proxy from the environment, the proxy is checked instead of the host |
-| | `--fail-on-http-errors` | stop at the first HTTP error |
-| | `--http-header NAME:VALUE` | add a header to HTTP requests; repeatable |
-| Logging | `-v`, `--verbose` | show warnings and the steps of the rendering |
-| | `-d`, `--debug` | show debugging messages too |
-| | `-q`, `--quiet` | hide every message |
+All options, exit codes and checksums: [docs/cli.md](docs/cli.md).
 
-Warnings about invalid or unsupported content, such as a broken declaration or
-an image that cannot be loaded, go to standard error and do not stop the
-conversion.
-
-Exit status:
-
-| Status | Meaning |
-|---|---|
-| 0 | the PDF was written (or `--help`, `--info`, `--version`) |
-| 1 | the conversion failed, for example an input or an XMP metadata file that cannot be read; nothing is written |
-| 2 | the command line is wrong: an unknown option, a missing argument or an invalid value |
-
-## Go library
+### Go library
 
 ```sh
 go get github.com/tomasweigenast/pdfgen
 ```
-
-The examples below are also in [`example_test.go`](example_test.go), where
-`go test` runs them. The [package documentation](https://pkg.go.dev/github.com/tomasweigenast/pdfgen)
-describes every type and option.
-
-### Render to a file or a writer
 
 ```go
 doc, err := pdfgen.HTMLFromString(`
@@ -248,288 +53,194 @@ if err := doc.WriteFile("hello.pdf", pdfgen.Options{}); err != nil {
 }
 ```
 
-`HTMLFromFile`, `HTMLFromURL`, `HTMLFromReader` and `HTMLGuess` (a URL or a
-path) load other sources. Source options set the base URL, the encoding, the
-fetcher and the media type:
+`WritePDF` writes to any `io.Writer`, such as an HTTP response. `HTMLFromFile`,
+`HTMLFromURL` and `HTMLFromReader` load other sources. More in
+[docs/library.md](docs/library.md) and on
+[pkg.go.dev](https://pkg.go.dev/github.com/tomasweigenast/pdfgen).
+
+## Examples
+
+Complete, runnable programs are in [examples/](examples): `go run ./examples/invoice`.
+Sample output: [invoice](examples/invoice/invoice.pdf),
+[PDF/A-3b with attachment](examples/archival/invoice.pdf),
+[merged document](examples/merge/book.pdf).
+
+### Invoice from a Go template
+
+Fill an `html/template` and render the result
+([examples/invoice](examples/invoice)):
 
 ```go
-doc, err := pdfgen.HTMLFromFile("page.html", pdfgen.WithBaseURL("https://example.org/"))
-```
-
-`WritePDF` writes to any `io.Writer`, such as an HTTP response:
-
-```go
-var buf bytes.Buffer
-if err := doc.WritePDF(&buf, pdfgen.Options{}); err != nil {
-	log.Fatal(err)
+var page bytes.Buffer
+if err := invoiceTemplate.Execute(&page, invoice); err != nil {
+	return err
 }
-```
-
-### Options
-
-User stylesheets and the other options go in `Options`. Its zero value gives
-the defaults; each field says whether it applies when the document is rendered,
-when the PDF file is written, or both.
-
-```go
-opts := pdfgen.Options{
-	Stylesheets:    []*pdfgen.CSS{pdfgen.CSSFromString(`@page { size: A5 } body { font-size: 11pt }`)},
-	OptimizeImages: true,         // recompress images losslessly
-	JPEGQuality:    80,           // recompress JPEG images
-	DPI:            150,          // scale down larger images
-	Zoom:           1.25,         // scale the pages of the PDF file
-	PDFVersion:     "1.7",        // version in the header of the file
-	PDFIdentifier:  []byte("id"), // first element of the file identifier
+html, err := pdfgen.HTMLFromString(page.String())
+if err != nil {
+	return err
 }
+return html.WriteFile("invoice.pdf", pdfgen.Options{})
 ```
 
-Stylesheets can also come from files and URLs (`CSSFromFile`, `CSSFromURL`,
-`CSSFromReader`, `CSSGuess`). `PresentationalHints` turns attributes such as
-`bgcolor` into styles, `FullFonts` and `Hinting` control font embedding, and a
-`FontConfiguration` or a `CounterStyle` can be shared between renderings.
+### Headers, footers and "Page N of M"
 
-### Text shaping
+Page furniture is plain CSS, in the margin boxes of `@page`. A table header
+repeats on every page the table spans:
 
-`Shaper` (`--shaper`) chooses the engine that turns text into glyphs:
-`ShaperAuto` (`auto`, the default) uses HarfBuzz when the build includes it and
-the Go engine (`ShaperGoText`, `gotext`) otherwise. `ShaperHarfBuzz`
-(`harfbuzz`) needs a build with cgo; in one without it, rendering fails with an
-`*pdfgen.InputError`. An unknown value fails the same way.
+```css
+@page {
+	size: A4;
+	margin: 25mm 20mm;
+	@top-left { content: "ACME Supplies"; font-weight: bold }
+	@top-right { content: "Invoice 2026-0042" }
+	@bottom-center { content: "Page " counter(page) " of " counter(pages) }
+}
+thead { display: table-header-group }
+tr { break-inside: avoid }
+h2 { break-before: page }
+```
 
-The release binaries and the container image link HarfBuzz statically, so they
-shape with `harfbuzz` by default. Builds without cgo (`CGO_ENABLED=0`, or
-`go install` without a C toolchain) always shape with `gotext`.
-The two engines give the same layout in nearly every case, but a PDF file from
-a build with cgo and one from a build without it may differ slightly. The same
-build with the same options always writes the same bytes.
+### Serve PDF files over HTTP
 
-### PDF standards
-
-`PDFVariant` (`--pdf-variant`) writes a file for a PDF standard: it sets the
-PDF version, adds the identification of the standard to the XMP metadata,
-and adds the output intent and the other entries that the standard requires.
-
-| Standard | Variants |
-|---|---|
-| PDF/A, archiving | `pdf/a-1b`, `pdf/a-2b`, `pdf/a-3b`, `pdf/a-2u`, `pdf/a-3u`, `pdf/a-4u`, `pdf/a-1a`, `pdf/a-2a`, `pdf/a-3a`, `pdf/a-4e`, `pdf/a-4f` |
-| PDF/UA, accessibility | `pdf/ua-1`, `pdf/ua-2` |
-| PDF/X, printing | `pdf/x-1a`, `pdf/x-3`, `pdf/x-4`, `pdf/x-5g` |
-
-The PDF/UA variants and the PDF/A variants of level A tag the content, which
-`PDFTags` (`--pdf-tags`) also does on its own: the file gets a structure tree
-of headings, paragraphs, lists, tables, figures with their `alt` text, links
-and form fields, and the language of the document from its `lang`
-attribute. `PDFForms` (`--pdf-forms`) turns form controls into PDF form
-fields, and so does `appearance: auto` on a control without it. Attachments
-come from `Attachments` (`-a`) and from `<link rel=attachment>` and
-`<a rel=attachment>` elements; PDF/A-3 and later give each one its
-relationship to the document.
+Share the fonts and the image cache between requests, restrict what documents
+may fetch, and bound the time of each request
+([examples/server](examples/server), [docs/server.md](docs/server.md)):
 
 ```go
-data := pdfgen.AttachmentFromString(`{"order": 1}`)
-data.Name = "order.json"
-data.Relationship = "Data"
-err := doc.WriteFile("order.pdf", pdfgen.Options{
-	PDFVariant:  "pdf/a-3b",
+fonts := pdfgen.NewFontConfiguration()
+cache := pdfgen.NewCache()
+fetcher := pdfgen.NewDefaultFetcher()
+fetcher.AllowedProtocols = []string{"https", "data"} // no file: or http:
+
+http.HandleFunc("POST /pdf", func(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	html, err := pdfgen.HTMLFromReader(http.MaxBytesReader(w, r.Body, 5<<20),
+		pdfgen.WithFetcher(fetcher))
+	if err != nil {
+		http.Error(w, "cannot read the HTML", http.StatusBadRequest)
+		return
+	}
+	opts := pdfgen.Options{FontConfig: fonts, Cache: cache}
+	doc, err := html.RenderContext(ctx, opts)
+	if err != nil {
+		http.Error(w, "cannot render the HTML", http.StatusUnprocessableEntity)
+		return
+	}
+	w.Header().Set("Content-Type", "application/pdf")
+	if err := doc.WritePDFContext(ctx, w, opts); err != nil {
+		log.Print(err)
+	}
+})
+```
+
+### Archival, accessible PDF with attached data
+
+A PDF/A-3b file, tagged for screen readers, that carries the machine-readable
+invoice ([examples/archival](examples/archival)):
+
+```go
+data := pdfgen.AttachmentFromString(`{"number": "2026-0042", "total": 1250.00}`)
+data.Name = "invoice.json"
+data.Relationship = pdfgen.RelationshipData
+
+err := html.WriteFile("invoice.pdf", pdfgen.Options{
+	PDFVariant:  pdfgen.PDFA3B,
 	PDFTags:     true,
-	PDFForms:    true,
 	Attachments: []*pdfgen.Attachment{data},
 })
 ```
 
-Color profiles declared with `@color-profile` are embedded, and the output
-intent of the file (`OutputIntent`, `--output-intent`) can be `srgb`,
-`device-cmyk` or one of these profiles. `XMPMetadata` adds XML fragments to the
-XMP metadata of the variants, and `CustomMetadata` stores the other `meta`
-elements of the document in the PDF metadata.
+### Combine documents
 
-The continuous integration checks sample documents with veraPDF in every
-PDF/A and PDF/UA variant. A file can still break some rules of a standard,
-depending on its content: form fields leave their appearance to the viewer,
-images are interpolated unless `image-rendering` asks otherwise, PDF/A-1
-files keep their transparency, and PDF/UA-2 asks for structure that the
-HTML elements do not give, such as the numbering of lists.
-
-### Thai, Lao, Khmer and Burmese
-
-These scripts have no spaces between words, so lines can only be broken with a
-dictionary. The `pdfgen` command includes the word lists. A program that uses
-the library opts in by importing them (about 0.6 MB of data, loaded the first
-time such text is laid out); without the import the text is one unbreakable
-word:
-
-```go
-import _ "github.com/tomasweigenast/pdfgen/seadict"
-```
-
-### Render once, write many times, combine documents
-
-`Render` lays out the pages and returns a `Document`, which can be written
-several times, from several goroutines at once. Its pages give their size,
-links, anchors and bookmarks, and `Copy` makes a document of some pages, even
-pages of other documents:
+Render once, then write any selection of pages, from one document or several
+([examples/merge](examples/merge)):
 
 ```go
 var pages []*pdfgen.Page
-for _, doc := range docs { // documents returned by Render
+for _, doc := range docs { // each from html.Render
 	pages = append(pages, doc.Pages...)
 }
-combined := docs[0].Copy(pages)
-if err := combined.WriteFile("combined.pdf", pdfgen.Options{}); err != nil {
-	log.Fatal(err)
-}
+err := docs[0].Copy(pages).WriteFile("book.pdf", pdfgen.Options{})
 ```
 
-### Render many documents at once
+### Resources embedded in the binary
 
-Documents can be rendered at the same time, and one `Document` can be written
-by several goroutines. What the renderings share decides how they behave:
-
-- To keep memory low across a batch, share one `FontConfiguration`
-  (`pdfgen.NewFontConfiguration()`, passed as `Options.FontConfig`). The fonts
-  are loaded once, and the renderings and writings that share it take turns
-  using it, so they do not overlap.
-- For throughput, run a bounded pool of workers, each with a
-  `FontConfiguration` of its own. Budget the resident memory of each worker
-  for its pages and resources (images and fonts) as well as the fonts, and
-  size the pool so the total fits your limit. Measure with your own documents.
-
-Nothing in the API changes between the two.
-
-### Cache images between renderings
-
-By default each rendering loads its own images. A `Cache` shared between
-renderings, even concurrent ones, loads each image once; `NewDiskCache` keeps
-the image data in a folder instead of memory:
+Serve stylesheets, images and fonts from a `go:embed` file system, or from
+anywhere else, with a `Fetcher`
+([examples/embedded-assets](examples/embedded-assets)):
 
 ```go
-cache, err := pdfgen.NewDiskCache("cache")
-if err != nil {
-	log.Fatal(err)
-}
-defer cache.Close() // removes the files of the cache
-
-err = doc.WriteFile("out.pdf", pdfgen.Options{Cache: cache})
+pdfgen.RegisterHierarchicalScheme("asset") // resolve style.css against asset:index.html
+html, err := pdfgen.HTMLFromBytes(page,
+	pdfgen.WithBaseURL("asset:index.html"),
+	pdfgen.WithFetcher(embedFetcher{assets}))
 ```
 
-### Change the PDF file before it is written
+### Command line
 
-A `Finisher` receives the PDF file once every page, font and image has been
-added, and can add objects with the types of package
-[`pdfwriter`](https://pkg.go.dev/github.com/tomasweigenast/pdfgen/pdfwriter):
-
-```go
-finisher := func(doc *pdfgen.Document, pdf *pdfwriter.PDF) error {
-	// Open the file on its first page, fitted in the window.
-	pages, _ := pdf.Pages().Get("Kids")
-	first := pages.(pdfwriter.Array)[0]
-	pdf.Catalog().Set("OpenAction", pdfwriter.Array{first, pdfwriter.Name("Fit")})
-	pdf.Info().Set("Subject", pdfwriter.Text("Signed document"))
-	return nil
-}
-err := doc.WriteFile("signed.pdf", pdfgen.Options{Finisher: finisher})
+```sh
+pdfgen -s print.css report.html report.pdf                 # extra user stylesheet
+pdfgen -u https://example.org/docs/ page.html page.pdf     # resolve relative links
+pdfgen --allowed-protocols https,data untrusted.html out.pdf  # restrict fetching
+curl -s https://example.org/ | pdfgen -u https://example.org/ - - > page.pdf
+pdfgen --compression-level 1 big.html big.pdf              # faster, larger file
+pdfgen -a data.xml --attachment-relationship Data \
+  --pdf-variant pdf/a-3b invoice.html invoice.pdf          # e-invoice
 ```
 
-### Serve resources yourself
+## Features
 
-Stylesheets, images and fonts are fetched by a `Fetcher`. `NewDefaultFetcher`
-reads `file:`, `http:`, `https:` and `data:` URLs, with fields for the timeout,
-TLS, headers, allowed protocols and redirects. An application can serve
-resources from elsewhere, such as memory or a database:
+- **Print layout:** `@page` rules, named pages, the 16 margin boxes, page
+  counters, running elements, footnotes, leaders, bleed and crop marks.
+- **Modern CSS:** Flexbox, Grid, multi-column, variables, `color-mix()`,
+  gradients, transforms, filters and masks, all as vectors. See
+  [supported CSS](docs/css.md).
+- **Text:** HarfBuzz shaping (ligatures, kerning, complex scripts, bidi),
+  hyphenation, variable and color fonts, subset embedding.
+- **Images:** PNG, JPEG, GIF, WebP, BMP, TIFF and a built-in SVG renderer.
+- **PDF standards:** PDF/A (1b to 4f), PDF/UA (1, 2), PDF/X (1a, 3, 4, 5g),
+  tagged PDF, form fields, attachments, XMP and ICC profiles.
+- **Server friendly:** deterministic output, concurrent renders, context
+  cancellation, a restrictive fetcher and resource limits. See
+  [docs/server.md](docs/server.md).
 
-```go
-type memoryFetcher struct {
-	files    map[string]string
-	fallback pdfgen.Fetcher
-}
+## Benchmarks
 
-func (f memoryFetcher) Fetch(ctx context.Context, url string, headers http.Header) (*pdfgen.Response, error) {
-	name, ok := strings.CutPrefix(url, "memory:")
-	if !ok {
-		return f.fallback.Fetch(ctx, url, headers)
-	}
-	content, ok := f.files[name]
-	if !ok {
-		// Other errors are logged and the resource is skipped; this one
-		// stops the rendering.
-		return nil, &pdfgen.FatalError{URL: url, Err: errors.New("no such file")}
-	}
-	return &pdfgen.Response{
-		URL:      url,
-		Status:   200,
-		MIMEType: "text/css",
-		Body:     io.NopCloser(strings.NewReader(content)),
-	}, nil
-}
-```
+Median of 5 runs on Linux (Debian 13, 4 vCPUs, 4 GB), same documents for
+every tool. Wall time in seconds / peak memory in MiB.
 
-```go
-// Resolve relative references, such as style.css, against memory: URLs.
-pdfgen.RegisterHierarchicalScheme("memory")
+| Document | pdfgen | WeasyPrint | Chromium | go-pdfkit |
+|---|---|---|---|---|
+| Long text (48 pages) | **0.41** / **61** | 1.74 / 83 | 0.88 / 118 | 0.07 / 67 ¹ |
+| Large table (18 pages) | **0.17** / **61** | 1.92 / 129 | 0.87 / 117 | 0.10 / 94 ¹ |
+| Flex and grid (9 pages) | **0.32** / **51** | 5.31 / 81 | 0.87 / 118 | 0.06 / 62 ¹ |
+| Inline SVG (3 pages) | **0.08** / **55** | 0.79 / 98 | 0.83 / 119 | 26.3 / 95 |
 
-fetcher := memoryFetcher{
-	files:    map[string]string{"style.css": `@page { size: A6 }`},
-	fallback: pdfgen.NewDefaultFetcher(),
-}
-doc, err := pdfgen.HTMLFromString(`<link rel="stylesheet" href="style.css">`,
-	pdfgen.WithBaseURL("memory:index.html"), pdfgen.WithFetcher(fetcher))
-```
+¹ go-pdfkit implements a small part of CSS: it sets justified text ragged-right
+and paginates the table and flex and grid documents differently (23 and 31
+pages). Chromium starts a browser for each PDF.
+Versions, all documents, PDF sizes and how to reproduce:
+[docs/benchmarks.md](docs/benchmarks.md).
 
-### Errors and warnings
+## Documentation
 
-`Render`, `WritePDF` and `WriteFile` return an error only when the document
-cannot be rendered or written at all. Invalid or unsupported content is
-skipped with a warning, the way browsers handle it. Warnings go to standard
-error unless the application sets a logger, once, before rendering; a nil
-logger discards them:
+- [Command line](docs/cli.md): options, exit codes, Docker, downloads
+- [Go library guide](docs/library.md): options, PDF standards, caching, fetchers, errors
+- [Examples](examples): runnable programs (invoice, HTTP server, PDF/A, merging, embedded assets)
+- [Supported CSS](docs/css.md), including what is not supported
+- [Running pdfgen in a server](docs/server.md)
+- [Security policy](SECURITY.md): threat model, limits, reporting
 
-```go
-pdfgen.SetLogger(slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn})))
-```
+## Stability
 
-Renderings running at the same time can keep their warnings apart with
-`Options.Logger`. The document keeps that logger for writing, unless the
-options of the writing give another one:
-
-```go
-doc, err := html.Render(pdfgen.Options{Logger: requestLogger})
-```
-
-## Untrusted documents
-
-pdfgen is tested with malformed and hostile input. The parsers of HTML, CSS,
-SVG, fonts, images and URLs have fuzz tests, about 70 in total, and the whole
-pipeline is fuzzed with generated documents. A broken style sheet, font or
-image logs a warning and the rendering goes on; it is not meant to take the
-process down.
-
-Input that would grow without bound meets a limit: nesting depth, `@import`
-chains, `var()` substitution, table spans, grid tracks, SVG `<use>` expansion,
-decoded image size, decompressed fonts, response bodies and the number of
-pages, among others. Reaching a limit logs a warning and leaves out that part
-of the document.
-
-Two things are left to you, because the defaults suit documents you wrote
-yourself:
-
-- A document may load `file:` URLs and reach any host. For HTML you do not
-  control, restrict the fetcher with `--allowed-protocols https,data` and
-  `--block-private-networks`, or in Go:
-
-  ```go
-  fetcher := pdfgen.NewDefaultFetcher()
-  fetcher.AllowedProtocols = []string{"https", "data"}
-  fetcher.BlockPrivateNetworks = true
-  html, err := pdfgen.HTMLFromString(src, pdfgen.WithFetcher(fetcher))
-  ```
-
-- The limits bound memory and time, but a large document still costs what it
-  costs. Give renderings of untrusted input a memory limit and a timeout of
-  your own.
-
-If a document crashes pdfgen or makes it use an unreasonable amount of memory
-or time, please open an issue with the input. To report a way around the
-fetcher restrictions or another vulnerability, see [SECURITY.md](SECURITY.md).
+The exported API of `pdfgen` and `pdfwriter` follows
+[semantic versioning](https://semver.org). Exit codes and the first line of
+`pdfgen --version` are stable; the text of warnings, errors and `--info` is not.
+Output is deterministic: the same version and build, input and options write
+the same bytes. A minor release may change the bytes. `CGO_ENABLED=0` is a
+supported build (a Go shaper instead of HarfBuzz; files may differ slightly).
+Packages under `internal/` are not API.
 
 ## Development
 
@@ -539,7 +250,8 @@ go vet ./...
 staticcheck ./...
 ```
 
-Pixel tests rasterize with Ghostscript (`gs`) and skip when it is not installed.
+Pixel tests rasterize with Ghostscript (`gs`) and skip when it is not
+installed.
 
 ## License
 

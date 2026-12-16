@@ -25,6 +25,7 @@ type config struct {
 	pdfVersion              string
 	pdfForms, pdfTags       bool
 	uncompressedPDF         bool
+	compressionLevel        *int
 	xmpMetadata             []string
 	customMetadata          bool
 	outputIntent            string
@@ -45,7 +46,7 @@ type config struct {
 	allowedProtocols    string
 	allowedProtocolsSet bool
 	noHTTPRedirects     bool
-	blockPrivate        bool
+	allowPrivate        bool
 	failOnHTTPErrors    bool
 	httpHeaders         []string
 
@@ -129,8 +130,12 @@ func newFlagSet(cfg *config) *flag.FlagSet {
 		fs.Func(o.long, o.help, func(v string) error {
 			switch o.kind {
 			case kindInt:
-				if _, err := parseInt(v); err != nil {
+				n, err := parseInt(v)
+				if err != nil {
 					return usageErrorf("argument %s: invalid int value: %s", o.names(), quote(v))
+				}
+				if o.maxValue != 0 && (float64(n) < o.minValue || float64(n) > o.maxValue) {
+					return usageErrorf("argument %s: value out of range: %s", o.names(), quote(v))
 				}
 			case kindFloat:
 				f, err := parseFloat(v)
@@ -179,9 +184,10 @@ type token struct {
 }
 
 // classify tells what a word of the command line is. It follows the usual
-// conventions: a long option may be abbreviated when that is not
-// ambiguous, a value may be attached with = or, for a short option, directly,
-// and a word with a space or the look of a negative number is an argument.
+// conventions: a value may be attached with = or, for a short option,
+// directly, and a word with a space or the look of a negative number is an
+// argument. Long options are spelled in full: abbreviations would become
+// ambiguous as options are added.
 func classify(word string) (token, error) {
 	t := token{text: word}
 	if !strings.HasPrefix(word, "-") || word == "-" {
@@ -198,33 +204,12 @@ func classify(word string) (token, error) {
 			return t, nil
 		}
 	}
-	if strings.HasPrefix(word, "--") {
-		prefix, value, hasValue := strings.Cut(word, "=")
-		var matches []*option
-		for _, o := range options {
-			if strings.HasPrefix("--"+o.long, prefix) {
-				matches = append(matches, o)
-			}
-		}
-		switch len(matches) {
-		case 0:
-		case 1:
-			t.opt = matches[0]
-			if hasValue {
-				t.explicit, t.fromEq = &value, true
-			}
+	if !strings.HasPrefix(word, "--") {
+		if o := lookup(word[:2]); o != nil {
+			value := word[2:]
+			t.opt, t.short, t.explicit = o, true, &value
 			return t, nil
-		default:
-			names := make([]string, len(matches))
-			for i, o := range matches {
-				names[i] = "--" + o.long
-			}
-			return t, usageErrorf("ambiguous option: %s could match %s", word, strings.Join(names, ", "))
 		}
-	} else if o := lookup(word[:2]); o != nil {
-		value := word[2:]
-		t.opt, t.short, t.explicit = o, true, &value
-		return t, nil
 	}
 	if negativeNumber.MatchString(word) || strings.Contains(word, " ") {
 		t.isArg = true

@@ -53,7 +53,7 @@ func FuzzOptions(f *testing.F) {
 			FullFonts:           flags&8 != 0,
 			Hinting:             flags&16 != 0,
 			CustomMetadata:      flags&64 != 0,
-			OutputIntent:        intent,
+			OutputIntent:        pdfgen.OutputIntent(intent),
 			FontConfig:          fonts,
 		}
 		if attachment != "" {
@@ -64,7 +64,7 @@ func FuzzOptions(f *testing.F) {
 		if flags&128 != 0 {
 			// Every variant, and a name that is none.
 			names := append(variants.Names(), version)
-			opts.PDFVariant = names[uint(dpi)%uint(len(names))]
+			opts.PDFVariant = pdfgen.PDFVariant(names[uint(dpi)%uint(len(names))])
 		}
 		if flags&32 != 0 {
 			opts.Finisher = func(_ *pdfgen.Document, pdf *pdfwriter.PDF) error {

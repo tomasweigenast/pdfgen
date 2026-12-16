@@ -17,6 +17,10 @@ import (
 // own: deeper levels are drawn without their filter and mask.
 const MaxEffectDepth = 64
 
+// effectGroupNodes is the cost of a group of a filter or a mask in nodes of
+// the budget of drawn nodes (see [stream.Stream.ChargeNodes]).
+const effectGroupNodes = filterNodes
+
 // hasEffects reports whether style has a filter or a mask, which make the
 // box a stacking context (Filter Effects 1 §5, CSS Masking 1 §6.1).
 func hasEffects(style *computed.Style) bool {
@@ -60,6 +64,17 @@ func effects(s *stream.Stream, ctx *StackingContext) (opacity float64, chain pro
 	if s.Depth() >= MaxEffectDepth {
 		s.WarnOnce("effects-depth",
 			"Filters and masks nested more than %d levels deep: the deeper ones are left out", MaxEffectDepth)
+		return 1, nil, 1, nil
+	}
+	// The context is drawn in a group, and its filter in a second one when
+	// the element is transformed; a mask is a group per layer and one to
+	// composite them. These groups are charged to the budget of the
+	// document, past which the context is drawn without its effects.
+	groups := 2
+	if mask != nil {
+		groups += 1 + len(mask.Layers)
+	}
+	if !s.ChargeNodes(effectGroupNodes * groups) {
 		return 1, nil, 1, nil
 	}
 	chain, repeats = boundFilters(s, chain)

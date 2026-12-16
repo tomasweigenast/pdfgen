@@ -1,0 +1,361 @@
+package pdfgen // github.com/tomasweigenast/pdfgen
+
+type Attachment struct
+  field Name string
+  field Description string
+  field Created time.Time
+  field Modified time.Time
+  field Relationship AttachmentRelationship
+
+func AttachmentFromBytes(b []byte, o ...SourceOption) *Attachment
+
+func AttachmentFromFile(path string, o ...SourceOption) (*Attachment, error)
+
+func AttachmentFromReader(r io.Reader, o ...SourceOption) *Attachment
+
+func AttachmentFromString(s string, o ...SourceOption) *Attachment
+
+func AttachmentFromURL(url string, o ...SourceOption) *Attachment
+
+func AttachmentGuess(s string, o ...SourceOption) *Attachment
+
+type AttachmentRelationship string
+  comparable
+
+type Bookmark struct
+  comparable
+  field Level int
+  field Label string
+  field X float64
+  field Y float64
+  field State BookmarkState
+
+const BookmarkClosed BookmarkState = closed
+
+type BookmarkNode struct
+  field Label string
+  field Page int
+  field X float64
+  field Y float64
+  field Children []BookmarkNode
+  field State BookmarkState
+
+const BookmarkOpen BookmarkState = open
+
+type BookmarkState string
+  comparable
+
+type CSS struct
+  comparable
+
+func CSSFromBytes(b []byte, o ...SourceOption) *CSS
+
+func CSSFromFile(path string, o ...SourceOption) (*CSS, error)
+
+func CSSFromReader(r io.Reader, o ...SourceOption) (*CSS, error)
+
+func CSSFromString(s string, o ...SourceOption) *CSS
+
+func CSSFromURL(url string, o ...SourceOption) (*CSS, error)
+
+func CSSFromURLContext(ctx context.Context, url string, o ...SourceOption) (*CSS, error)
+
+func CSSGuess(s string, o ...SourceOption) (*CSS, error)
+
+func CSSGuessContext(ctx context.Context, s string, o ...SourceOption) (*CSS, error)
+
+type Cache struct
+  comparable
+  method (*Cache) Close() error
+
+type CacheOption func(*cacheConfig)
+
+type CounterStyle struct
+
+type DefaultFetcher struct
+  field Timeout time.Duration
+  field TLSConfig *crypto/tls.Config
+  field Header net/http.Header
+  field AllowedProtocols []string
+  field AllowRedirects bool
+  field FailOnErrors bool
+  field AllowPrivateNetworks bool
+  method (*DefaultFetcher) Fetch(ctx context.Context, url string, headers net/http.Header) (*Response, error)
+
+const DefaultMediaType untyped string = print
+
+type Document struct
+  field Pages []*Page
+  field Metadata Metadata
+  method (*Document) BookmarkTree(scale float64, transformPages bool) []BookmarkNode
+  method (*Document) Copy(pages []*Page) *Document
+  method (*Document) Outline(opts OutlineOptions) []BookmarkNode
+  method (*Document) WriteFile(path string, opts Options) error
+  method (*Document) WriteFileContext(ctx context.Context, path string, opts Options) error
+  method (*Document) WritePDF(w io.Writer, opts Options) error
+  method (*Document) WritePDFContext(ctx context.Context, w io.Writer, opts Options) error
+
+var ErrUninitialized error
+
+type FatalError struct
+  comparable
+  field URL string
+  field Err error
+  method (*FatalError) Error() string
+  method (*FatalError) Unwrap() error
+
+type FetchError struct
+  comparable
+  field URL string
+  field Err error
+  method (*FetchError) Error() string
+  method (*FetchError) Unwrap() error
+
+type Fetcher interface
+  method Fetch(ctx context.Context, url string, headers net/http.Header) (*Response, error)
+
+type Finisher func(doc *Document, pdf *pdfwriter.PDF) error
+
+type FontConfiguration struct
+  comparable
+
+type FontOption func(*fontConfig)
+
+type Form struct
+  field Controls []FormControl
+
+type FormControl struct
+  comparable
+  field Element string
+  field Type string
+  field Name string
+  field Rect Rect
+
+type HTML struct
+  method (*HTML) Render(opts Options) (*Document, error)
+  method (*HTML) RenderContext(ctx context.Context, opts Options) (*Document, error)
+  method (*HTML) WriteFile(path string, opts Options) error
+  method (*HTML) WriteFileContext(ctx context.Context, path string, opts Options) error
+  method (*HTML) WritePDF(w io.Writer, opts Options) error
+  method (*HTML) WritePDFContext(ctx context.Context, w io.Writer, opts Options) error
+
+func HTMLFromBytes(b []byte, o ...SourceOption) (*HTML, error)
+
+func HTMLFromFile(path string, o ...SourceOption) (*HTML, error)
+
+func HTMLFromReader(r io.Reader, o ...SourceOption) (*HTML, error)
+
+func HTMLFromString(s string, o ...SourceOption) (*HTML, error)
+
+func HTMLFromURL(url string, o ...SourceOption) (*HTML, error)
+
+func HTMLFromURLContext(ctx context.Context, url string, o ...SourceOption) (*HTML, error)
+
+func HTMLGuess(s string, o ...SourceOption) (*HTML, error)
+
+func HTMLGuessContext(ctx context.Context, s string, o ...SourceOption) (*HTML, error)
+
+type HTTPError struct
+  comparable
+  field Status int
+  field URL string
+  method (*HTTPError) Error() string
+
+type InputError struct
+  comparable
+  field Option string
+  field Message string
+  method (*InputError) Error() string
+
+type Link struct
+  comparable
+  field Kind LinkKind
+  field Target string
+  field Rect Rect
+
+const LinkAttachment LinkKind = attachment
+
+const LinkExternal LinkKind = external
+
+const LinkInternal LinkKind = internal
+
+type LinkKind string
+  comparable
+
+type Metadata struct
+  field Title string
+  field Description string
+  field Generator string
+  field Lang string
+  field Authors []string
+  field Keywords []string
+  field Created string
+  field Modified string
+  field Custom map[string]string
+  field XMPFragments [][]byte
+  field XMPMetadata [][]byte
+
+func NewCache(o ...CacheOption) *Cache
+
+func NewCounterStyle() *CounterStyle
+
+func NewDefaultFetcher() *DefaultFetcher
+
+func NewDiskCache(dir string, o ...CacheOption) (*Cache, error)
+
+func NewFontConfiguration(o ...FontOption) *FontConfiguration
+
+type Options struct
+  field Stylesheets []*CSS
+  field Attachments []*Attachment
+  field AttachmentRelationships []AttachmentRelationship
+  field PDFIdentifier []byte
+  field PDFVariant PDFVariant
+  field PDFVersion string
+  field PDFForms bool
+  field PDFTags bool
+  field UncompressedPDF bool
+  field CompressionLevel int
+  field XMPMetadata []string
+  field CustomMetadata bool
+  field PresentationalHints bool
+  field OutputIntent OutputIntent
+  field OptimizeImages bool
+  field JPEGQuality int
+  field DPI int
+  field FullFonts bool
+  field Hinting bool
+  field Cache *Cache
+  field Zoom float64
+  field Finisher Finisher
+  field FontConfig *FontConfiguration
+  field CounterStyle *CounterStyle
+  field Shaper Shaper
+  field Logger *log/slog.Logger
+
+type OutlineOptions struct
+  comparable
+  field Scale float64
+  field PDFCoordinates bool
+
+type OutputIntent string
+  comparable
+
+const OutputIntentDeviceCMYK OutputIntent = device-cmyk
+
+const OutputIntentSRGB OutputIntent = srgb
+
+const PDFA1A PDFVariant = pdf/a-1a
+
+const PDFA1B PDFVariant = pdf/a-1b
+
+const PDFA2A PDFVariant = pdf/a-2a
+
+const PDFA2B PDFVariant = pdf/a-2b
+
+const PDFA2U PDFVariant = pdf/a-2u
+
+const PDFA3A PDFVariant = pdf/a-3a
+
+const PDFA3B PDFVariant = pdf/a-3b
+
+const PDFA3U PDFVariant = pdf/a-3u
+
+const PDFA4E PDFVariant = pdf/a-4e
+
+const PDFA4F PDFVariant = pdf/a-4f
+
+const PDFA4U PDFVariant = pdf/a-4u
+
+const PDFDebug PDFVariant = debug
+
+const PDFUA1 PDFVariant = pdf/ua-1
+
+const PDFUA2 PDFVariant = pdf/ua-2
+
+type PDFVariant string
+  comparable
+
+const PDFX1A PDFVariant = pdf/x-1a
+
+const PDFX3 PDFVariant = pdf/x-3
+
+const PDFX4 PDFVariant = pdf/x-4
+
+const PDFX5G PDFVariant = pdf/x-5g
+
+type Page struct
+  field Width float64
+  field Height float64
+  field Bleed Sides
+  field Bookmarks []Bookmark
+  field Links []Link
+  field Anchors map[string]Rect
+  field Forms []Form
+
+type Rect struct
+  comparable
+  field X1 float64
+  field Y1 float64
+  field X2 float64
+  field Y2 float64
+
+func RegisterHierarchicalScheme(scheme string)
+
+const RelationshipAlternative AttachmentRelationship = Alternative
+
+const RelationshipData AttachmentRelationship = Data
+
+const RelationshipEncryptedPayload AttachmentRelationship = EncryptedPayload
+
+const RelationshipFormData AttachmentRelationship = FormData
+
+const RelationshipSchema AttachmentRelationship = Schema
+
+const RelationshipSource AttachmentRelationship = Source
+
+const RelationshipSupplement AttachmentRelationship = Supplement
+
+const RelationshipUnspecified AttachmentRelationship = Unspecified
+
+type Response struct
+  field URL string
+  field Status int
+  field Header net/http.Header
+  field MIMEType string
+  field Encoding string
+  field Body io.ReadCloser
+
+func SetLogger(l *log/slog.Logger)
+
+type Shaper string
+  comparable
+
+const ShaperAuto Shaper = 
+
+const ShaperGoText Shaper = gotext
+
+const ShaperHarfBuzz Shaper = harfbuzz
+
+type Sides struct
+  comparable
+  field Top float64
+  field Right float64
+  field Bottom float64
+  field Left float64
+
+type SourceOption func(*sourceConfig)
+
+func Version() string
+
+func WithBaseURL(url string) SourceOption
+
+func WithEncoding(label string) SourceOption
+
+func WithFetcher(f Fetcher) SourceOption
+
+func WithFontCacheDir(dir string) FontOption
+
+func WithMediaType(mediaType string) SourceOption
+
+func WithoutSystemFonts() FontOption

@@ -1,6 +1,7 @@
 package pdfgen
 
 import (
+	"context"
 	"io"
 	"path/filepath"
 	"runtime"
@@ -38,7 +39,7 @@ func BeforeHeading(t testing.TB, c *CSS) *computed.Style {
 		t.Fatal(err)
 	}
 	env := &cascade.Environment{MediaType: DefaultMediaType, FontConfig: NewFontConfiguration().config}
-	sheet, err := c.stylesheet(env)
+	sheet, err := c.stylesheet(context.Background(), env)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +59,7 @@ func BeforeHeading(t testing.TB, c *CSS) *computed.Style {
 // ReadAttachment reads the source of a, as writing a PDF file does, and
 // returns its content and its URL.
 func ReadAttachment(a *Attachment) (content []byte, url string, err error) {
-	src, err := a.source()
+	src, err := a.source(context.Background())
 	if err != nil {
 		return nil, "", err
 	}

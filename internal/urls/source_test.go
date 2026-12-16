@@ -64,7 +64,7 @@ func TestOpenPathMissing(t *testing.T) {
 
 func TestOpenURL(t *testing.T) {
 	root := newTestServer(t)
-	src, err := OpenURL(context.Background(), nil, root+"/redirect", "")
+	src, err := OpenURL(context.Background(), loopbackFetcher(), root+"/redirect", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func TestOpenURL(t *testing.T) {
 		t.Errorf("body = %q", got)
 	}
 
-	src, err = OpenURL(context.Background(), nil, root+"/gzip", "http://elsewhere.test/")
+	src, err = OpenURL(context.Background(), loopbackFetcher(), root+"/gzip", "http://elsewhere.test/")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +90,7 @@ func TestOpenURL(t *testing.T) {
 
 func TestOpenURLError(t *testing.T) {
 	root := newTestServer(t)
-	if _, err := OpenURL(context.Background(), nil, root+"/bad", ""); err == nil {
+	if _, err := OpenURL(context.Background(), loopbackFetcher(), root+"/bad", ""); err == nil {
 		t.Error("no error for a missing document")
 	}
 }
@@ -129,7 +129,7 @@ func TestGuess(t *testing.T) {
 	root := newTestServer(t)
 	path := testutil.ResourcePath(t, "doc1.html")
 
-	src, err := Guess(context.Background(), nil, root+"/gzip", "")
+	src, err := Guess(context.Background(), loopbackFetcher(), root+"/gzip", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +138,7 @@ func TestGuess(t *testing.T) {
 		t.Errorf("URL guessed wrong: base %q", src.BaseURL)
 	}
 
-	src, err = Guess(context.Background(), nil, path, "")
+	src, err = Guess(context.Background(), loopbackFetcher(), path, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +147,7 @@ func TestGuess(t *testing.T) {
 		t.Errorf("path guessed wrong: base %q", src.BaseURL)
 	}
 
-	src, err = Guess(context.Background(), nil, PathToURL(path), "")
+	src, err = Guess(context.Background(), loopbackFetcher(), PathToURL(path), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,7 +156,7 @@ func TestGuess(t *testing.T) {
 		t.Errorf("file URL: encoding %q, type %q", src.ProtocolEncoding, src.MIMEType)
 	}
 
-	if _, err := Guess(context.Background(), nil, filepath.Join(t.TempDir(), "x.html"), ""); err == nil {
+	if _, err := Guess(context.Background(), loopbackFetcher(), filepath.Join(t.TempDir(), "x.html"), ""); err == nil {
 		t.Error("no error for a missing path")
 	}
 }

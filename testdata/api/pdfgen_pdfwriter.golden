@@ -1,0 +1,70 @@
+package pdfwriter // github.com/tomasweigenast/pdfgen/pdfwriter
+
+type Array = internal/pdf/writer.Array
+
+type Bool = internal/pdf/writer.Bool
+  comparable
+
+type Dict = internal/pdf/writer.Dict
+  method (*Dict) Clone() *internal/pdf/writer.Dict
+  method (*Dict) Delete(k internal/pdf/writer.Name)
+  method (*Dict) Get(k internal/pdf/writer.Name) (internal/pdf/writer.Object, bool)
+  method (*Dict) Keys() []internal/pdf/writer.Name
+  method (*Dict) Len() int
+  method (*Dict) Set(k internal/pdf/writer.Name, v internal/pdf/writer.Object)
+
+func Hex(b []byte) String
+
+type Int = internal/pdf/writer.Int
+  comparable
+
+func Literal(b []byte) String
+
+type Name = internal/pdf/writer.Name
+  comparable
+
+func NewDict(kv ...any) *Dict
+
+type Null = internal/pdf/writer.Null
+  comparable
+
+type Object = internal/pdf/writer.Object
+  sealed (has unexported methods)
+
+type PDF = internal/pdf/writer.PDF
+  method (*PDF) Add(o internal/pdf/writer.Object) internal/pdf/writer.Ref
+  method (*PDF) AddPage(page *internal/pdf/writer.Dict) internal/pdf/writer.Ref
+  method (*PDF) Catalog() *internal/pdf/writer.Dict
+  method (*PDF) CatalogRef() internal/pdf/writer.Ref
+  method (*PDF) Info() *internal/pdf/writer.Dict
+  method (*PDF) Object(r internal/pdf/writer.Ref) (internal/pdf/writer.Object, bool)
+  method (*PDF) PageRefs() []internal/pdf/writer.Ref
+  method (*PDF) Pages() *internal/pdf/writer.Dict
+  method (*PDF) PagesRef() internal/pdf/writer.Ref
+  method (*PDF) Reserve() internal/pdf/writer.Ref
+  method (*PDF) Set(r internal/pdf/writer.Ref, o internal/pdf/writer.Object) error
+  method (*PDF) Write(w io.Writer, o internal/pdf/writer.WriteOptions) error
+
+type Real = internal/pdf/writer.Real
+  comparable
+
+type Ref = internal/pdf/writer.Ref
+  comparable
+  field Num int
+
+type Stream = internal/pdf/writer.Stream
+  field Dict *internal/pdf/writer.Dict
+  field Data []byte
+  field Compress *bool
+
+type String = internal/pdf/writer.String
+  method (String) Bytes() []byte
+
+func Text(s string) String
+
+type WriteOptions = internal/pdf/writer.WriteOptions
+  field Version string
+  field Identifier []byte
+  field OmitID bool
+  field Compress bool
+  field CompressionLevel int

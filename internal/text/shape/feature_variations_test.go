@@ -1,7 +1,6 @@
 package shape
 
 import (
-	"slices"
 	"testing"
 
 	"github.com/tomasweigenast/pdfgen/internal/gotext/font"
@@ -51,10 +50,10 @@ func TestFeatureVariations(t *testing.T) {
 				for i, id := range glyphIDs {
 					want[i] = Glyph{ID: id, Cluster: int32(clusters[i]), XAdvance: tc.advances[i]}
 				}
-				if got := shapeText(s, instance, size, text); !slices.Equal(got, want) {
+				if got := shapeText(s, instance, size, text); !equalGlyphs(got, want) {
 					t.Errorf("shaping %q\n got %v\nwant %v", text, got, want)
 				}
-				if got := shapeText(s, instance, size, "$"); !slices.Equal(got, []Glyph{tc.dollar}) {
+				if got := shapeText(s, instance, size, "$"); !equalGlyphs(got, []Glyph{tc.dollar}) {
 					t.Errorf("shaping dollar sign: got %v, want %v", got, tc.dollar)
 				}
 			})

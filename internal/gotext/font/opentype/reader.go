@@ -177,6 +177,10 @@ func (pr *Loader) TableSnapshot(tag Tag, limit uint32) ([]byte, error) {
 }
 
 // dst is an optional storage which may be provided to reduce allocations.
+//
+// The size of a table is read from the file directory, which a damaged or
+// hostile file can set to any value up to 4 GiB. The buffer is therefore not
+// sized from it: both kinds grow with the data that is actually read.
 func (pr *Loader) findTableBuffer(s tableSection, dst []byte) ([]byte, error) {
 	if s.length != 0 && s.length < s.zLength {
 		zbuf := io.NewSectionReader(pr.file, int64(s.offset), int64(s.length))
@@ -186,59 +190,46 @@ func (pr *Loader) findTableBuffer(s tableSection, dst []byte) ([]byte, error) {
 		}
 		defer r.Close()
 
-		if !compressible(s) {
-			return nil, errors.New("invalid compressed table: declared size beyond the deflate ratio")
-		}
-		if cap(dst) < int(s.zLength) {
-			// The declared size is not trusted for the allocation: the
-			// buffer grows with the data that the stream holds.
-			var b bytes.Buffer
-			n, err := io.Copy(&b, io.LimitReader(r, int64(s.zLength)))
-			if err != nil {
+		if uint64(cap(dst)) >= uint64(s.zLength) {
+			dst = dst[0:s.zLength]
+			if _, err := io.ReadFull(r, dst); err != nil {
 				return nil, err
 			}
-			if n < int64(s.zLength) {
-				return nil, io.ErrUnexpectedEOF
-			}
-			return b.Bytes(), nil
+			return dst, nil
 		}
-		dst = dst[0:s.zLength]
-		if _, err := io.ReadFull(r, dst); err != nil {
+		var buf bytes.Buffer
+		if _, err := io.CopyN(&buf, r, int64(s.zLength)); err != nil {
+			if err == io.EOF {
+				err = io.ErrUnexpectedEOF
+			}
 			return nil, err
 		}
-	} else {
-		if cap(dst) < int(s.length) {
-			// A large table that runs past the end of the file is
-			// rejected before allocating its declared size.
-			var last [1]byte
-			if s.length > maxUncheckedTable {
-				if _, err := pr.file.ReadAt(last[:], int64(s.offset)+int64(s.length)-1); err != nil {
-					return nil, err
-				}
-			}
-			dst = make([]byte, s.length)
-		}
+		return buf.Bytes(), nil
+	}
+	if uint64(cap(dst)) >= uint64(s.length) || s.length == 0 {
 		dst = dst[0:s.length]
 		if _, err := pr.file.ReadAt(dst, int64(s.offset)); err != nil {
 			return nil, err
 		}
+		return dst, nil
+	}
+	// Read by chunks, so that a table that ends past the file costs what
+	// the file holds of it.
+	const chunk = 1 << 20
+	dst = nil
+	for uint32(len(dst)) < s.length {
+		n := int(min(int64(chunk), int64(s.length)-int64(len(dst))))
+		if cap(dst)-len(dst) < n {
+			grown := make([]byte, len(dst), min(int64(s.length), int64(len(dst))+int64(max(len(dst), n))))
+			copy(grown, dst)
+			dst = grown
+		}
+		dst = dst[:len(dst)+n]
+		if _, err := pr.file.ReadAt(dst[len(dst)-n:], int64(s.offset)+int64(len(dst)-n)); err != nil {
+			return nil, err
+		}
 	}
 	return dst, nil
-}
-
-// maxUncheckedTable is the largest table allocated before checking that the
-// file holds it.
-const maxUncheckedTable = 1 << 16
-
-// maxDeflateRatio is the largest ratio between the data that a deflate
-// stream holds and the stream's size (RFC 1951: a 258-byte match takes at
-// least two bits).
-const maxDeflateRatio = 1032
-
-// compressible reports whether a compressed table of [s.length] bytes can
-// hold the [s.zLength] bytes it declares.
-func compressible(s tableSection) bool {
-	return uint64(s.zLength) <= uint64(s.length)*maxDeflateRatio
 }
 
 // maxProbedTable bounds the work done to decide whether a compressed table
@@ -254,9 +245,6 @@ func (pr *Loader) TableReadable(tag Tag) bool {
 		return false
 	}
 	if s.length != 0 && s.length < s.zLength {
-		if !compressible(s) {
-			return false
-		}
 		zbuf := io.NewSectionReader(pr.file, int64(s.offset), int64(s.length))
 		r, err := zlib.NewReader(zbuf)
 		if err != nil {
@@ -295,11 +283,11 @@ func (pr *Loader) TablePrefix(tag Tag, n int) ([]byte, error) {
 			return nil, err
 		}
 		defer r.Close()
-		out := make([]byte, min(n, int(s.zLength)))
+		out := make([]byte, int(min(int64(n), int64(s.zLength))))
 		_, err = io.ReadFull(r, out)
 		return out, err
 	}
-	out := make([]byte, min(n, int(s.length)))
+	out := make([]byte, int(min(int64(n), int64(s.length))))
 	_, err := pr.file.ReadAt(out, int64(s.offset))
 	return out, err
 }

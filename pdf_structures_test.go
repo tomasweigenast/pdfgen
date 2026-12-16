@@ -275,7 +275,7 @@ func TestHostileStringsKeepTheStructuresValid(t *testing.T) {
 func TestHostileStringsKeepTheVariantsValid(t *testing.T) {
 	s := "a(b)<c>/d\\ ]]> \x01 \U0001F600 \uff21"
 	for _, variant := range []string{"pdf/a-3b", "pdf/a-4f", "pdf/ua-2", "pdf/x-4", "debug"} {
-		checkStructures(t, metaSource(s, s, s, s, s, s), pdfgen.Options{PDFVariant: variant})
+		checkStructures(t, metaSource(s, s, s, s, s, s), pdfgen.Options{PDFVariant: pdfgen.PDFVariant(variant)})
 	}
 }
 

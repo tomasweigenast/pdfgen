@@ -361,16 +361,9 @@ func computeTableWidths(ctx *Context, wrapper boxes.Box, table *boxes.TableBox) 
 	// is as wide as its share of the whole.
 	totalSpacing := 0.0
 	if separated {
-		populated := 0
-		for _, cells := range columnCells {
-			for _, cell := range cells {
-				if cell != nil {
-					populated++
-					break
-				}
-			}
-		}
-		totalSpacing = spacing * float64(1+populated)
+		// Every column is followed by a spacing, including those that a
+		// cell spans and those without cells: the layout places them all.
+		totalSpacing = spacing * float64(1+gridWidth)
 	}
 	var smallPercentages []float64
 	largeNumerator := 0.0

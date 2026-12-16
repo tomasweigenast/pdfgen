@@ -246,11 +246,11 @@ func resolveIntrinsicSizes(ctx *Context, box boxes.Box, cb containingBlock, inse
 			// the box, which are not part of what the keywords refer to.
 			target := box
 			if limitsWidth(width) || limitsWidth(minWidth) || limitsWidth(maxWidth) {
-				target = styledCopy(box, map[props.PropID]props.Value{
-					props.PropWidth:    props.LengthKeyword("auto"),
-					props.PropMinWidth: props.Px(0),
-					props.PropMaxWidth: props.Px(math.Inf(1)),
-				})
+				target = styledCopy(box,
+					styleOverride{props.PropWidth, props.LengthKeyword("auto")},
+					styleOverride{props.PropMinWidth, props.Px(0)},
+					styleOverride{props.PropMaxWidth, props.Px(math.Inf(1))},
+				)
 			}
 			lowest = minContentWidth(ctx, target, false)
 			highest = maxContentWidth(ctx, target, false)

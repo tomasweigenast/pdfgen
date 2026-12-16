@@ -1122,15 +1122,12 @@ func resolveTracks(ctx *Context, box boxes.Box, fns []trackSizing, boxSize units
 			for _, index := range indexes {
 				p := *placed.slots[index]
 				width := sumOf(negativeSlice(orthogonal, p.x, p.x+p.width))
-				item := children[index].DeepCopy()
-				item.Base().PositionX, item.Base().PositionY = 0, 0
 				parent := gridAnonymousBlock(box, box)
 				parent.Base().PositionX, parent.Base().PositionY = 0, 0
 				parent.Base().Width = units.F(width)
 				parent.Base().Height = units.F(height)
-				laid := gridItemLayout(ctx, item, parent, blockOptions{BottomSpace: math.Inf(-1)}, false)
-				if laid.Box != nil {
-					height = max(height, laid.Box.Base().MarginHeight())
+				if itemHeight, ok := measureGridItem(ctx, children[index], parent); ok {
+					height = max(height, itemHeight)
 				}
 			}
 			// The rows have no intrinsic contributions yet: the laid out
@@ -1192,11 +1189,8 @@ func resolveTracks(ctx *Context, box boxes.Box, fns []trackSizing, boxSize units
 				// rather than in each of them: a grid nested in a spanning
 				// item would otherwise be laid out five more times at each
 				// level, a cost that grows exponentially with the depth.
-				item := entry.box.DeepCopy()
-				item.Base().PositionX, item.Base().PositionY = 0, 0
-				laid := gridItemLayout(ctx, item, parent, blockOptions{BottomSpace: math.Inf(-1)}, false)
-				if laid.Box != nil {
-					entry.height = laid.Box.Base().MarginHeight()
+				if itemHeight, ok := measureGridItem(ctx, entry.box, parent); ok {
+					entry.height = itemHeight
 				}
 			}
 			entries[t] = append(entries[t], entry)
@@ -1571,10 +1565,7 @@ func gridContentWidth(ctx *Context, box boxes.GridContainer, outer, minimum bool
 	width, ok := ctx.intrinsicWidths[key]
 	if !ok {
 		width = measureGridContentWidth(ctx, box, minimum)
-		if ctx.intrinsicWidths == nil {
-			ctx.intrinsicWidths = make(map[intrinsicKey]float64)
-		}
-		ctx.intrinsicWidths[key] = width
+		ctx.rememberIntrinsicWidth(key, width)
 	}
 	return adjustIntrinsicWidth(box, outer, width, true, true)
 }
@@ -1960,6 +1951,15 @@ func gridLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) Bloc
 		ctx.fail(gridBoxError(box))
 		return BlockResult{}
 	}
+	// The container as a block, before its layout changes it, for the
+	// fragments laid out as blocks (see blockFragment).
+	var block *boxes.BlockBox
+	if opts.SkipStack != nil {
+		block, _ = asBlock(box)
+		if result, ok := blockFragment(ctx, block, containing, opts, 0, nil); ok {
+			return result
+		}
+	}
 	mode, endCount := chargeFlexGrid(ctx, box)
 	defer endCount()
 	if block, ok := asBlock(box); ok && mode == asBlockOrEmpty {
@@ -2021,8 +2021,14 @@ func gridLayout(ctx *Context, box, containing boxes.Box, opts blockOptions) Bloc
 	if tooDeep {
 		children = nil
 	}
+	original := children
 	placement := placeGrid(style, children, columnSpace, rowSpace)
 	columns, rows, children, placed := placement.columns, placement.rows, placement.children, placement.placed
+	if result, ok := blockFragment(ctx, block, containing, opts, len(children), func() (ResumeAt, bool) {
+		return gridBlockSkip(opts.SkipStack, original, children, placed)
+	}); ok {
+		return result
+	}
 
 	breaks := gridRowBreaks(children, placed)
 
@@ -2329,7 +2335,7 @@ func (g *gridFragment) run() BlockResult {
 			}
 		}
 
-		c := child.DeepCopy()
+		c := deepCopyMeasured(ctx, child)
 		cb := c.Base()
 		cb.PositionX = wrapValueAt(g.columnsPositions, x)
 		cb.PositionY = wrapValueAt(g.rowsPositions, y) - skipHeight
@@ -2369,7 +2375,7 @@ func (g *gridFragment) run() BlockResult {
 			if c.Base().Style.BoxSizing() == "content-box" {
 				size = childContentWidth
 			}
-			c = styledCopy(c, map[props.PropID]props.Value{props.PropWidth: props.Px(size)})
+			c = styledCopy(c, styleOverride{props.PropWidth, props.Px(size)})
 		}
 		alignSelf := c.Base().Style.AlignSelf()
 		if anyKeyword(alignSelf, "auto") {
@@ -2380,7 +2386,7 @@ func (g *gridFragment) run() BlockResult {
 			if c.Base().Style.BoxSizing() == "content-box" {
 				size = childContentHeight
 			}
-			c = styledCopy(c, map[props.PropID]props.Value{props.PropHeight: props.Px(size)})
+			c = styledCopy(c, styleOverride{props.PropHeight, props.Px(size)})
 		}
 
 		parent := gridAnonymousBlock(box, g.containing)
@@ -2591,6 +2597,25 @@ func slicesIndex(values []int, v int) int {
 	return slices.Index(values, v)
 }
 
+// measureGridItem lays out a copy of a grid item at the top of parent, an
+// area of a row being sized, and returns its margin height, or false when it
+// makes no box.
+func measureGridItem(ctx *Context, item, parent boxes.Box) (float64, bool) {
+	key, cacheable := measureKeyOf(ctx, measureGridRow, item, parent, nil, math.Inf(-1), blockOptions{})
+	// The copy is laid out at the top of the area.
+	key.numbers[keyPositionX], key.numbers[keyPositionY] = 0, 0
+	measured := cachedMeasure(ctx, key, cacheable, func() measureResult {
+		c := deepCopyMeasured(ctx, item)
+		c.Base().PositionX, c.Base().PositionY = 0, 0
+		laid := gridItemLayout(ctx, c, parent, blockOptions{BottomSpace: math.Inf(-1)}, false)
+		if laid.Box == nil {
+			return measureResult{}
+		}
+		return measureResult{laid: true, a: laid.Box.Base().MarginHeight()}
+	})
+	return measured.a, measured.laid
+}
+
 // gridItemLayout lays out a grid item in the formatting context of its grid
 // area, so that its floats stay inside it. When grow is set, the area grows to
 // include the floats, as an auto-height root does (CSS 2 §10.6.7).
@@ -2603,4 +2628,38 @@ func gridItemLayout(ctx *Context, item, area boxes.Box, opts blockOptions, grow 
 		ctx.FinishBFC(nil)
 	}
 	return laid
+}
+
+// gridBlockSkip returns the continuation of a grid container laid out as a
+// block from skip, its continuation as a grid: the first of its children
+// placed in the rows left for the next fragments. Items that span these
+// rows from earlier ones are left out, and items placed in these rows
+// before children of earlier ones are drawn again.
+func gridBlockSkip(skip ResumeAt, original, children []boxes.Box, placed *gridPlacements) (ResumeAt, bool) {
+	firstRow, found := 0, false
+	for row := range skip {
+		if !found || row < firstRow {
+			firstRow, found = row, true
+		}
+	}
+	if !found {
+		return nil, false
+	}
+	position := make(map[boxes.Box]int, len(original))
+	for i, child := range original {
+		position[child] = i
+	}
+	first := len(original)
+	for j, child := range children {
+		if !placed.has(j) || placed.slots[j].y < firstRow {
+			continue
+		}
+		if i, ok := position[child]; ok {
+			first = min(first, i)
+		}
+	}
+	if first == len(original) {
+		return nil, false
+	}
+	return ResumeAt{first: nil}, true
 }

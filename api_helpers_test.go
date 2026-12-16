@@ -132,3 +132,14 @@ func checkPNGPattern(t testing.TB, data []byte, variant string) {
 	}
 	testutil.AssertPixelsEqual(t, testutil.ResultName(t), width, height, got, want, 0)
 }
+
+// localFetcher returns a default fetcher that may reach the servers of the
+// tests, which listen on the loopback interface.
+func localFetcher() *pdfgen.DefaultFetcher {
+	f := pdfgen.NewDefaultFetcher()
+	f.AllowPrivateNetworks = true
+	return f
+}
+
+// withLocal is the source option of a document served by a test server.
+func withLocal() pdfgen.SourceOption { return pdfgen.WithFetcher(localFetcher()) }

@@ -3,6 +3,7 @@ package images
 import (
 	"bytes"
 	"encoding/binary"
+	"image/color"
 	"image/jpeg"
 	"testing"
 )
@@ -105,40 +106,47 @@ func FuzzScanJPEG(f *testing.F) {
 		if err != nil {
 			return
 		}
-		if info.width != config.Width || info.height != config.Height || jpegModel(info) != config.ColorModel {
+		if info.width != config.Width || info.height != config.Height || info.config != config.ColorModel {
 			t.Fatalf("scan reads %d×%d with %d components, the decoder %d×%d %T",
 				info.width, info.height, info.components, config.Width, config.Height, config.ColorModel)
 		}
 	})
 }
 
-// Three components are RGB for the decoder when the frame names them R, G
-// and B or an Adobe segment says so, unless a JFIF segment says YCbCr.
-func TestScanJPEGReadsRGBAsTheDecoder(t *testing.T) {
-	sof3 := func(a, b, c byte) []byte {
-		return []byte{0xff, 0xc0, 0, 17, 8, 0, 16, 0, 16, 3, a, 0x11, 0, b, 0x11, 0, c, 0x11, 0}
+// Three components named R, G and B are RGB, which the decoder holds in four
+// bytes a pixel rather than the three of YCbCr: the decode cost must count it.
+func TestScanJPEGModelOfRGBComponents(t *testing.T) {
+	frame := []byte("\xff\xd8\xff\xc0\x00\x11\x080000\x03R\x11\x00G\x11\x01B\x11\x01\xff\xda00")
+	info, err := scanJPEG(frame)
+	if err != nil {
+		t.Fatal(err)
 	}
-	jfif := []byte{0xff, 0xe0, 0, 16, 'J', 'F', 'I', 'F', 0, 1, 1, 0, 0, 1, 0, 1, 0, 0}
-	adobe := func(transform byte) []byte {
-		return []byte{0xff, 0xee, 0, 14, 'A', 'd', 'o', 'b', 'e', 0, 100, 0, 0, 0, 0, transform}
+	if info.model() != color.RGBAModel {
+		t.Fatalf("model %T %v; want RGBA", info.model(), info.model())
 	}
-	for name, segments := range map[string][][]byte{
-		"ids 123":           {sof3(1, 2, 3)},
-		"ids RGB":           {sof3('R', 'G', 'B')},
-		"ids RGB with JFIF": {jfif, sof3('R', 'G', 'B')},
-		"Adobe transform 0": {adobe(0), sof3(1, 2, 3)},
-		"Adobe transform 1": {adobe(1), sof3('R', 'G', 'B')},
-	} {
-		t.Run(name, func(t *testing.T) {
-			data := bytes.Join(append(append([][]byte{{0xff, 0xd8}}, segments...), sos, []byte{0xff, 0xd9}), nil)
-			info := mustScanJPEG(t, data)
-			config, err := jpeg.DecodeConfig(bytes.NewReader(data))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got := jpegModel(info); got != config.ColorModel {
-				t.Fatalf("scan reads %T, the decoder %T", got, config.ColorModel)
-			}
-		})
+	// A JFIF segment makes the same components YCbCr.
+	jfif := append([]byte("\xff\xd8\xff\xe0\x00\x07JFIF\x00"), frame[2:]...)
+	if info, err = scanJPEG(jfif); err != nil || info.model() != color.YCbCrModel {
+		t.Fatalf("with JFIF: %v, %v; want YCbCr", info.model(), err)
+	}
+}
+
+// The scan follows the decoder: a short APP0 leaves the JFIF state alone, and
+// an Adobe segment after the first scan makes the final model RGBA while
+// DecodeConfig still reports what it saw before the scan.
+func TestScanJPEGFollowsTheDecoderState(t *testing.T) {
+	frame := []byte("\xff\xd8\xff\xe0\x00\x07JFIF\x00\xff\xe0\x00\x04ab" +
+		"\xff\xc0\x00\x11\x080000\x03A\x11\x00B\x11\x01C\x11\x01\xff\xda00")
+	info, err := scanJPEG(frame)
+	if err != nil || !info.jfif || info.model() != color.YCbCrModel {
+		t.Fatalf("short APP0: %+v, %v; want JFIF kept", info, err)
+	}
+	late := []byte("\xff\xd8\xff\xc0\x00\x11\x080000\x03A\x11\x00B\x11\x01C\x11\x01\xff\xda\x00\x02" +
+		"\xff\xee\x00\x0eAdobe\x00\x64\x00\x00\x00\x00\x00")
+	if info, err = scanJPEG(late); err != nil {
+		t.Fatal(err)
+	}
+	if info.config != color.YCbCrModel || info.model() != color.RGBAModel || info.costModel() != color.RGBAModel {
+		t.Fatalf("config %v, final %v, cost %v", info.config, info.model(), info.costModel())
 	}
 }

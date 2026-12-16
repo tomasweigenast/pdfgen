@@ -147,8 +147,7 @@ func TestImageWithLetterShapesDrawsTheSameAgainAndConcurrently(t *testing.T) {
 	}
 
 	// Copies made at the same time with their own environment draw the
-	// same, each with letters of its own. They share the parsed tree, which
-	// a drawing writes to, and are drawn one after the other.
+	// same, each with letters of its own. Draw the copies one after the other.
 	copies := make([]*Image, 8)
 	var wg sync.WaitGroup
 	for i := range copies {
@@ -179,6 +178,127 @@ func TestImageWithLetterShapesDrawsTheSameAgainAndConcurrently(t *testing.T) {
 	for i, g := range got {
 		if !bytes.Equal(g, want) {
 			t.Errorf("image %d drawn at the same time as the others differs", i)
+		}
+	}
+}
+
+// Renderings that share a parsed image draw their own bound copies of it at
+// the same time: text extents, marker vertices, rewritten masks and patterns
+// and expanded use elements are written by drawing, and must not be shared.
+func TestBoundCopiesOfOneImageDrawConcurrently(t *testing.T) {
+	svg := `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="60" height="40">` +
+		`<defs><marker id="m" markerWidth="4" markerHeight="4" refX="2" refY="2"><circle cx="2" cy="2" r="1"/></marker>` +
+		`<mask id="k"><rect width="30" height="20" fill="white"/></mask>` +
+		`<pattern id="p" width="4" height="4" patternUnits="userSpaceOnUse"><rect width="2" height="2" fill="blue"/></pattern>` +
+		`<symbol id="s" viewBox="0 0 4 4"><rect width="4" height="4"/></symbol></defs>` +
+		`<text x="1" y="8" font-size="6" fill="url(#p)">abba <tspan dx="2" font-weight="bold">abba</tspan></text>` +
+		`<path d="M2 20 L20 20 L20 30" marker-start="url(#m)" marker-mid="url(#m)" marker-end="url(#m)" fill="none" stroke="black"/>` +
+		`<rect x="30" y="10" width="20" height="20" mask="url(#k)" fill="url(#p)"/>` +
+		`<use xlink:href="#s" x="40" y="30" width="8" height="8"/></svg>`
+	img, err := NewImage([]byte(svg), "", Env{Logger: quietLogger, FontConfig: fonts.NewFontConfiguration()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	draw := func(c *Image) []byte {
+		res := stream.NewResources(writer.Ref{Num: 1})
+		s := stream.New(res, stream.Options{})
+		c.Draw(s, 60, 40, "")
+		pdf := writer.New()
+		if err := res.Embed(pdf, pdf.Reserve()); err != nil {
+			t.Error(err)
+		}
+		var out bytes.Buffer
+		if err := pdf.Write(&out, writer.WriteOptions{}); err != nil {
+			t.Error(err)
+		}
+		return append(s.Bytes(), out.Bytes()...)
+	}
+	fc := fonts.NewFontConfiguration()
+	want := draw(img.WithEnv(Env{Logger: quietLogger, FontConfig: fc.Snapshot()}).(*Image))
+	if !bytes.Contains(want, []byte("TJ")) {
+		t.Fatal("no text is drawn")
+	}
+	got := make([][]byte, 8)
+	var wg sync.WaitGroup
+	for i := range got {
+		wg.Go(func() {
+			c := img.WithEnv(Env{Logger: quietLogger, FontConfig: fc.Snapshot()}).(*Image)
+			got[i] = draw(c)
+			if again := draw(c); !bytes.Equal(again, got[i]) {
+				t.Errorf("copy %d draws differently the second time", i)
+			}
+		})
+	}
+	wg.Wait()
+	for i, g := range got {
+		if !bytes.Equal(g, want) {
+			t.Errorf("copy %d drawn at the same time as the others differs", i)
+		}
+	}
+}
+
+// One bound image drawn by several goroutines draws the same each time.
+func TestOneBoundImageDrawnConcurrently(t *testing.T) {
+	svg := `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20">` +
+		`<text x="1" y="8" font-size="6">abba <tspan dx="2">abba</tspan></text>` +
+		`<path d="M2 12 L20 12 L20 18" marker-mid="url(#m)" fill="none" stroke="black"/>` +
+		`<defs><marker id="m" markerWidth="4" markerHeight="4"><circle cx="2" cy="2" r="1"/></marker></defs></svg>`
+	fc := fonts.NewFontConfiguration()
+	src, err := NewImage([]byte(svg), "", Env{Logger: quietLogger, FontConfig: fc})
+	if err != nil {
+		t.Fatal(err)
+	}
+	img := src.WithEnv(Env{Logger: quietLogger, FontConfig: fc.Snapshot()}).(*Image)
+	assertConcurrentImageDraws(t, img)
+}
+
+func TestOneUnboundImageDrawnConcurrently(t *testing.T) {
+	const source = `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20">
+		<text x="1" y="8" font-size="6">abba <tspan dx="2">abba</tspan></text>
+	</svg>`
+	img, err := NewImage([]byte(source), "", Env{
+		Logger: quietLogger, FontConfig: fonts.NewFontConfiguration(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertConcurrentImageDraws(t, img)
+}
+
+func assertConcurrentImageDraws(t *testing.T, img *Image) {
+	t.Helper()
+	draw := func() []byte {
+		res := stream.NewResources(writer.Ref{Num: 1})
+		s := stream.New(res, stream.Options{})
+		img.Draw(s, 40, 20, "")
+		pdf := writer.New()
+		if err := res.Embed(pdf, pdf.Reserve()); err != nil {
+			t.Error(err)
+		}
+		var out bytes.Buffer
+		if err := pdf.Write(&out, writer.WriteOptions{}); err != nil {
+			t.Error(err)
+		}
+		return append(s.Bytes(), out.Bytes()...)
+	}
+	want := draw()
+	if !bytes.Contains(want, []byte("TJ")) {
+		t.Fatal("no text is drawn")
+	}
+	got := make([][]byte, 8)
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for i := range got {
+		wg.Go(func() {
+			<-start
+			got[i] = draw()
+		})
+	}
+	close(start)
+	wg.Wait()
+	for i, g := range got {
+		if !bytes.Equal(g, want) {
+			t.Errorf("draw %d at the same time as the others differs", i)
 		}
 	}
 }

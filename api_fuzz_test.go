@@ -18,7 +18,6 @@ import (
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
 
 	"github.com/tomasweigenast/pdfgen"
-	"github.com/tomasweigenast/pdfgen/internal/urls"
 )
 
 // servesFetcher answers every URL with the same bytes.
@@ -27,8 +26,8 @@ type servesFetcher struct {
 	mime string
 }
 
-func (f servesFetcher) Fetch(_ context.Context, url string, _ http.Header) (*urls.Response, error) {
-	return &urls.Response{
+func (f servesFetcher) Fetch(_ context.Context, url string, _ http.Header) (*pdfgen.Response, error) {
+	return &pdfgen.Response{
 		Body:     io.NopCloser(bytes.NewReader(f.data)),
 		URL:      url,
 		MIMEType: f.mime,
@@ -172,7 +171,7 @@ func FuzzAttachmentNames(f *testing.F) {
 			} else {
 				a = pdfgen.AttachmentFromString("attached")
 			}
-			a.Name, a.Description, a.Relationship = name, desc, rel
+			a.Name, a.Description, a.Relationship = name, desc, pdfgen.AttachmentRelationship(rel)
 			return a
 		}
 		opts := pdfgen.Options{UncompressedPDF: true, PDFIdentifier: []byte("id")}
