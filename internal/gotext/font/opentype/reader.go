@@ -219,7 +219,12 @@ func (pr *Loader) findTableBuffer(s tableSection, dst []byte) ([]byte, error) {
 	dst = nil
 	for uint32(len(dst)) < s.length {
 		n := int(min(int64(chunk), int64(s.length)-int64(len(dst))))
-		dst = append(dst, make([]byte, n)...)
+		if cap(dst)-len(dst) < n {
+			grown := make([]byte, len(dst), min(int64(s.length), int64(len(dst))+int64(max(len(dst), n))))
+			copy(grown, dst)
+			dst = grown
+		}
+		dst = dst[:len(dst)+n]
 		if _, err := pr.file.ReadAt(dst[len(dst)-n:], int64(s.offset)+int64(len(dst)-n)); err != nil {
 			return nil, err
 		}

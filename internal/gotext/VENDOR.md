@@ -64,7 +64,7 @@ repository's NOTICE file reproduces these texts for binary distributions.
 - `0021-keep-font-alive-while-reading-outlines.patch` · SHA-256 `b9011adbe2e360161b571eeab31ebd0bee72fe9eee87e2f4cc5f2b493ecf9e76`
 - `0022-probe-the-start-of-large-compressed-tables.patch` · SHA-256 `c71a3893a45ea8f9ebe714f1dc587c340621a657045731419b2c4610212d4d27`
 - `0023-decode-gvar-tuples-on-demand.patch` · SHA-256 `de46183c670a808e73167fe24daf0fc3d74eff00812f62964e1504402c3f17bb`
-- `0024-size-table-buffers-from-the-data-read.patch` · SHA-256 `4b02349a26bcbe08f13a2b9473c35ee6fd8b4834c368e957f812b0f31cb33b30`
+- `0024-size-table-buffers-from-the-data-read.patch` · SHA-256 `a5d1dd50cd74eedde631d6072dda4396e218fcc415c1b2e35774c39d05a7d352`
 - `0025-validate-font-index-by-directory.patch` · SHA-256 `315e9abf9dadcde01eb4c8ae8b7e71f8e7fec2bdeebd0ca40b935449118c2ab2`
 
 ## Files
@@ -99,7 +99,7 @@ repository's NOTICE file reproduces these texts for binary distributions.
 | `ac61299004f9559edc2b9bd5fc780a46356d3b7c3f85e8fd80a22dc3dd8baf9d` | `font/metadata.go` |
 | `c5190d047fc41e20202b4b1964c11aaf804d1f8c57788f5b029e5f8b4232ed6d` | `font/metrics.go` |
 | `18230d25c20659c6702252cdee044277e98f5327f8b9c75a6a10a95b390966d5` | `font/opentype/opentype.go` |
-| `a0bcde3c066669c5708f2f40ab46f9b9edc6ef76c6bb219fc3bd6b58c7d6a312` | `font/opentype/reader.go` |
+| `13c115e748bbb30056061d73c390eee445f199763fb12106eda9f99d41974736` | `font/opentype/reader.go` |
 | `ae938cc10fbaa99bbc25d37af78329a8acfffcc5ad9a481be19a7c146ad48f46` | `font/opentype/reader_otf.go` |
 | `3220808624dde972fb5da2522a1f2a6be8ef1e2c05e29df8c318e100628fbac8` | `font/opentype/reader_woff.go` |
 | `e5f5db218114a2c25e6a219d43843aef432636465ccd1542e77717712324dc93` | `font/opentype/tables/aat_ankr_gen.go` |
@@ -168,7 +168,7 @@ repository's NOTICE file reproduces these texts for binary distributions.
 | `69faa161531470417833931e4192c7847cafa3ad072557fa6cd58df550894821` | `font/renderer.go` |
 | `2c757169c25ec15eaa86d467a0a54c7d6aa7ff65dac355a516478d4ad01e644a` | `font/svg.go` |
 | `88ba03259090adce64ba30b19d74a9055fe8ace19b59d1b6063e3471ff3fd558` | `font/variations.go` |
-| `7438cf9e8cfa412a0ea58646cbf308aa4ed03f670ffa6c7a4f6a5e81e3f81cab` | `fontscan/copy_digest.go` |
+| `02d3eb656e6afc037141fa0d1656d99e42fce5a39439dd690f1ffb0d80b1c87f` | `fontscan/copy_digest.go` |
 | `3595005a224d8076e18a3c92f35a9b4058d852e57b25d8102b4544e8191bd23d` | `fontscan/dir_stamps.go` |
 | `0ad28f4691571cd1f7f1f346fa5307ac6498301fe9c0efc2b2db8f7814dfa7ef` | `fontscan/fontconfig.go` |
 | `765843dbdbb09564f95b3455253f41c13b345136b8b5a2c9bbb8135f1c53d012` | `fontscan/fontmap.go` |

@@ -12,7 +12,7 @@ diff --git a/font/opentype/reader.go b/font/opentype/reader.go
  func (pr *Loader) findTableBuffer(s tableSection, dst []byte) ([]byte, error) {
  	if s.length != 0 && s.length < s.zLength {
  		zbuf := io.NewSectionReader(pr.file, int64(s.offset), int64(s.length))
-@@ -186,22 +190,40 @@
+@@ -186,22 +190,45 @@
  		}
  		defer r.Close()
  
@@ -54,7 +54,12 @@ diff --git a/font/opentype/reader.go b/font/opentype/reader.go
 +	dst = nil
 +	for uint32(len(dst)) < s.length {
 +		n := int(min(int64(chunk), int64(s.length)-int64(len(dst))))
-+		dst = append(dst, make([]byte, n)...)
++		if cap(dst)-len(dst) < n {
++			grown := make([]byte, len(dst), min(int64(s.length), int64(len(dst))+int64(max(len(dst), n))))
++			copy(grown, dst)
++			dst = grown
++		}
++		dst = dst[:len(dst)+n]
 +		if _, err := pr.file.ReadAt(dst[len(dst)-n:], int64(s.offset)+int64(len(dst)-n)); err != nil {
 +			return nil, err
 +		}
@@ -62,7 +67,7 @@ diff --git a/font/opentype/reader.go b/font/opentype/reader.go
  	return dst, nil
  }
  
-@@ -256,11 +278,11 @@
+@@ -256,11 +283,11 @@
  			return nil, err
  		}
  		defer r.Close()
