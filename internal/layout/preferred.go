@@ -34,14 +34,18 @@ func intrinsicContentWidth(ctx *Context, box boxes.Box, outer, minimum bool) flo
 	if !box.Base().IsTableWrapper && box.Kind() != boxes.KindTableCell {
 		switch box := box.(type) {
 		case boxes.FlexContainer:
-			if minimum {
-				return flexMinContentWidth(ctx, box, outer)
-			}
-			return flexMaxContentWidth(ctx, box, outer)
+			return cachedContentWidth(ctx, box, outer, minimum, func() float64 {
+				if minimum {
+					return flexMinContentWidth(ctx, box, outer)
+				}
+				return flexMaxContentWidth(ctx, box, outer)
+			})
 		case boxes.GridContainer:
 			return gridContentWidth(ctx, box, outer, minimum)
 		case boxes.BlockContainer:
-			return blockContentWidth(ctx, box, outer, minimum)
+			return cachedContentWidth(ctx, box, outer, minimum, func() float64 {
+				return blockContentWidth(ctx, box, outer, minimum)
+			})
 		case *boxes.InlineBox, *boxes.LineBox:
 			if minimum {
 				return inlineMinContentWidth(ctx, box, outer, nil, false, true)
@@ -118,6 +122,7 @@ func (ctx *Context) rememberIntrinsicWidth(key intrinsicKey, width float64) {
 // measured.
 func (ctx *Context) forgetIntrinsicWidths() {
 	clear(ctx.intrinsicWidths)
+	ctx.measures.forget()
 }
 
 func blockContentWidth(ctx *Context, box boxes.Parent, outer, minimum bool) float64 {
@@ -298,9 +303,19 @@ type textLines struct {
 // it and for each pass of the layout. The widths returned are shared and
 // must not be changed.
 func (ctx *Context) textLineWidths(text string, style *linebreak.Style, justification float64, lineStart, minimum, firstLine bool) textLines {
+	return ctx.textLineWidthsAt(text, 0, style, justification, lineStart, minimum, firstLine)
+}
+
+// textLineWidthsAt measures source[offset:]. source is the whole text of a
+// box, so that the lines share what the line breaker computes for it.
+func (ctx *Context) textLineWidthsAt(source string, offset int, style *linebreak.Style, justification float64, lineStart, minimum, firstLine bool) textLines {
+	text := source[offset:]
 	key := textKey{text: text, style: style, justification: justification, lineStart: lineStart, minimum: minimum, firstLine: firstLine}
 	if lines, ok := ctx.textWidths[key]; ok {
 		return lines
+	}
+	if lines, ok := ctx.intrinsicTextLines(text, style, justification, minimum, firstLine); ok {
+		return ctx.rememberTextLines(key, lines)
 	}
 	var maxWidth *float64
 	if minimum {
@@ -308,7 +323,14 @@ func (ctx *Context) textLineWidths(text string, style *linebreak.Style, justific
 	}
 	var lines textLines
 	for resume := 0; ; {
-		split := linebreak.SplitFirstLine(ctx.Text, text[resume:], style, maxWidth, justification, lineStart, true)
+		var split linebreak.SplitResult
+		if strings.Contains(text, "\u00ad") {
+			// Lines with soft hyphens are broken by their drafts, and
+			// where they end depends on how much text a draft holds.
+			split = linebreak.SplitFirstLine(ctx.Text, text[resume:], style, maxWidth, justification, lineStart, true)
+		} else {
+			split = linebreak.SplitLine(ctx.Text, source, offset+resume, style, maxWidth, justification, lineStart, true)
+		}
 		lines.widths = append(lines.widths, split.Width)
 		if firstLine && split.ResumeIndex > 0 {
 			lines.stopped = true
@@ -319,6 +341,11 @@ func (ctx *Context) textLineWidths(text string, style *linebreak.Style, justific
 		}
 		resume += split.ResumeIndex
 	}
+	return ctx.rememberTextLines(key, lines)
+}
+
+// rememberTextLines stores the lines measured for key, and returns them.
+func (ctx *Context) rememberTextLines(key textKey, lines textLines) textLines {
 	if ctx.splitAgain {
 		return lines
 	}
@@ -327,6 +354,22 @@ func (ctx *Context) textLineWidths(text string, style *linebreak.Style, justific
 	}
 	ctx.textWidths[key] = lines
 	return lines
+}
+
+// intrinsicTextLines measures a whole text at once, from its segments
+// between break opportunities for the min-content width and from the text
+// laid out on a line for the max-content width. ok is false when the text
+// has to be split line by line.
+func (ctx *Context) intrinsicTextLines(text string, style *linebreak.Style, justification float64, minimum, firstLine bool) (textLines, bool) {
+	if firstLine || ctx.splitAgain {
+		return textLines{}, false
+	}
+	if minimum {
+		widths, ok := linebreak.MinContentWidths(ctx.Text, &ctx.wordWidths, text, style, justification)
+		return textLines{widths: widths}, ok
+	}
+	width, ok := linebreak.MaxContentWidth(ctx.Text, text, style, justification)
+	return textLines{widths: []float64{width}}, ok
 }
 
 func inlineLineWidths(
@@ -374,7 +417,7 @@ func inlineLineWidths(
 			if isLineStart && collapsesSpaces(child) {
 				text = strings.TrimLeft(text, " ")
 			}
-			measured := ctx.textLineWidths(text, child.Style.LineBreakStyle(), child.JustificationSpacing, isLineStart, minimum, firstLine)
+			measured := ctx.textLineWidthsAt(child.Text, len(child.Text)-len(text), child.Style.LineBreakStyle(), child.JustificationSpacing, isLineStart, minimum, firstLine)
 			if measured.stopped {
 				return append(widths, current+measured.widths[0]+textIndent)
 			}

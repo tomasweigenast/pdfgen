@@ -55,6 +55,9 @@ type Context struct {
 	textSplits map[textSplitKey]linebreak.SplitResult
 	textWidths map[textKey]textLines
 	splitAgain bool
+	// wordWidths are the widths of the segments of the texts measured for
+	// their min-content width, which repeat across boxes.
+	wordWidths linebreak.WordWidths
 	// footnoteAreaLayouts is the number of times the footnote area of the
 	// current page was laid out, see maxFootnoteAreaLayouts, and
 	// footnoteWorkWarned is set once the warning about the limit is given.
@@ -87,7 +90,11 @@ type Context struct {
 	// intrinsicWidths keeps the content widths of inline-blocks measured in
 	// the current pass of the layout (see cachedIntrinsicWidth).
 	intrinsicWidths map[intrinsicKey]float64
-	err             error
+	// measures keeps the measures of flex and grid items and the content
+	// widths of containers made in the current pass of the layout (see
+	// measureCache).
+	measures measureCache
+	err      error
 	// Cancel, when not nil, stops the layout once it is done: Err
 	// returns its error.
 	Cancel context.Context
