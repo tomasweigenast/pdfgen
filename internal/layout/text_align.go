@@ -86,8 +86,10 @@ func addWordSpacing(ctx *Context, box boxes.Box, justificationSpacing, xAdvance 
 		box.JustificationSpacing = justificationSpacing
 		box.PositionX += xAdvance
 		if n := countExpandableSpaces(box); n > 0 {
+			kept := box.Layout
 			box.Layout = linebreak.NewLayout(
 				ctx.Text, box.Text, box.Style.LineBreakStyle(), nil, justificationSpacing)
+			box.Layout.KeepLineOf(kept)
 			extra := justificationSpacing * float64(n)
 			xAdvance += extra
 			box.Width = units.F(box.Width.V + extra)

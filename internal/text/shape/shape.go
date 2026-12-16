@@ -71,6 +71,24 @@ func (g Glyph) UnsafeToBreak() bool { return g.flags&flagUnsafeToBreak != 0 }
 // to make the reshaping cheaper, and rely on UnsafeToBreak for correctness.
 func (g Glyph) UnsafeToConcat() bool { return g.flags&flagUnsafeToConcat != 0 }
 
+// State packs the failure mark and the flags of the glyph in one byte, for
+// keeping glyphs in a compact form. WithState puts them back.
+func (g Glyph) State() uint8 {
+	s := uint8(g.flags) << 1
+	if g.failed {
+		s |= 1
+	}
+	return s
+}
+
+// WithState returns g with the failure mark and the flags that State
+// packed.
+func (g Glyph) WithState(s uint8) Glyph {
+	g.failed = s&1 != 0
+	g.flags = glyphFlags(s >> 1)
+	return g
+}
+
 // Failed reports whether the glyph is a .notdef that replaces a run the
 // shaper failed on. The failure was already warned of, once for the run.
 func (g Glyph) Failed() bool { return g.failed }

@@ -14,7 +14,10 @@ func splitTextBox(ctx *Context, box *boxes.TextBox, width float64, skip int, lin
 		return textResult{}
 	}
 	text := box.Text[skip:]
-	split := ctx.splitFirstLine(box.Text, skip, box.Style.LineBreakStyle(), width, box.JustificationSpacing, lineStart)
+	// The lines of justified text are drawn from the glyphs they were split
+	// with, which saves shaping them again with the spaces widened.
+	justified := box.Style.TextAlignAll() == "justify" || box.Style.TextAlignLast() == "justify"
+	split := ctx.splitFirstLine(box.Text, skip, box.Style.LineBreakStyle(), width, box.JustificationSpacing, lineStart, justified)
 	result := textResult{}
 	if split.Length > 0 {
 		fragment := box.CopyWithText(split.Layout.Text)
@@ -49,6 +52,7 @@ type textSplitKey struct {
 	width         float64
 	justification float64
 	lineStart     bool
+	keep          bool
 }
 
 // splitFirstLine splits the first line of source[skip:] at width px, or at
@@ -59,9 +63,9 @@ type textSplitKey struct {
 // the same, as the text, its style, the width and the justification are.
 // The split layouts are only read until they are drawn, so the fragments of
 // the same line share theirs.
-func (ctx *Context) splitFirstLine(source string, skip int, style *linebreak.Style, width, justification float64, lineStart bool) linebreak.SplitResult {
+func (ctx *Context) splitFirstLine(source string, skip int, style *linebreak.Style, width, justification float64, lineStart, keep bool) linebreak.SplitResult {
 	text := source[skip:]
-	key := textSplitKey{text: text, style: style, width: width, justification: justification, lineStart: lineStart}
+	key := textSplitKey{text: text, style: style, width: width, justification: justification, lineStart: lineStart, keep: keep}
 	if split, ok := ctx.textSplits[key]; ok {
 		return split
 	}
@@ -69,7 +73,11 @@ func (ctx *Context) splitFirstLine(source string, skip int, style *linebreak.Sty
 	if !math.IsInf(width, 1) {
 		maxWidth = new(width)
 	}
-	split := linebreak.SplitLine(ctx.Text, source, skip, style, maxWidth, justification, lineStart, false)
+	splitLine := linebreak.SplitLine
+	if keep {
+		splitLine = linebreak.SplitLineKeeping
+	}
+	split := splitLine(ctx.Text, source, skip, style, maxWidth, justification, lineStart, false)
 	if ctx.splitAgain {
 		return split
 	}
