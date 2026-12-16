@@ -48,6 +48,37 @@ func (it *item) split(n int) *item {
 // considerAsSpace tells the characters that take the face of the text
 // around them instead of selecting one.
 func considerAsSpace(r rune) bool {
+	if r >= 0 && r < rune(len(latin1Space)) {
+		return latin1Space[r]
+	}
+	return considerAsSpaceSlow(r)
+}
+
+// latin1Space caches considerAsSpace for the Latin-1 characters.
+var latin1Space = func() (t [0x100]bool) {
+	for r := range t {
+		t[r] = considerAsSpaceSlow(rune(r))
+	}
+	return t
+}()
+
+// latin1Scripts caches the script of the Latin-1 characters.
+var latin1Scripts = func() (t [0x100]language.Script) {
+	for r := range t {
+		t[r] = language.LookupScript(rune(r))
+	}
+	return t
+}()
+
+// scriptOf is language.LookupScript with a table for Latin-1.
+func scriptOf(r rune) language.Script {
+	if r >= 0 && r < rune(len(latin1Scripts)) {
+		return latin1Scripts[r]
+	}
+	return language.LookupScript(r)
+}
+
+func considerAsSpaceSlow(r rune) bool {
 	switch {
 	case unicode.Is(unicode.Cc, r), unicode.Is(unicode.Cs, r),
 		unicode.Is(unicode.Zl, r), unicode.Is(unicode.Zp, r):
@@ -97,7 +128,7 @@ func scriptRuns(text []rune) []language.Script {
 	runStart := 0
 	current := language.Common
 	for i, r := range text {
-		sc := language.LookupScript(r)
+		sc := scriptOf(r)
 		if _, ok := bracketPairs[r]; ok {
 			stack = append(stack, paren{r, current})
 		} else if open, ok := closingBrackets[r]; ok {
