@@ -1,5 +1,92 @@
 # Changelog
 
+## [1.0.0](https://github.com/tomasweigenast/pdfgen/compare/v0.10.1...v1.0.0) (2026-12-16)
+
+
+### ⚠ BREAKING CHANGES
+
+* calls compile unchanged, but assigning NewCache or NewDiskCache to a variable of type func() *Cache or func(string) (*Cache, error) needs a wrapper function.
+* Link.Rect, FormControl.Rect and Page.Anchors hold pdfgen.Rect instead of [4]float64: read r.X1, r.Y1, r.X2 and r.Y2 instead of r[0] to r[3]. Document.BookmarkTree(scale, transformPages) is deprecated in favor of Outline(OutlineOptions{Scale: scale,
+* **cli:** abbreviated long options such as --no-http or --uncompressed are rejected as unrecognized arguments (exit status 2). Spell the options in full, such as --no-http-redirects.
+* assigning a string variable to these fields needs a conversion, such as pdfgen.PDFVariant(name); string literals and the new constants compile unchanged. Comparisons of Link.Kind and Bookmark.State with string variables need a conversion too.
+* a document read from a string or a reader without a base URL, or fetched from a URL, no longer loads file: URLs. Give such documents a file base URL with WithBaseURL, or list file explicitly in the fetcher's AllowedProtocols to let every document load local files.
+* FontOption values can only be made with WithoutSystemFonts and WithFontCacheDir. Code that called a FontOption itself or wrote its own must use these constructors.
+* the default fetcher refuses HTTP connections to loopback, private, link-local and other non-public addresses, and ignores HTTP_PROXY/HTTPS_PROXY. To fetch from such addresses, for example a development server on localhost, set BlockPrivateNetworks to false on a fetcher from NewDefaultFetcher and pass it with WithFetcher.
+* Response no longer has RedirectedTo; use URL, which holds the final URL after redirects. DefaultFetcher.BlockPrivateNetworks is removed: private networks are refused by default, set AllowPrivateNetworks to reach them (pdfgen --allow-private-networks). --block-private-networks is accepted and does nothing. DefaultFetcher reads its fields at the first Fetch; later changes are ignored. Custom fetchers return *pdfgen.Response instead of the internal type, which compiles unchanged for code that used the pdfgen names.
+
+### Features
+
+* add a Rect type and Document.Outline with options ([1ea9737](https://github.com/tomasweigenast/pdfgen/commit/1ea97376f20f671b2cea589746ab82a8ab5d5491))
+* add context variants of rendering, writing and fetching sources ([1da3b72](https://github.com/tomasweigenast/pdfgen/commit/1da3b72e6313598651310c1859351e35d4b2cc30))
+* add HTMLFromBytes and CSSFromBytes ([0261e41](https://github.com/tomasweigenast/pdfgen/commit/0261e41e1a1e0506a265414e05aab62b7dae3612))
+* add Metadata.XMPFragments and deprecate Metadata.XMPMetadata ([692c7bc](https://github.com/tomasweigenast/pdfgen/commit/692c7bcb23778e2c6009b9b657f5e2437e89b1bc))
+* **cli:** refuse abbreviated long options and document the stable interface ([0487044](https://github.com/tomasweigenast/pdfgen/commit/04870441b211147fc61b5feba4ccf0e03392ce99))
+* define the fetcher types in the root package and block private networks by default ([f38f564](https://github.com/tomasweigenast/pdfgen/commit/f38f56423559c9c6377b80827b54918d5397f95e))
+* export the PDF string and write option types of pdfwriter ([08f7ffe](https://github.com/tomasweigenast/pdfgen/commit/08f7ffe017a5a7ab2be021745c55461fd17589c6))
+* let users choose the PDF compression level ([8869341](https://github.com/tomasweigenast/pdfgen/commit/88693416571d4a327b9f982a91038b8bfe8eb8b4))
+* make FontOption opaque ([ddae774](https://github.com/tomasweigenast/pdfgen/commit/ddae7744e956f0d94fb6c9544300528494264e8c))
+* **shape:** report where glyphs are unsafe to break ([750fe4e](https://github.com/tomasweigenast/pdfgen/commit/750fe4ec7b82acee1fc43a3cef443b07dccaecfc))
+* take CacheOption values in NewCache and NewDiskCache ([4ab580c](https://github.com/tomasweigenast/pdfgen/commit/4ab580cc460698b768677f780c90bbf46f62ae5a))
+* type the string options and fields with named constants ([6974b36](https://github.com/tomasweigenast/pdfgen/commit/6974b36863fe4e808693d870c61c2beac699d811))
+
+
+### Bug Fixes
+
+* block private networks in the default fetcher ([cc77d21](https://github.com/tomasweigenast/pdfgen/commit/cc77d21ce17f3236f040d27d8b017b3c17ec4672))
+* bound local files read through file: URLs like HTTP bodies ([29908b7](https://github.com/tomasweigenast/pdfgen/commit/29908b7bc3b6dc09afcef69c0341dc17515170a3))
+* bound the content widths a pass of the layout remembers ([d267656](https://github.com/tomasweigenast/pdfgen/commit/d2676565611a747412883f709d2da77ec01c127d))
+* bound the fetches of a rendering ([b35b21c](https://github.com/tomasweigenast/pdfgen/commit/b35b21ca404c3cf063a51927dff614d09253294d))
+* bound the instances of a variable font in a rendering ([2f7f981](https://github.com/tomasweigenast/pdfgen/commit/2f7f9816e1e88b21c289e18c6410c1900d5f3ccd))
+* bound the language tags passed to HarfBuzz ([0e5047f](https://github.com/tomasweigenast/pdfgen/commit/0e5047f1e9b9076c7f3de7484423f55fb6f4f645))
+* bound the layout of flex and grid containers split across many pages ([1692241](https://github.com/tomasweigenast/pdfgen/commit/16922413d452379b8d7af14ffcad6ed321bd36c3))
+* bound the total time of an HTTP fetch ([c632a1f](https://github.com/tomasweigenast/pdfgen/commit/c632a1f540fce64042266751dd54c1d27930e61d))
+* charge the groups of filters and masks to the budget of drawn nodes ([adff063](https://github.com/tomasweigenast/pdfgen/commit/adff063e1ef3e3c076e8499945b73eb865ee991b))
+* compute a negative font-size from math to zero ([7cdf898](https://github.com/tomasweigenast/pdfgen/commit/7cdf8985ef659c6e0e70677ef140b8d347a696bb))
+* draw one unbound SVG image from several goroutines one at a time ([ca90411](https://github.com/tomasweigenast/pdfgen/commit/ca90411fbd474b3d0ec92e9a5e396b34a0f0c996))
+* draw shared SVG images safely from concurrent renders ([59a37b5](https://github.com/tomasweigenast/pdfgen/commit/59a37b5d23b7aa31ce5fe9a288f6dc3ba4f8c908))
+* embed a cached local JPEG only if its file is unchanged ([4ce9b30](https://github.com/tomasweigenast/pdfgen/commit/4ce9b3059576bb44d0d9eb01d483125b1df8b64f))
+* follow the decoder's JPEG state across segments and keep table sizes 32-bit safe ([5370e05](https://github.com/tomasweigenast/pdfgen/commit/5370e055599be4d03d97cd93bc1223799d91ca93))
+* **fonts:** read table data in chunks instead of sizing from the directory ([4f37310](https://github.com/tomasweigenast/pdfgen/commit/4f3731092c2fcdd63a62602cba1b203d8a157405))
+* **fonts:** size a table buffer from the data read, not the directory ([96be7a9](https://github.com/tomasweigenast/pdfgen/commit/96be7a955cbab77bfb4eb389b07a59d267360514))
+* grow table buffers without a temporary chunk ([3550e41](https://github.com/tomasweigenast/pdfgen/commit/3550e4198b6f987d7a118844963039f3f2853c77))
+* keep a separator between an at-keyword and its prelude when serializing ([74bd76d](https://github.com/tomasweigenast/pdfgen/commit/74bd76d8abf3855a0c5ce478bfbb4f04151046ea))
+* keep custom request headers on their origin and refuse HTTPS downgrades ([58475bd](https://github.com/tomasweigenast/pdfgen/commit/58475bd8af0e127c0c2df13334e111bffdee1123))
+* keep min-content segments inside the text with word-spacing ([91e4860](https://github.com/tomasweigenast/pdfgen/commit/91e4860db830faf31c8224ee4962863b2044a4ee))
+* keep the language system subtags once the HarfBuzz language budget is spent ([9861285](https://github.com/tomasweigenast/pdfgen/commit/9861285f7e638e8219feb226d2197b4cfb5c9935))
+* key the shared image cache by fetcher ([368bcfe](https://github.com/tomasweigenast/pdfgen/commit/368bcfe255c52f6873ae8b2ac5a8e07969e12ed7))
+* **layout:** count the spacing of every column in the intrinsic table width ([b9e3ba8](https://github.com/tomasweigenast/pdfgen/commit/b9e3ba87486b54c187572f7a40389feb7f6600fb))
+* let only local documents load local files ([14662c0](https://github.com/tomasweigenast/pdfgen/commit/14662c078c42a10bb0d2870cbf5b10ea9bec9269))
+* load each [@font-face](https://github.com/font-face) source once per rendering and bound the fonts of a document ([6b04aa3](https://github.com/tomasweigenast/pdfgen/commit/6b04aa36f322d88ab414d86ae5fe17aa44f94fb1))
+* lower the budget of drawn nodes of a document ([33a403a](https://github.com/tomasweigenast/pdfgen/commit/33a403a244e9161e5883b96c7c95386f1637ca5f))
+* make a nil DefaultFetcher fetch like the zero value ([c818c9e](https://github.com/tomasweigenast/pdfgen/commit/c818c9ecc79755a57b36c7cbee57319c8737f619))
+* map only font files that nobody but root can write ([c031e0e](https://github.com/tomasweigenast/pdfgen/commit/c031e0eeaceb459488a486cb87f7371542b75186))
+* match structural selectors in time linear in the number of siblings ([5ec04b3](https://github.com/tomasweigenast/pdfgen/commit/5ec04b3ced137a9533fbd047e12b243e6789a3f3))
+* read the image of a PNG color glyph once per document ([90c8c72](https://github.com/tomasweigenast/pdfgen/commit/90c8c728b0e27b7636b0523c10d7d7c421caccb9))
+* recover from panics while decoding WOFF fonts ([93f8aa3](https://github.com/tomasweigenast/pdfgen/commit/93f8aa35157c57c3aff5d9bcf797f833c0b6e5c5))
+* reduce a cmap in time linear in its groups and the subset ([4acc13c](https://github.com/tomasweigenast/pdfgen/commit/4acc13c490376c02481ae7b437ba9b10ec14b8ac))
+* report every invalid option as an InputError ([7399272](https://github.com/tomasweigenast/pdfgen/commit/7399272a3c752e8b975c05c7d69ddc2402dbe92b))
+* size the decode cost of RGB JPEGs as RGB ([6382c4b](https://github.com/tomasweigenast/pdfgen/commit/6382c4bb5f276879afb42519c7329b7c9d2286ef))
+* take back what a failed SVG drew and charge the groups of masks ([7f1aba4](https://github.com/tomasweigenast/pdfgen/commit/7f1aba49868187867239eb3912388bccad0959cd))
+
+
+### Performance Improvements
+
+* bound the line feed search to the paragraph window ([358b640](https://github.com/tomasweigenast/pdfgen/commit/358b6404439148e367e012afa9aec4729107add8))
+* break paragraphs into lines from one shaping pass ([ab52ebb](https://github.com/tomasweigenast/pdfgen/commit/ab52ebb64c34aa4a1051a82aac600e5904454f5a))
+* cache resolved faces and features during a rendering ([2db038a](https://github.com/tomasweigenast/pdfgen/commit/2db038a6d6dbca4204a0c091b3e17f5958c58057))
+* classify ASCII characters without Unicode table lookups ([c58376d](https://github.com/tomasweigenast/pdfgen/commit/c58376d54103a17bfe92f82ca9f08d9dc61e98d4))
+* draw the lines laid out without shaping them again ([5980e27](https://github.com/tomasweigenast/pdfgen/commit/5980e27490887ba5fb73a873db7d08f02511e498))
+* measure min-content widths in one pass ([d4f684e](https://github.com/tomasweigenast/pdfgen/commit/d4f684e06059adab304207296134a4807c898c9b))
+* probe flex and grid items without copying boxes and styles ([a193e4c](https://github.com/tomasweigenast/pdfgen/commit/a193e4c4ff5562b0e2ff9a9f3b9c510fe099fb6d))
+* reuse layout results of flex and grid probes ([676ae93](https://github.com/tomasweigenast/pdfgen/commit/676ae931d63dcf1f7ad160fb290d863e3c4558b3))
+* share computed style chunks until they are written ([3947298](https://github.com/tomasweigenast/pdfgen/commit/3947298b4505516745d5a46c4176f73fb45ea497))
+* validate the font index by directory and preparse the user agent stylesheets ([ae3ffa2](https://github.com/tomasweigenast/pdfgen/commit/ae3ffa2e53f3947f08effc104f37b3bb334669e7))
+
+
+### Maintenance
+
+* release 1.0.0 ([71ba75f](https://github.com/tomasweigenast/pdfgen/commit/71ba75fa1b3c7205e65c3de567e2645262373418))
+
 ## [0.10.1](https://github.com/tomasweigenast/pdfgen/compare/v0.10.0...v0.10.1) (2026-12-15)
 
 
