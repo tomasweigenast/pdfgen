@@ -530,3 +530,24 @@ func TestPDFTagsFlag(t *testing.T) {
 		t.Error("PDF without --pdf-tags has a structure tree")
 	}
 }
+
+func TestCompressionLevelOption(t *testing.T) {
+	doc := strings.Repeat("<p>The quick brown fox jumps over the lazy dog.</p>", 300)
+	sizes := map[string]int{}
+	for _, level := range []string{"1", "6", "9"} {
+		res := runCmd(t, doc, "--compression-level", level, "--pdf-identifier", "id", "-", "-")
+		if res.exit != 0 {
+			t.Fatalf("level %s: exit %d: %s", level, res.exit, res.stderr)
+		}
+		sizes[level] = len(res.stdout)
+	}
+	if sizes["1"] <= sizes["9"] {
+		t.Errorf("sizes by level %v: level 1 should be larger than level 9", sizes)
+	}
+	for _, level := range []string{"0", "10", "-1", "x"} {
+		res := runCmd(t, doc, "--compression-level", level, "-", "-")
+		if res.exit != 2 {
+			t.Errorf("level %s: exit %d, want 2", level, res.exit)
+		}
+	}
+}

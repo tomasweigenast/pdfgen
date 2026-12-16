@@ -25,6 +25,7 @@ type config struct {
 	pdfVersion              string
 	pdfForms, pdfTags       bool
 	uncompressedPDF         bool
+	compressionLevel        *int
 	xmpMetadata             []string
 	customMetadata          bool
 	outputIntent            string
@@ -129,8 +130,12 @@ func newFlagSet(cfg *config) *flag.FlagSet {
 		fs.Func(o.long, o.help, func(v string) error {
 			switch o.kind {
 			case kindInt:
-				if _, err := parseInt(v); err != nil {
+				n, err := parseInt(v)
+				if err != nil {
 					return usageErrorf("argument %s: invalid int value: %s", o.names(), quote(v))
+				}
+				if o.maxValue != 0 && (float64(n) < o.minValue || float64(n) > o.maxValue) {
+					return usageErrorf("argument %s: value out of range: %s", o.names(), quote(v))
 				}
 			case kindFloat:
 				f, err := parseFloat(v)

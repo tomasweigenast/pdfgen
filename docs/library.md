@@ -79,6 +79,11 @@ opts := pdfgen.Options{
 }
 ```
 
+`CompressionLevel` sets the zlib level of the PDF streams, from 1 to 9; zero
+means 9. A low level takes less CPU time and writes a larger file; the same
+level always writes the same bytes, and `UncompressedPDF` takes precedence.
+Values outside 0 to 9 are an error.
+
 Stylesheets can also come from files, URLs and bytes (`CSSFromFile`,
 `CSSFromURL`, `CSSFromReader`, `CSSFromBytes`, `CSSGuess`). `PresentationalHints` turns attributes such as
 `bgcolor` into styles, `FullFonts` and `Hinting` control font embedding, and a

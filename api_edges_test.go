@@ -140,3 +140,44 @@ func TestFontCacheDirOption(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestCompressionLevel(t *testing.T) {
+	h, err := pdfgen.HTMLFromString(strings.Repeat(`<p>The quick brown fox jumps over the lazy dog.</p>`, 400))
+	if err != nil {
+		t.Fatal(err)
+	}
+	write := func(level int) ([]byte, error) {
+		var out bytes.Buffer
+		err := h.WritePDF(&out, pdfgen.Options{CompressionLevel: level, PDFIdentifier: []byte("id")})
+		return out.Bytes(), err
+	}
+	sizes := map[int]int{}
+	for _, level := range []int{1, 6, 9} {
+		a, err := write(level)
+		if err != nil {
+			t.Fatalf("level %d: %v", level, err)
+		}
+		b, err := write(level)
+		if err != nil || !bytes.Equal(a, b) {
+			t.Fatalf("level %d: the bytes change between runs (%v)", level, err)
+		}
+		sizes[level] = len(a)
+	}
+	if sizes[1] <= sizes[9] {
+		t.Errorf("sizes by level %v: level 1 should be larger than level 9", sizes)
+	}
+	zero, _ := write(0)
+	nine, _ := write(9)
+	if !bytes.Equal(zero, nine) {
+		t.Error("level 0 is not level 9")
+	}
+	for _, level := range []int{-1, 10} {
+		if _, err := write(level); err == nil || !strings.Contains(err.Error(), "compression level") {
+			t.Errorf("level %d: error %v", level, err)
+		}
+	}
+	var out bytes.Buffer
+	if err := h.WritePDF(&out, pdfgen.Options{CompressionLevel: 99, UncompressedPDF: true}); err == nil {
+		t.Error("an invalid level was accepted with UncompressedPDF")
+	}
+}

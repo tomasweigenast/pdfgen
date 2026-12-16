@@ -83,6 +83,7 @@ variable of its own. `pdfgen -h` lists the options:
 | | `--pdf-forms` | turn form controls into PDF form fields |
 | | `--pdf-tags` | tag the PDF for accessibility |
 | | `--uncompressed-pdf` | write the PDF without compressing it, to ease debugging |
+| | `--compression-level N` | zlib level of the PDF streams, 1 (fastest, largest file) to 9 (slowest, smallest; the default) |
 | | `--xmp-metadata XMP` | XMP metadata file to embed; repeatable |
 | | `--custom-metadata` | store custom `meta` elements in the PDF metadata |
 | | `--output-intent INTENT` | `srgb`, `device-cmyk` or a color profile name |

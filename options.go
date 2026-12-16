@@ -57,6 +57,12 @@ type Options struct {
 	// UncompressedPDF writes streams and objects as they are, which makes the
 	// file larger and easier to debug. Writing.
 	UncompressedPDF bool
+	// CompressionLevel is the zlib level that the streams of the PDF file are
+	// compressed at, from 1 (fastest, largest file) to 9 (slowest, smallest
+	// file). Zero means 9. A low level takes less CPU time and makes a larger
+	// file; the same level always writes the same bytes. UncompressedPDF
+	// takes precedence. Values outside 0 to 9 are an error. Writing.
+	CompressionLevel int
 	// XMPMetadata are the paths or URLs of files holding XML fragments to
 	// add to the XMP metadata packet of the PDF file, after those of
 	// Document.Metadata.XMPFragments. They are opened with the fetcher of
@@ -211,6 +217,9 @@ func (o *Options) validateWrite() error {
 
 	if err := o.validateVariant(); err != nil {
 		return err
+	}
+	if o.CompressionLevel < 0 || o.CompressionLevel > 9 {
+		return inputError("CompressionLevel", "invalid compression level %d: must be from 0 to 9", o.CompressionLevel)
 	}
 	if o.Zoom < 0 || math.IsNaN(o.Zoom) || math.IsInf(o.Zoom, 0) {
 		return inputError("Zoom", "invalid zoom %g: must be a finite number, not negative", o.Zoom)

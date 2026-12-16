@@ -214,6 +214,12 @@ func (s *Stream) compressed(compress bool) bool {
 }
 
 func (s *Stream) appendTo(dst []byte, compress bool) []byte {
+	return s.encode(dst, compress, DefaultCompressionLevel)
+}
+
+// encode serializes the stream, deflating its data at level when it is
+// compressed.
+func (s *Stream) encode(dst []byte, compress bool, level int) []byte {
 	if s == nil {
 		return append(dst, "null"...)
 	}
@@ -222,7 +228,7 @@ func (s *Stream) appendTo(dst []byte, compress bool) []byte {
 	d := s.Dict.Clone()
 	if compress {
 		d.Set("Filter", Name("FlateDecode"))
-		data = deflate(data)
+		data = deflate(data, level)
 	}
 	d.Set("Length", Int(len(data)))
 	dst = d.appendTo(dst, compress)
@@ -231,22 +237,32 @@ func (s *Stream) appendTo(dst []byte, compress bool) []byte {
 	return append(dst, "\nendstream"...)
 }
 
-// deflaters keeps zlib writers between streams: a writer is large to set
-// up, and a reset one gives the same data as a new one.
-var deflaters = sync.Pool{New: func() any {
-	zw, _ := zlib.NewWriterLevel(nil, zlib.BestCompression)
-	return zw
-}}
+// DefaultCompressionLevel is the zlib level that streams are compressed at
+// unless [WriteOptions].CompressionLevel says otherwise, the smallest output.
+const DefaultCompressionLevel = zlib.BestCompression
 
-// deflate compresses b with a fixed level so the output does not depend on
-// the caller.
-func deflate(b []byte) []byte {
+// deflaters keeps zlib writers between streams, one pool per level: a writer
+// is large to set up, and a reset one gives the same data as a new one.
+var deflaters [zlib.BestCompression + 1]sync.Pool
+
+func init() {
+	for level := range deflaters {
+		deflaters[level].New = func() any {
+			zw, _ := zlib.NewWriterLevel(nil, level)
+			return zw
+		}
+	}
+}
+
+// deflate compresses b at level, from 1 to 9, so the output does not depend
+// on the caller.
+func deflate(b []byte, level int) []byte {
 	var buf bytes.Buffer
-	zw := deflaters.Get().(*zlib.Writer)
+	zw := deflaters[level].Get().(*zlib.Writer)
 	zw.Reset(&buf)
 	_, _ = zw.Write(b)
 	_ = zw.Close()
-	deflaters.Put(zw)
+	deflaters[level].Put(zw)
 	return buf.Bytes()
 }
 

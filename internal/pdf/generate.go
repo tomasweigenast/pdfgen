@@ -35,6 +35,9 @@ type Options struct {
 	Zoom float64
 	// Uncompressed writes streams and objects as they are, for debugging.
 	Uncompressed bool
+	// CompressionLevel is the zlib level of the compressed streams, from 1
+	// to 9; zero means the writer's default.
+	CompressionLevel int
 	// PDFVersion is the version of the file header, such as "1.7"; empty
 	// means 1.7.
 	PDFVersion string
@@ -174,6 +177,8 @@ func Generate(doc *Document, w io.Writer, opts Options) error {
 		Version:    opts.PDFVersion,
 		Identifier: opts.Identifier,
 		Compress:   compress,
+
+		CompressionLevel: opts.CompressionLevel,
 	})
 }
 

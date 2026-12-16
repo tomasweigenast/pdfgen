@@ -37,6 +37,7 @@ var optionFields = map[string]string{
 	"pdf_forms":                "PDFForms",
 	"pdf_tags":                 "PDFTags",
 	"uncompressed_pdf":         "UncompressedPDF",
+	"compression_level":        "CompressionLevel",
 	"xmp_metadata":             "XMPMetadata",
 	"custom_metadata":          "CustomMetadata",
 	"presentational_hints":     "PresentationalHints",
@@ -56,8 +57,8 @@ var optionFields = map[string]string{
 }
 
 func TestOptionsCoverEveryDefaultOption(t *testing.T) {
-	if got := len(optionFields); got != 24 {
-		t.Errorf("%d options mapped, want the 20 default options and 4 arguments", got)
+	if got := len(optionFields); got != 25 {
+		t.Errorf("%d options mapped, want the 21 default options and 4 arguments", got)
 	}
 	typ := reflect.TypeOf(pdfgen.Options{})
 	mapped := map[string]bool{}

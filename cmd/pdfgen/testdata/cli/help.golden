@@ -2,7 +2,8 @@ usage: pdfgen [-h] [-i] [--version] [-s STYLESHEET] [-a ATTACHMENT]
               [--attachment-relationship RELATIONSHIP]
               [--pdf-identifier IDENTIFIER] [--pdf-variant VARIANT]
               [--pdf-version VERSION] [--pdf-forms] [--pdf-tags]
-              [--uncompressed-pdf] [--xmp-metadata XMP] [--custom-metadata]
+              [--uncompressed-pdf] [--compression-level N]
+              [--xmp-metadata XMP] [--custom-metadata]
               [--output-intent INTENT] [-p] [--optimize-images] [-j QUALITY]
               [-D DPI] [--full-fonts] [--hinting] [-c FOLDER] [-z FACTOR]
               [--shaper SHAPER] [-e ENCODING] [-m TYPE] [-u URL] [-t SECONDS]
@@ -44,6 +45,9 @@ rendering options:
   --pdf-tags            tag the content of the PDF for accessibility
   --uncompressed-pdf    write the PDF without compressing it, to ease
                         debugging
+  --compression-level N
+                        zlib level of the PDF streams, from 1 (fastest,
+                        largest file) to 9 (slowest, smallest, the default)
   --xmp-metadata XMP    XMP metadata file to embed in the PDF, a file path or
                         a URL; can be repeated
   --custom-metadata     store the custom meta elements of the document in the

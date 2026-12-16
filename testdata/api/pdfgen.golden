@@ -215,6 +215,7 @@ type Options struct
   field PDFForms bool
   field PDFTags bool
   field UncompressedPDF bool
+  field CompressionLevel int
   field XMPMetadata []string
   field CustomMetadata bool
   field PresentationalHints bool
