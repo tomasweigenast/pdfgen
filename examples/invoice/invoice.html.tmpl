@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Invoice {{.Number}}</title>
+<style>
+	@page {
+		size: A4;
+		margin: 25mm 20mm;
+		@top-left { content: "ACME Supplies"; font-weight: bold; color: #1f4e79 }
+		@top-right { content: "Invoice {{.Number}}"; color: #666 }
+		@bottom-center { content: "Page " counter(page) " of " counter(pages); font-size: 9pt; color: #666 }
+	}
+	body { font-family: sans-serif; font-size: 10pt }
+	h1 { color: #1f4e79; margin: 0 0 4mm }
+	table { width: 100%; border-collapse: collapse }
+	thead { display: table-header-group } /* repeated on every page */
+	th { background: #1f4e79; color: white; text-align: left }
+	th, td { padding: 2mm 3mm }
+	tbody tr:nth-child(even) { background: #eef3f8 }
+	tr { break-inside: avoid }
+	.num { text-align: right; font-variant-numeric: tabular-nums }
+	tfoot { display: table-row-group } /* total only at the end */
+	tfoot td { font-weight: bold; border-top: 1pt solid #1f4e79 }
+</style>
+</head>
+<body>
+<h1>Invoice {{.Number}}</h1>
+<p>Billed to <strong>{{.Customer}}</strong> on {{.Date}}.</p>
+<table>
+	<thead><tr><th>Item</th><th class="num">Qty</th><th class="num">Price</th><th class="num">Amount</th></tr></thead>
+	<tbody>
+	{{- range .Lines}}
+		<tr><td>{{.Item}}</td><td class="num">{{.Qty}}</td><td class="num">{{printf "%.2f" .Price}}</td><td class="num">{{printf "%.2f" .Amount}}</td></tr>
+	{{- end}}
+	</tbody>
+	<tfoot><tr><td colspan="3">Total</td><td class="num">{{printf "%.2f" .Total}}</td></tr></tfoot>
+</table>
+</body>
+</html>

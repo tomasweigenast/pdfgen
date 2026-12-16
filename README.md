@@ -58,6 +58,134 @@ if err := doc.WriteFile("hello.pdf", pdfgen.Options{}); err != nil {
 [docs/library.md](docs/library.md) and on
 [pkg.go.dev](https://pkg.go.dev/github.com/tomasweigenast/pdfgen).
 
+## Examples
+
+Complete, runnable programs are in [examples/](examples): `go run ./examples/invoice`.
+
+### Invoice from a Go template
+
+Fill an `html/template` and render the result
+([examples/invoice](examples/invoice)):
+
+```go
+var page bytes.Buffer
+if err := invoiceTemplate.Execute(&page, invoice); err != nil {
+	return err
+}
+html, err := pdfgen.HTMLFromString(page.String())
+if err != nil {
+	return err
+}
+return html.WriteFile("invoice.pdf", pdfgen.Options{})
+```
+
+### Headers, footers and "Page N of M"
+
+Page furniture is plain CSS, in the margin boxes of `@page`. A table header
+repeats on every page the table spans:
+
+```css
+@page {
+	size: A4;
+	margin: 25mm 20mm;
+	@top-left { content: "ACME Supplies"; font-weight: bold }
+	@top-right { content: "Invoice 2026-0042" }
+	@bottom-center { content: "Page " counter(page) " of " counter(pages) }
+}
+thead { display: table-header-group }
+tr { break-inside: avoid }
+h2 { break-before: page }
+```
+
+### Serve PDF files over HTTP
+
+Share the fonts and the image cache between requests, restrict what documents
+may fetch, and bound the time of each request
+([examples/server](examples/server), [docs/server.md](docs/server.md)):
+
+```go
+fonts := pdfgen.NewFontConfiguration()
+cache := pdfgen.NewCache()
+fetcher := pdfgen.NewDefaultFetcher()
+fetcher.AllowedProtocols = []string{"https", "data"} // no file: or http:
+
+http.HandleFunc("POST /pdf", func(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	html, err := pdfgen.HTMLFromReader(http.MaxBytesReader(w, r.Body, 5<<20),
+		pdfgen.WithFetcher(fetcher))
+	if err != nil {
+		http.Error(w, "cannot read the HTML", http.StatusBadRequest)
+		return
+	}
+	opts := pdfgen.Options{FontConfig: fonts, Cache: cache}
+	doc, err := html.RenderContext(ctx, opts)
+	if err != nil {
+		http.Error(w, "cannot render the HTML", http.StatusUnprocessableEntity)
+		return
+	}
+	w.Header().Set("Content-Type", "application/pdf")
+	if err := doc.WritePDFContext(ctx, w, opts); err != nil {
+		log.Print(err)
+	}
+})
+```
+
+### Archival, accessible PDF with attached data
+
+A PDF/A-3b file, tagged for screen readers, that carries the machine-readable
+invoice ([examples/archival](examples/archival)):
+
+```go
+data := pdfgen.AttachmentFromString(`{"number": "2026-0042", "total": 1250.00}`)
+data.Name = "invoice.json"
+data.Relationship = pdfgen.RelationshipData
+
+err := html.WriteFile("invoice.pdf", pdfgen.Options{
+	PDFVariant:  pdfgen.PDFA3B,
+	PDFTags:     true,
+	Attachments: []*pdfgen.Attachment{data},
+})
+```
+
+### Combine documents
+
+Render once, then write any selection of pages, from one document or several
+([examples/merge](examples/merge)):
+
+```go
+var pages []*pdfgen.Page
+for _, doc := range docs { // each from html.Render
+	pages = append(pages, doc.Pages...)
+}
+err := docs[0].Copy(pages).WriteFile("book.pdf", pdfgen.Options{})
+```
+
+### Resources embedded in the binary
+
+Serve stylesheets, images and fonts from a `go:embed` file system, or from
+anywhere else, with a `Fetcher`
+([examples/embedded-assets](examples/embedded-assets)):
+
+```go
+pdfgen.RegisterHierarchicalScheme("asset") // resolve style.css against asset:index.html
+html, err := pdfgen.HTMLFromBytes(page,
+	pdfgen.WithBaseURL("asset:index.html"),
+	pdfgen.WithFetcher(embedFetcher{assets}))
+```
+
+### Command line
+
+```sh
+pdfgen -s print.css report.html report.pdf                 # extra user stylesheet
+pdfgen -u https://example.org/docs/ page.html page.pdf     # resolve relative links
+pdfgen --allowed-protocols https,data untrusted.html out.pdf  # restrict fetching
+curl -s https://example.org/ | pdfgen -u https://example.org/ - - > page.pdf
+pdfgen --compression-level 1 big.html big.pdf              # faster, larger file
+pdfgen -a data.xml --attachment-relationship Data \
+  --pdf-variant pdf/a-3b invoice.html invoice.pdf          # e-invoice
+```
+
 ## Features
 
 - **Print layout:** `@page` rules, named pages, the 16 margin boxes, page
@@ -96,6 +224,7 @@ Versions, all documents, PDF sizes and how to reproduce:
 
 - [Command line](docs/cli.md): options, exit codes, Docker, downloads
 - [Go library guide](docs/library.md): options, PDF standards, caching, fetchers, errors
+- [Examples](examples): runnable programs (invoice, HTTP server, PDF/A, merging, embedded assets)
 - [Supported CSS](docs/css.md), including what is not supported
 - [Running pdfgen in a server](docs/server.md)
 - [Security policy](SECURITY.md): threat model, limits, reporting
