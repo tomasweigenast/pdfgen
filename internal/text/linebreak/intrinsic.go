@@ -120,7 +120,8 @@ func MinContentWidths(ctx *Context, words *WordWidths, text string, style *Style
 	end, next := paragraphBoundary(layout.runes, 0)
 	layout.buildAttrs(end, next)
 	attrs := layout.attrs
-	n := len(layout.runes)
+	// SetText may add a zero-width space that is not in text.
+	n := utf8.RuneCountInString(layout.source)
 	start := 0
 	for i := 1; i <= n; i++ {
 		if i < n && !attrs[i].lineBreak {
