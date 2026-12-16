@@ -135,9 +135,11 @@ func paragraphBase(src string, offset, tile int) int {
 // newParagraph analyses the window of src starting at base.
 func newParagraph(ctx *Context, src string, base int, style *Style, buffers *textBuffers) *paragraph {
 	end := len(src)
+	limit := base + 2*paragraphTile
 	// Layouts keep the text up to the first line feed and the character
-	// after it, see setText.
-	if i := strings.IndexByte(src[base:], '\n'); i >= 0 {
+	// after it, see setText. A line feed past the window is not searched
+	// for: the text then ends past the window anyway.
+	if i := strings.IndexByte(src[base:min(len(src), limit)], '\n'); i >= 0 {
 		end = base + i + 1
 		if end < len(src) {
 			_, size := utf8.DecodeRuneInString(src[end:])
@@ -145,7 +147,7 @@ func newParagraph(ctx *Context, src string, base int, style *Style, buffers *tex
 		}
 	}
 	textEnd := end
-	if limit := base + 2*paragraphTile; end > limit {
+	if end > limit {
 		end = limit
 		for end > base && !utf8.RuneStart(src[end]) {
 			end--
