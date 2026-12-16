@@ -19,15 +19,26 @@ const retentionSource = `<style>@font-face { font-family: test; src: url(testfon
 
 // liveHeap returns the bytes of the heap still reachable after a collection.
 // Cleanups of the pages of a document release the fonts it holds on their own
-// goroutine after the collection that finds the pages unreachable, so the
-// second collection waits for them to run.
+// goroutine after the collection that finds the pages unreachable, and what
+// they release has cleanups of its own, so each link of that chain needs
+// another collection. Collections repeat until the heap stops shrinking: a
+// slow machine runs the cleanups later than a fixed wait would allow.
 func liveHeap() uint64 {
 	var m runtime.MemStats
 	runtime.GC()
-	time.Sleep(50 * time.Millisecond)
-	runtime.GC()
 	runtime.ReadMemStats(&m)
-	return m.HeapAlloc
+	live, stable := m.HeapAlloc, 0
+	for range 50 {
+		time.Sleep(20 * time.Millisecond)
+		runtime.GC()
+		runtime.ReadMemStats(&m)
+		if m.HeapAlloc < live {
+			live, stable = m.HeapAlloc, 0
+		} else if stable++; stable == 3 {
+			break
+		}
+	}
+	return live
 }
 
 // Repeated renderings of a document keep no more memory once caches are
