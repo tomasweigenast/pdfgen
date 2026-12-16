@@ -19,7 +19,8 @@ concurrency:
 jobs:
   lint:
     # Release PRs only touch version metadata; "CI result" still reports.
-    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'release-please--')) }}
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.code == 'true') && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'release-please--')) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -66,7 +67,8 @@ jobs:
 
   build:
     # Release PRs only touch version metadata; "CI result" still reports.
-    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'release-please--')) }}
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.code == 'true') && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'release-please--')) }}
     runs-on: ubuntu-latest
     env:
       CGO_ENABLED: "0"
@@ -83,7 +85,8 @@ jobs:
 
   test:
     # Release PRs only touch version metadata; "CI result" still reports.
-    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'release-please--')) }}
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.code == 'true') && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'release-please--')) }}
     name: test (${{ matrix.name }})
     strategy:
       fail-fast: false
@@ -227,7 +230,8 @@ jobs:
   # required by "CI result".
   race:
     # Release PRs only touch version metadata; "CI result" still reports.
-    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'release-please--')) }}
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.code == 'true') && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'release-please--')) }}
     runs-on: ubuntu-24.04
     # The whole suite under the detector takes about 11 minutes on an 8-core
     # arm64 workstation (internal/layout alone about 96 s at a ~2 GB RSS
@@ -268,7 +272,8 @@ jobs:
   # standard library the toolchain in go.mod provides.
   govulncheck:
     # Release PRs only touch version metadata; "CI result" still reports.
-    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'release-please--')) }}
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.code == 'true') && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'release-please--')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -321,7 +326,8 @@ jobs:
   # Exercise the release configuration and all six archives without publishing.
   packaging:
     # Release PRs only touch version metadata; "CI result" still reports.
-    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'release-please--')) }}
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.tooling == 'true') && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'release-please--')) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -403,7 +409,8 @@ jobs:
   # Cross-build both Linux targets, then run the native image against a small document.
   container:
     # Release PRs only touch version metadata; "CI result" still reports.
-    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'release-please--')) }}
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.code == 'true') && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'release-please--')) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -430,7 +437,8 @@ jobs:
   # Linux runs it; the test is skipped where veraPDF is not installed.
   verapdf:
     # Release PRs only touch version metadata; "CI result" still reports.
-    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'release-please--')) }}
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.code == 'true') && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'release-please--')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -500,6 +508,39 @@ jobs:
         run: go test -count=1 -v -run TestVeraPDF .
 
   # Decides whether a pull request touches the go-text copy or its generator.
+  # Decides which jobs a pull request needs. Anything outside .github, docs and
+  # Markdown can change behavior; the packaging checks also cover .github. Other
+  # events always run everything. "CI result" accepts skipped jobs.
+  changes:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+      tooling: ${{ steps.diff.outputs.tooling }}
+    steps:
+      # The merge commit's first parent is the base branch.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: diff
+        run: |
+          code=false
+          tooling=false
+          while IFS= read -r file; do
+            case "$file" in
+              .github/workflows/ci.yml) code=true ;;
+              .github/*) tooling=true ;;
+              docs/* | *.md | LICENSE) ;;
+              *) code=true ;;
+            esac
+          done < <(git diff --name-only HEAD^1 HEAD)
+          if [ "$code" = true ]; then tooling=true; fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "tooling=$tooling" >> "$GITHUB_OUTPUT"
+
   gotext-changes:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
@@ -556,8 +597,9 @@ jobs:
   result:
     name: CI result
     if: always()
-    # The go-text jobs only run when the copy changes and on the weekly run.
-    needs: [lint, build, test, race, govulncheck, verapdf, packaging, container, gotext-changes, gotext-suite]
+    # The go-text jobs only run when the copy changes and on the weekly run; the
+    # others skip on pull requests that only touch .github, docs or Markdown.
+    needs: [changes, lint, build, test, race, govulncheck, verapdf, packaging, container, gotext-changes, gotext-suite]
     runs-on: ubuntu-latest
     steps:
       - name: Require all checks
