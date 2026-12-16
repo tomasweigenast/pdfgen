@@ -49,8 +49,9 @@ type option struct {
 	choices     []string
 	exclusive   bool // at most one option with this set may be given
 
-	// A number option other than 0 must be at least minValue, and at most
-	// maxValue when that is not 0.
+	// A float option other than 0 must be at least minValue, and at most
+	// maxValue when that is not 0. An int option with a maxValue must be
+	// between minValue and maxValue.
 	minValue, maxValue float64
 
 	set func(c *config, value string)
@@ -105,6 +106,9 @@ var options = []*option{
 	{long: "uncompressed-pdf", kind: kindBool, group: groupRender,
 		help: "write the PDF without compressing it, to ease debugging",
 		set:  func(c *config, _ string) { c.uncompressedPDF = true }},
+	{long: "compression-level", kind: kindInt, group: groupRender, minValue: 1, maxValue: 9,
+		metavar: "N", help: "zlib level of the PDF streams, from 1 (fastest, largest file) to 9 (slowest, smallest, the default)",
+		set: func(c *config, v string) { c.compressionLevel = intValue(v) }},
 	{long: "xmp-metadata", kind: kindString, repeat: true, group: groupRender,
 		metavar: "XMP", help: "XMP metadata file to embed in the PDF, a file path or a URL",
 		set: func(c *config, v string) { c.xmpMetadata = append(c.xmpMetadata, v) }},

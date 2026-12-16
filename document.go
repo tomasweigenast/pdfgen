@@ -258,10 +258,11 @@ func (d *Document) writePDFContext(ctx context.Context, w io.Writer, opts Option
 		writeFetcher = internalFetcher(d.fetcher)
 	}
 	pdfOpts := pdf.Options{
-		Zoom:         opts.Zoom,
-		Uncompressed: opts.UncompressedPDF,
-		PDFVersion:   opts.PDFVersion,
-		Identifier:   opts.PDFIdentifier,
+		Zoom:             opts.Zoom,
+		Uncompressed:     opts.UncompressedPDF,
+		CompressionLevel: opts.CompressionLevel,
+		PDFVersion:       opts.PDFVersion,
+		Identifier:       opts.PDFIdentifier,
 
 		Fetcher:                 withContext(writeFetcher, ctx),
 		Attachments:             attachmentsOf(ctx, opts.Attachments),

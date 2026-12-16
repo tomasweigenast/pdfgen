@@ -33,7 +33,7 @@ func TestDeflateGivesTheSameDataAsAFreshWriter(t *testing.T) {
 	inputs := deflateInputs()
 	for round := range 3 {
 		for i, in := range inputs {
-			if got, want := deflate(in), freshDeflate(in); !bytes.Equal(got, want) {
+			if got, want := deflate(in, DefaultCompressionLevel), freshDeflate(in); !bytes.Equal(got, want) {
 				t.Fatalf("round %d, input %d: %d bytes, want %d", round, i, len(got), len(want))
 			}
 		}
@@ -51,7 +51,7 @@ func TestDeflateConcurrently(t *testing.T) {
 		wg.Go(func() {
 			for k := range 2 * len(inputs) {
 				i := (g + k) % len(inputs)
-				if got := deflate(inputs[i]); !bytes.Equal(got, want[i]) {
+				if got := deflate(inputs[i], DefaultCompressionLevel); !bytes.Equal(got, want[i]) {
 					t.Errorf("input %d: different data", i)
 				}
 			}
@@ -64,6 +64,6 @@ func BenchmarkDeflate(b *testing.B) {
 	in := bytes.Repeat([]byte("0 0 m 10 10 l S\n"), 100)
 	b.ReportAllocs()
 	for b.Loop() {
-		deflate(in)
+		deflate(in, DefaultCompressionLevel)
 	}
 }

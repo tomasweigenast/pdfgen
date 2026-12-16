@@ -67,3 +67,4 @@ type WriteOptions = internal/pdf/writer.WriteOptions
   field Identifier []byte
   field OmitID bool
   field Compress bool
+  field CompressionLevel int

@@ -92,6 +92,9 @@ func buildOptions(cfg *config) pdfgen.Options {
 		// Zero would leave the images alone; the lowest quality is 1.
 		opts.JPEGQuality = max(*cfg.jpegQuality, 1)
 	}
+	if cfg.compressionLevel != nil {
+		opts.CompressionLevel = *cfg.compressionLevel
+	}
 	if cfg.dpi != nil {
 		opts.DPI = *cfg.dpi
 	}
